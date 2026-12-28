@@ -1,0 +1,6 @@
+{
+  "name": "Science Study Point.bd",
+  "description": "Science Study Point (SSP) — Physics, Chemistry, Mathematics & ICT mentoring for SSC, HSC, and Undergraduate students by Md. Nazmul Huda in Kurigram, Bangladesh.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
