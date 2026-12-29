@@ -1,6 +1,6 @@
-import { Menu, Search, X } from 'lucide-react';
-import { useState } from 'react';
-import { PageView, SITE_INFO } from '../data/siteData';
+import { ChevronDown, Menu, Search, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { MORE_MENU_ITEMS, PageView, SITE_INFO } from '../data/siteData';
 
 interface NavbarProps {
   currentPage: PageView;
@@ -16,9 +16,34 @@ export function Navbar({
   onOpenRegister,
 }: NavbarProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [mobileMoreOpen, setMobileMoreOpen] = useState(true);
+  const moreRef = useRef<HTMLDivElement>(null);
+
+  const isMoreActive = MORE_MENU_ITEMS.some((item) => item.id === currentPage);
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (moreRef.current && !moreRef.current.contains(event.target as Node)) {
+        setMoreOpen(false);
+      }
+    };
+    const handleKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setMoreOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    window.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      window.removeEventListener('keydown', handleKey);
+    };
+  }, []);
 
   const handleNav = (page: PageView, sectionId?: string) => {
     setMobileOpen(false);
+    setMoreOpen(false);
     onNavigate(page, sectionId);
   };
 
@@ -42,7 +67,7 @@ export function Navbar({
           </span>
         </button>
 
-        {/* Zone 2: Clean single-line navigation links + search icon */}
+        {/* Zone 2: Clean single-line navigation links + More dropdown + search */}
         <nav
           aria-label="Primary navigation"
           className="hidden md:flex items-center gap-6 text-sm font-medium text-[#475569]"
@@ -60,21 +85,14 @@ export function Navbar({
           </button>
           <button
             type="button"
-            onClick={() => handleNav('home', 'courses')}
-            className="whitespace-nowrap shrink-0 py-1 border-b-2 border-transparent hover:text-[#0B1220] transition-colors"
-          >
-            Courses
-          </button>
-          <button
-            type="button"
-            onClick={() => handleNav('admission')}
+            onClick={() => handleNav('courses')}
             className={`whitespace-nowrap shrink-0 py-1 transition-colors border-b-2 ${
-              currentPage === 'admission'
+              currentPage === 'courses'
                 ? 'border-[#D99A26] text-[#0B1220]'
                 : 'border-transparent hover:text-[#0B1220]'
             }`}
           >
-            Admission
+            Courses
           </button>
           <button
             type="button"
@@ -98,6 +116,63 @@ export function Navbar({
           >
             About
           </button>
+
+          {/* Extensible More dropdown */}
+          <div ref={moreRef} className="relative">
+            <button
+              type="button"
+              onClick={() => setMoreOpen((prev) => !prev)}
+              aria-expanded={moreOpen}
+              aria-haspopup="menu"
+              className={`inline-flex items-center gap-1 whitespace-nowrap shrink-0 py-1 transition-colors border-b-2 ${
+                isMoreActive || moreOpen
+                  ? 'border-[#D99A26] text-[#0B1220]'
+                  : 'border-transparent hover:text-[#0B1220]'
+              }`}
+            >
+              More
+              <ChevronDown
+                className={`h-3.5 w-3.5 transition-transform ${
+                  moreOpen ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
+
+            {moreOpen && (
+              <div
+                role="menu"
+                className="absolute right-0 top-full mt-2 w-72 rounded-xl border border-[#E2E6EC] bg-white p-2 shadow-xl"
+              >
+                {MORE_MENU_ITEMS.map((item) => {
+                  const active = currentPage === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      role="menuitem"
+                      onClick={() => handleNav(item.id)}
+                      className={`w-full rounded-lg px-3.5 py-2.5 text-left transition-colors ${
+                        active
+                          ? 'bg-[#FDF6E7] text-[#0B1220]'
+                          : 'text-[#0F172A] hover:bg-[#F8F9FB]'
+                      }`}
+                    >
+                      <p className="text-sm font-semibold text-[#0B1220]">
+                        {item.label}{' '}
+                        <span className="font-bn text-xs font-normal text-[#A66E12]">
+                          · {item.bnLabel}
+                        </span>
+                      </p>
+                      <p className="mt-0.5 font-bn text-xs text-[#64748B]">
+                        {item.description}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
           <button
             type="button"
             onClick={onOpenSearch}
@@ -153,21 +228,14 @@ export function Navbar({
             </button>
             <button
               type="button"
-              onClick={() => handleNav('home', 'courses')}
-              className="block w-full rounded-md px-3 py-2.5 text-left text-sm font-medium text-[#475569] hover:bg-[#F8F9FB]"
-            >
-              Courses
-            </button>
-            <button
-              type="button"
-              onClick={() => handleNav('admission')}
+              onClick={() => handleNav('courses')}
               className={`block w-full rounded-md px-3 py-2.5 text-left text-sm font-medium ${
-                currentPage === 'admission'
+                currentPage === 'courses'
                   ? 'bg-[#FDF6E7] text-[#0B1220]'
                   : 'text-[#475569] hover:bg-[#F8F9FB]'
               }`}
             >
-              Admission
+              Courses
             </button>
             <button
               type="button"
@@ -191,7 +259,44 @@ export function Navbar({
             >
               About
             </button>
-            <div className="pt-2">
+
+            <div className="border-t border-[#E2E6EC] pt-2 mt-2">
+              <button
+                type="button"
+                onClick={() => setMobileMoreOpen((prev) => !prev)}
+                className="flex w-full items-center justify-between rounded-md px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-[#64748B]"
+              >
+                More
+                <ChevronDown
+                  className={`h-4 w-4 transition-transform ${
+                    mobileMoreOpen ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+              {mobileMoreOpen && (
+                <div className="mt-1 space-y-1 pl-2">
+                  {MORE_MENU_ITEMS.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => handleNav(item.id)}
+                      className={`block w-full rounded-md px-3 py-2.5 text-left text-sm font-medium ${
+                        currentPage === item.id
+                          ? 'bg-[#FDF6E7] text-[#0B1220]'
+                          : 'text-[#475569] hover:bg-[#F8F9FB]'
+                      }`}
+                    >
+                      {item.label}{' '}
+                      <span className="font-bn text-xs text-[#A66E12]">
+                        · {item.bnLabel}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="pt-3">
               <button
                 type="button"
                 onClick={() => {
