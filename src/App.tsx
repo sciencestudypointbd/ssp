@@ -3,24 +3,30 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { ArrowRight, ArrowUpRight, MessageCircle } from 'lucide-react';
-import { useState } from 'react';
+import { ArrowRight, ArrowUpRight, Bell, MessageCircle } from 'lucide-react';
+import { useMemo, useState } from 'react';
 import { AboutPage } from './components/AboutPage';
-import { AdmissionPage } from './components/AdmissionPage';
+import { CoursesPage } from './components/CoursesPage';
 import { Footer } from './components/Footer';
 import {
   CourseDetailModal,
+  NoticeDetailModal,
   RegisterModal,
   ResourceModal,
   SearchModal,
 } from './components/Modals';
 import { Navbar } from './components/Navbar';
+import { NotesPage } from './components/NotesPage';
+import { NoticesPage } from './components/NoticesPage';
+import { PresentationPage } from './components/PresentationPage';
 import { ProjectileLab } from './components/ProjectileLab';
 import { ProjectPage } from './components/ProjectPage';
 import {
   AdmissionRecord,
   CourseItem,
+  NoticeItem,
   PageView,
+  PresentationItem,
   ProgramId,
   PROGRAMS,
   SavedRegistration,
@@ -28,50 +34,35 @@ import {
   StudyResource,
 } from './data/siteData';
 import {
+  getInitialContentSnapshot,
+  getLatestNotices,
+} from './lib/contentStore';
+import {
   sendAdmissionToSheet,
   sendRegistrationToSheet,
 } from './lib/googleSheets';
 
 type ProgramFilter = 'all' | ProgramId;
 
-const REGS_STORAGE_KEY = 'ssp_registrations_v1';
-const ADMS_STORAGE_KEY = 'ssp_admissions_v1';
-
-function loadList<T>(key: string): T[] {
-  try {
-    const raw = localStorage.getItem(key);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
-function saveList<T>(key: string, list: T[]) {
-  try {
-    localStorage.setItem(key, JSON.stringify(list));
-  } catch {
-    // ignore storage quota errors
-  }
-}
-
 export default function App() {
-  const [currentPage, setCurrentPage] = useState<PageView>('home');
-  const [programFilter, setProgramFilter] = useState<ProgramFilter>('all');
+  const initialContent = useMemo(() => getInitialContentSnapshot(), []);
 
-  const [registrations, setRegistrations] = useState<SavedRegistration[]>(() =>
-    loadList<SavedRegistration>(REGS_STORAGE_KEY)
+  const [currentPage, setCurrentPage] = useState<PageView>('home');
+  const [courseInitialFilter, setCourseInitialFilter] =
+    useState<ProgramFilter>('all');
+
+  // Public content state structured for direct future Admin Panel updates
+  const [notices] = useState<NoticeItem[]>(initialContent.notices);
+  const [presentations] = useState<PresentationItem[]>(
+    initialContent.presentations
   );
-  const [admissions, setAdmissions] = useState<AdmissionRecord[]>(() =>
-    loadList<AdmissionRecord>(ADMS_STORAGE_KEY)
-  );
+  const [notesAndSuggestions] = useState(initialContent.notesAndSuggestions);
 
   // Modals
   const [selectedCourse, setSelectedCourse] = useState<CourseItem | null>(null);
-  const [selectedResource, setSelectedResource] = useState<StudyResource | null>(
-    null
-  );
+  const [selectedResource, setSelectedResource] =
+    useState<StudyResource | null>(null);
+  const [selectedNotice, setSelectedNotice] = useState<NoticeItem | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [registerState, setRegisterState] = useState<{
     open: boolean;
@@ -79,16 +70,10 @@ export default function App() {
     subject?: string;
   }>({ open: false, programId: 'hsc' });
 
+  // Student Registration & Admission submit directly to Google Apps Script (no device saving)
   const handleSaveRegistration = async (
     record: SavedRegistration
   ): Promise<{ syncedToSheet: boolean; sheetError?: string }> => {
-    const updated = [
-      record,
-      ...registrations.filter((r) => r.refId !== record.refId),
-    ];
-    setRegistrations(updated);
-    saveList(REGS_STORAGE_KEY, updated);
-
     try {
       await sendRegistrationToSheet(record);
       return { syncedToSheet: true };
@@ -106,13 +91,6 @@ export default function App() {
   const handleSubmitAdmission = async (
     record: AdmissionRecord
   ): Promise<{ syncedToSheet: boolean; sheetError?: string }> => {
-    const updated = [
-      record,
-      ...admissions.filter((a) => a.rollNo !== record.rollNo),
-    ];
-    setAdmissions(updated);
-    saveList(ADMS_STORAGE_KEY, updated);
-
     try {
       await sendAdmissionToSheet(record);
       return { syncedToSheet: true };
@@ -141,15 +119,17 @@ export default function App() {
     }
   };
 
+  const openCoursesWithFilter = (filter: ProgramFilter) => {
+    setCourseInitialFilter(filter);
+    handleNavigate('courses');
+  };
+
   const openRegister = (programId: ProgramId = 'hsc', subject?: string) => {
     setSelectedCourse(null);
     setRegisterState({ open: true, programId, subject });
   };
 
-  const filteredPrograms =
-    programFilter === 'all'
-      ? PROGRAMS
-      : PROGRAMS.filter((p) => p.id === programFilter);
+  const latestNotices = getLatestNotices(notices, 6);
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F8F9FB] text-[#0F172A]">
@@ -163,11 +143,10 @@ export default function App() {
       <main className="flex-1">
         {currentPage === 'home' && (
           <>
-            {/* HERO SECTION — Always clean side-by-side from tablet/desktop upward */}
+            {/* HERO SECTION — Side-by-side from tablet/desktop upward */}
             <section className="relative overflow-hidden border-b border-[#E2E6EC] bg-[#F8F9FB] physics-grid">
               <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:px-8 lg:py-16">
                 <div className="grid grid-cols-1 gap-8 md:grid-cols-12 md:gap-8 lg:gap-10 items-stretch">
-                  {/* Left: Editorial headline & CTA */}
                   <div className="md:col-span-7 flex flex-col justify-center space-y-5 lg:space-y-6">
                     <p className="text-xs sm:text-sm font-medium tracking-wide text-[#A66E12]">
                       {SITE_INFO.shortName} <span aria-hidden="true">·</span>{' '}
@@ -180,7 +159,10 @@ export default function App() {
                       </h1>
                       <p className="text-base md:text-lg lg:text-xl font-medium text-[#334155]">
                         {SITE_INFO.instructorDegree}
-                        <span className="mx-2 text-[#94A3B8]" aria-hidden="true">
+                        <span
+                          className="mx-2 text-[#94A3B8]"
+                          aria-hidden="true"
+                        >
                           ·
                         </span>
                         {SITE_INFO.instructorRole}
@@ -202,10 +184,10 @@ export default function App() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => handleNavigate('admission')}
+                        onClick={() => openCoursesWithFilter('all')}
                         className="inline-flex items-center gap-2 rounded-md border border-[#CBD5E1] bg-white px-6 py-3 text-sm font-medium text-[#0B1220] transition-colors hover:bg-[#F1F5F9] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D99A26]"
                       >
-                        Admission
+                        Explore Courses
                       </button>
                     </div>
                   </div>
@@ -257,14 +239,11 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Clean 4-column program index strip below hero */}
+                {/* 4-column program index strip */}
                 <div className="mt-10 grid grid-cols-2 gap-6 border-t border-[#E2E6EC] pt-7 md:grid-cols-4">
                   <button
                     type="button"
-                    onClick={() => {
-                      setProgramFilter('ssc');
-                      handleNavigate('home', 'courses');
-                    }}
+                    onClick={() => openCoursesWithFilter('ssc')}
                     className="text-left group"
                   >
                     <p className="text-xs text-[#64748B]">SSC Program</p>
@@ -274,10 +253,7 @@ export default function App() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      setProgramFilter('hsc');
-                      handleNavigate('home', 'courses');
-                    }}
+                    onClick={() => openCoursesWithFilter('hsc')}
                     className="text-left group"
                   >
                     <p className="text-xs text-[#64748B]">HSC Program</p>
@@ -287,10 +263,7 @@ export default function App() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      setProgramFilter('undergraduate');
-                      handleNavigate('home', 'courses');
-                    }}
+                    onClick={() => openCoursesWithFilter('undergraduate')}
                     className="text-left group"
                   >
                     <p className="text-xs text-[#64748B]">Undergraduate</p>
@@ -313,138 +286,144 @@ export default function App() {
               </div>
             </section>
 
-            {/* BENGALI MISSION QUOTE BAND */}
+            {/* BENGALI MISSION QUOTE BAND — Tuned smaller to stay in 3–4 compact lines */}
             <section className="border-b border-[#E2E6EC] bg-white">
-              <div className="mx-auto max-w-4xl px-4 py-16 sm:px-6 lg:px-8 lg:py-20 text-center">
-                <p
-                  aria-hidden="true"
-                  className="font-display text-5xl leading-none text-[#D99A26] select-none"
-                >
-                  “
-                </p>
-                <blockquote className="mt-2 space-y-2.5 font-bn text-xl sm:text-2xl font-medium leading-[1.65] text-[#0B1220] text-balance">
+              <div className="mx-auto max-w-5xl px-4 py-12 sm:px-6 lg:px-8 lg:py-14 text-center">
+                <blockquote className="space-y-1 font-bn text-[15px] sm:text-[17px] md:text-[18px] font-medium leading-[1.65] text-[#0B1220]">
                   {SITE_INFO.missionQuoteBn.map((line) => (
                     <p key={line}>{line}</p>
                   ))}
                 </blockquote>
-                <p className="mt-6 text-xs sm:text-sm tracking-wide text-[#64748B]">
+                <p className="mt-4 text-xs tracking-wide text-[#64748B]">
                   {SITE_INFO.instructorName} <span aria-hidden="true">·</span>{' '}
                   Founder, {SITE_INFO.brandName}
                 </p>
               </div>
             </section>
 
-            {/* COURSES & PROGRAMS */}
-            <section
-              id="courses"
-              className="mx-auto max-w-6xl px-4 py-16 sm:px-6 lg:px-8 lg:py-20 scroll-mt-20"
-            >
-              <div className="flex flex-col gap-6 md:flex-row md:items-end md:justify-between mb-12">
-                <div className="max-w-xl">
+            {/* NOTICE BOARD BOX (Latest 5–6 headlines + All Notice button) */}
+            <section className="mx-auto max-w-6xl px-4 pt-14 sm:px-6 lg:px-8">
+              <div className="rounded-xl border border-[#E2E6EC] bg-white overflow-hidden">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E2E6EC] bg-[#F8F9FB] px-6 py-4">
+                  <div className="flex items-center gap-2.5">
+                    <Bell className="h-4.5 w-4.5 text-[#A66E12]" />
+                    <h2 className="font-display text-xl sm:text-2xl font-semibold text-[#0B1220]">
+                      Notice Board
+                    </h2>
+                  </div>
+                  <p className="font-bn text-xs text-[#64748B]">
+                    সর্বশেষ {latestNotices.length}টি প্রকাশিত নোটিশ (সর্বোচ্চ ৬টি)
+                  </p>
+                </div>
+
+                <ul className="divide-y divide-[#E2E6EC]">
+                  {latestNotices.map((notice) => (
+                    <li key={notice.id}>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedNotice(notice)}
+                        className="group flex w-full flex-col gap-1.5 px-6 py-4 text-left transition-colors hover:bg-[#F8F9FB] sm:flex-row sm:items-center sm:justify-between"
+                      >
+                        <div className="min-w-0 space-y-0.5">
+                          <p className="font-bn text-[15px] font-semibold text-[#0B1220] group-hover:text-[#A66E12] transition-colors truncate">
+                            {notice.bnTitle}
+                          </p>
+                          <p className="text-xs text-[#64748B]">
+                            <span>{notice.category}</span>
+                            <span className="mx-1.5" aria-hidden="true">
+                              ·
+                            </span>
+                            <span className="font-mono-num">{notice.date}</span>
+                            {notice.isIntro && (
+                              <>
+                                <span className="mx-1.5" aria-hidden="true">
+                                  ·
+                                </span>
+                                <span className="text-[#A66E12] font-medium">
+                                  Introductory
+                                </span>
+                              </>
+                            )}
+                          </p>
+                        </div>
+                        <span className="inline-flex items-center gap-1 text-xs font-medium text-[#0B1220] shrink-0 group-hover:text-[#A66E12]">
+                          Read
+                          <ArrowUpRight className="h-3.5 w-3.5" />
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+
+                <div className="border-t border-[#E2E6EC] bg-[#F8F9FB]/60 px-6 py-3.5 flex items-center justify-between gap-4">
+                  <p className="font-bn text-xs text-[#64748B]">
+                    ভবিষ্যতে Admin Panel থেকে পোস্ট করা নতুন নোটিশ এখানে স্বয়ংক্রিয়ভাবে যুক্ত হবে।
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => handleNavigate('notices')}
+                    className="inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-md border border-[#CBD5E1] bg-white px-4 py-1.5 text-xs font-semibold text-[#0B1220] hover:bg-[#0B1220] hover:text-white hover:border-[#0B1220] transition-colors"
+                  >
+                    All Notice
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            </section>
+
+            {/* COURSES OVERVIEW (Compact links into standalone Courses page) */}
+            <section className="mx-auto max-w-6xl px-4 py-14 sm:px-6 lg:px-8">
+              <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between mb-8">
+                <div>
                   <p className="text-xs font-medium tracking-wide text-[#A66E12]">
                     Academic Curriculum
                   </p>
-                  <h2 className="mt-2 font-display text-3xl sm:text-4xl font-semibold tracking-tight text-[#0B1220]">
+                  <h2 className="mt-1 font-display text-3xl sm:text-4xl font-semibold tracking-tight text-[#0B1220]">
                     Courses &amp; Programs
                   </h2>
-                  <p className="mt-2 text-[15px] text-[#475569]">
-                    Select any subject below to explore key syllabus topics and register for the upcoming batch.
-                  </p>
                 </div>
-
-                {/* Interactive filter tabs */}
-                <div className="inline-flex flex-wrap gap-1 rounded-lg bg-[#E2E6EC]/60 p-1 self-start md:self-auto">
-                  {(
-                    [
-                      { id: 'all', label: 'All Programs' },
-                      { id: 'ssc', label: 'SSC' },
-                      { id: 'hsc', label: 'HSC' },
-                      { id: 'undergraduate', label: 'Undergraduate' },
-                    ] as const
-                  ).map((tab) => (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      onClick={() => setProgramFilter(tab.id)}
-                      className={`rounded-md px-3.5 py-1.5 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap ${
-                        programFilter === tab.id
-                          ? 'bg-white text-[#0B1220] shadow-xs'
-                          : 'text-[#475569] hover:text-[#0B1220]'
-                      }`}
-                    >
-                      {tab.label}
-                    </button>
-                  ))}
-                </div>
+                <button
+                  type="button"
+                  onClick={() => openCoursesWithFilter('all')}
+                  className="inline-flex items-center gap-1.5 self-start sm:self-auto text-sm font-semibold text-[#0B1220] hover:text-[#A66E12] transition-colors"
+                >
+                  View All Courses
+                  <ArrowRight className="h-4 w-4" />
+                </button>
               </div>
 
-              <div
-                className={`grid grid-cols-1 gap-8 ${
-                  filteredPrograms.length === 1
-                    ? 'max-w-2xl'
-                    : 'lg:grid-cols-3'
-                }`}
-              >
-                {filteredPrograms.map((program, pIdx) => (
-                  <div
+              <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+                {PROGRAMS.map((program, idx) => (
+                  <button
                     key={program.id}
-                    className="rounded-xl border border-[#E2E6EC] bg-white p-6 sm:p-7 flex flex-col justify-between"
+                    type="button"
+                    onClick={() => openCoursesWithFilter(program.id)}
+                    className="group rounded-xl border border-[#E2E6EC] bg-white p-6 text-left transition-all hover:border-[#0B1220]/30 hover:-translate-y-0.5 flex flex-col justify-between gap-4"
                   >
                     <div>
-                      <div className="flex items-baseline justify-between gap-3">
+                      <div className="flex items-baseline justify-between gap-2">
                         <span className="font-mono-num text-xs font-semibold text-[#A66E12]">
-                          {String(pIdx + 1).padStart(2, '0')}.
+                          {String(idx + 1).padStart(2, '0')}.
                         </span>
                         <span className="text-xs text-[#64748B]">
                           {program.levelLabel}
                         </span>
                       </div>
-
-                      <h3 className="mt-3 font-display text-2xl font-semibold text-[#0B1220]">
+                      <h3 className="mt-2 font-display text-2xl font-semibold text-[#0B1220] group-hover:text-[#A66E12] transition-colors">
                         {program.title}
                       </h3>
-                      <p className="mt-0.5 font-bn text-xs text-[#64748B]">
+                      <p className="mt-1 font-bn text-xs text-[#64748B]">
                         {program.bnTitle}
                       </p>
-                      <p className="mt-3 text-sm leading-relaxed text-[#475569]">
-                        {program.description}
+                      <p className="mt-3 text-sm text-[#475569]">
+                        {program.courses.map((c) => c.title).join(' · ')}
                       </p>
-
-                      {/* Clickable subject ledger */}
-                      <ul className="mt-6 divide-y divide-[#E2E6EC] border-t border-b border-[#E2E6EC]">
-                        {program.courses.map((course) => (
-                          <li key={course.id}>
-                            <button
-                              type="button"
-                              onClick={() => setSelectedCourse(course)}
-                              className="group flex w-full items-center justify-between gap-3 py-3.5 text-left transition-colors hover:text-[#A66E12]"
-                            >
-                              <div>
-                                <p className="text-[15px] font-semibold text-[#0B1220] group-hover:text-[#A66E12] transition-colors">
-                                  {course.title}
-                                </p>
-                                <p className="font-bn text-xs text-[#64748B]">
-                                  {course.bnTitle}
-                                </p>
-                              </div>
-                              <ArrowUpRight className="h-4 w-4 shrink-0 text-[#94A3B8] transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-[#A66E12]" />
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
                     </div>
-
-                    <div className="mt-6 flex items-center justify-between gap-3">
-                      <button
-                        type="button"
-                        onClick={() => openRegister(program.id)}
-                        className="text-sm font-semibold text-[#0B1220] hover:text-[#A66E12] inline-flex items-center gap-1.5 transition-colors"
-                      >
-                        Enroll in {program.title}
-                        <ArrowRight className="h-4 w-4" />
-                      </button>
-                    </div>
-                  </div>
+                    <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#0B1220] group-hover:text-[#A66E12]">
+                      Open Program
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </span>
+                  </button>
                 ))}
               </div>
             </section>
@@ -454,19 +433,19 @@ export default function App() {
               <ProjectileLab />
             </div>
 
-            {/* ADMISSION CALLOUT BAND */}
+            {/* REGISTRATION CALLOUT BAND (No Admission button outside Courses page) */}
             <section className="mx-auto max-w-6xl px-4 pb-16 sm:px-6 lg:px-8 lg:pb-20">
               <div className="rounded-2xl bg-[#0B1220] physics-grid-dark px-6 py-10 sm:px-10 sm:py-12 text-white">
                 <div className="flex flex-col gap-8 lg:flex-row lg:items-center lg:justify-between">
                   <div className="max-w-2xl space-y-3">
                     <p className="text-xs font-medium tracking-wide text-[#D99A26]">
-                      New Batch Admission · {SITE_INFO.address}
+                      New Batch Registration · {SITE_INFO.address}
                     </p>
                     <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-balance">
                       Start Your Journey Toward Academic Confidence
                     </h2>
                     <p className="font-bn text-base text-[#CBD5E1]">
-                      ভর্তি, ব্যাচের সময়সূচি ও ফি সংক্রান্ত বিস্তারিত জানতে রেজিস্ট্রেশন করুন অথবা সরাসরি ভর্তি পেজে গিয়ে আপনার রেজি নং দিয়ে ভর্তি রোল সংগ্রহ করুন।
+                      ব্যাচের সময়সূচি ও কোর্স সংক্রান্ত বিস্তারিত জানতে রেজিস্ট্রেশন করুন অথবা Courses পেজ থেকে সব প্রোগ্রাম দেখুন।
                     </p>
                   </div>
 
@@ -481,10 +460,10 @@ export default function App() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => handleNavigate('admission')}
+                      onClick={() => openCoursesWithFilter('all')}
                       className="inline-flex items-center gap-2 rounded-md border border-white/25 px-6 py-3 text-sm font-medium text-white transition-colors hover:bg-white/10 whitespace-nowrap"
                     >
-                      Admission Page
+                      Courses
                     </button>
                     <a
                       href={`https://wa.me/${SITE_INFO.whatsappIntl}`}
@@ -502,11 +481,12 @@ export default function App() {
           </>
         )}
 
-        {currentPage === 'admission' && (
-          <AdmissionPage
-            registrations={registrations}
-            admissions={admissions}
-            onOpenRegister={() => openRegister('hsc')}
+        {currentPage === 'courses' && (
+          <CoursesPage
+            key={courseInitialFilter}
+            initialFilter={courseInitialFilter}
+            onSelectCourse={(course) => setSelectedCourse(course)}
+            onOpenRegister={(progId, subj) => openRegister(progId, subj)}
             onSubmitAdmission={handleSubmitAdmission}
           />
         )}
@@ -518,18 +498,26 @@ export default function App() {
           />
         )}
 
-        {currentPage === 'about' && (
-          <AboutPage
-            onOpenRegister={() => openRegister('hsc')}
-            onOpenAdmission={() => handleNavigate('admission')}
+        {currentPage === 'presentations' && (
+          <PresentationPage presentations={presentations} />
+        )}
+
+        {currentPage === 'notes' && <NotesPage items={notesAndSuggestions} />}
+
+        {currentPage === 'notices' && (
+          <NoticesPage
+            notices={notices}
+            onSelectNotice={(n) => setSelectedNotice(n)}
+            onBackHome={() => handleNavigate('home')}
           />
+        )}
+
+        {currentPage === 'about' && (
+          <AboutPage onOpenRegister={() => openRegister('hsc')} />
         )}
       </main>
 
-      <Footer
-        onNavigate={handleNavigate}
-        onOpenAdmission={() => handleNavigate('admission')}
-      />
+      <Footer onNavigate={handleNavigate} />
 
       {/* MODALS */}
       {selectedCourse && (
@@ -547,13 +535,18 @@ export default function App() {
         />
       )}
 
+      {selectedNotice && (
+        <NoticeDetailModal
+          notice={selectedNotice}
+          onClose={() => setSelectedNotice(null)}
+        />
+      )}
+
       {registerState.open && (
         <RegisterModal
           initialProgramId={registerState.programId}
           initialSubject={registerState.subject}
-          registrations={registrations}
           onSaveRegistration={handleSaveRegistration}
-          onProceedToAdmission={() => handleNavigate('admission')}
           onClose={() =>
             setRegisterState((prev) => ({ ...prev, open: false }))
           }
@@ -566,7 +559,6 @@ export default function App() {
           onSelectCourse={(course) => setSelectedCourse(course)}
           onSelectResource={(res) => setSelectedResource(res)}
           onNavigate={handleNavigate}
-          onOpenAdmission={() => handleNavigate('admission')}
         />
       )}
     </div>
