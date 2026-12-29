@@ -3,10 +3,9 @@ import { SITE_INFO, TEACHING_PILLARS } from '../data/siteData';
 
 interface AboutPageProps {
   onOpenRegister: () => void;
-  onOpenAdmission: () => void;
 }
 
-export function AboutPage({ onOpenRegister, onOpenAdmission }: AboutPageProps) {
+export function AboutPage({ onOpenRegister }: AboutPageProps) {
   return (
     <div className="pb-16">
       {/* Profile Hero */}
@@ -60,7 +59,7 @@ export function AboutPage({ onOpenRegister, onOpenAdmission }: AboutPageProps) {
             <p className="text-[15px] leading-relaxed text-[#475569] max-w-2xl">
               Science Study Point (SSP) was founded with a clear mission: help students in Kurigram and across Bangladesh overcome their fear of Physics, Chemistry, Mathematics, and ICT. Instead of treating formulas as lines to memorize before an exam, every class builds logical clarity from the ground up.
             </p>
-            <p className="font-bn text-base leading-relaxed text-[#0B1220] max-w-2xl">
+            <p className="font-bn text-[15px] leading-relaxed text-[#0B1220] max-w-2xl">
               {SITE_INFO.missionQuoteBn.join(' ')}
             </p>
 
@@ -71,13 +70,6 @@ export function AboutPage({ onOpenRegister, onOpenAdmission }: AboutPageProps) {
                 className="rounded-md bg-[#0B1220] px-5 py-2.5 text-sm font-medium text-white hover:bg-[#1E293B] transition-colors"
               >
                 Register Now
-              </button>
-              <button
-                type="button"
-                onClick={onOpenAdmission}
-                className="rounded-md border border-[#E2E6EC] bg-white px-5 py-2.5 text-sm font-medium text-[#0B1220] hover:bg-[#F8F9FB] transition-colors"
-              >
-                Admission Details
               </button>
             </div>
           </div>
@@ -145,7 +137,7 @@ export function AboutPage({ onOpenRegister, onOpenAdmission }: AboutPageProps) {
               {SITE_INFO.whatsappDisplay}
             </a>
             <p className="text-xs text-[#64748B]">
-              Direct admission &amp; batch schedule inquiry
+              Direct batch schedule &amp; academic inquiry
             </p>
           </div>
           <div className="space-y-1.5">
