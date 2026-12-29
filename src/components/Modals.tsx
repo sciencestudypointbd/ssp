@@ -294,22 +294,18 @@ export function RegisterModal({
   initialProgramId = 'hsc',
   initialSubject,
   registrations,
-  sheetsConnected,
   onSaveRegistration,
   onProceedToAdmission,
-  onOpenSheets,
   onClose,
 }: {
   initialProgramId?: ProgramId;
   initialSubject?: string;
   registrations: SavedRegistration[];
-  sheetsConnected: boolean;
   onSaveRegistration: (record: SavedRegistration) => Promise<{
     syncedToSheet: boolean;
     sheetError?: string;
   }>;
   onProceedToAdmission: () => void;
-  onOpenSheets: () => void;
   onClose: () => void;
 }) {
   const [tab, setTab] = useState<'form' | 'saved'>('form');
@@ -465,22 +461,13 @@ export function RegisterModal({
               </p>
               {syncResult?.syncedToSheet ? (
                 <p className="text-xs font-medium text-emerald-800">
-                  Added to Google Sheets (Registration tab).
+                  Sent to Google Sheets (Registration).
                 </p>
               ) : (
                 <p className="text-xs text-[#475569]">
                   {syncResult?.sheetError
-                    ? `Google Sheets note: ${syncResult.sheetError}`
-                    : 'Saved on this device. '}
-                  {!sheetsConnected && (
-                    <button
-                      type="button"
-                      onClick={onOpenSheets}
-                      className="underline font-medium text-[#0B1220]"
-                    >
-                      Connect Google Sheets
-                    </button>
-                  )}
+                    ? `Saved on this device. Note: ${syncResult.sheetError}`
+                    : 'Saved on this device.'}
                 </p>
               )}
             </div>
