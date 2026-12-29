@@ -1,11 +1,25 @@
 import { ArrowUpRight } from 'lucide-react';
 import { useState } from 'react';
-import { STUDY_RESOURCES, StudyResource } from '../data/siteData';
+import {
+  SCIENCE_CONSTANTS,
+  SCIENCE_FACTS,
+  STUDY_RESOURCES,
+  StudyResource,
+} from '../data/siteData';
 import { NumberConverter } from './NumberConverter';
 import { ProjectileLab } from './ProjectileLab';
 
 const CATEGORIES = ['All', 'Physics', 'ICT', 'Math & Chemistry'] as const;
 type CategoryFilter = (typeof CATEGORIES)[number];
+
+const FACT_CATEGORIES = [
+  'All',
+  'Physics',
+  'Chemistry',
+  'Space & Quantum',
+  'ICT',
+] as const;
+type FactFilter = (typeof FACT_CATEGORIES)[number];
 
 interface ProjectPageProps {
   onSelectResource: (res: StudyResource) => void;
@@ -17,11 +31,17 @@ export function ProjectPage({
   onOpenRegister,
 }: ProjectPageProps) {
   const [filter, setFilter] = useState<CategoryFilter>('All');
+  const [factFilter, setFactFilter] = useState<FactFilter>('All');
 
   const visible =
     filter === 'All'
       ? STUDY_RESOURCES
       : STUDY_RESOURCES.filter((item) => item.category === filter);
+
+  const visibleFacts =
+    factFilter === 'All'
+      ? SCIENCE_FACTS
+      : SCIENCE_FACTS.filter((item) => item.category === factFilter);
 
   return (
     <div className="pb-16">
@@ -29,13 +49,13 @@ export function ProjectPage({
       <section className="border-b border-[#E2E6EC] bg-white physics-grid">
         <div className="mx-auto max-w-6xl px-4 py-14 sm:px-6 lg:px-8 lg:py-20">
           <p className="text-xs font-medium tracking-wide text-[#A66E12]">
-            Project Page · Study Tools &amp; Formula Archive
+            Project Page · Science Facts, Study Tools &amp; Formula Archive
           </p>
           <h1 className="mt-2 font-display text-4xl sm:text-5xl font-semibold tracking-tight text-[#0B1220] text-balance">
-            Practical Resources &amp; Formula Guides
+            Practical Science Resources &amp; Knowledge Lab
           </h1>
           <p className="mt-4 max-w-2xl text-base leading-relaxed text-[#475569]">
-            Curated formula reference sheets, interactive learning tools, and quick study notes prepared for SSC, HSC, and Undergraduate learners.
+            Curated formula reference sheets, fundamental physical constants, science insights, and interactive learning tools prepared for SSC, HSC, and Undergraduate learners.
           </p>
         </div>
       </section>
@@ -101,6 +121,116 @@ export function ProjectPage({
                 </span>
               </div>
             </button>
+          ))}
+        </div>
+      </section>
+
+      {/* Essential Physical Constants Ledger */}
+      <section className="mx-auto max-w-6xl px-4 pt-16 sm:px-6 lg:px-8">
+        <div className="mb-6">
+          <p className="text-xs font-medium tracking-wide text-[#A66E12]">
+            Reference Data
+          </p>
+          <h2 className="mt-1 font-display text-2xl sm:text-3xl font-semibold text-[#0B1220]">
+            Essential Physical Constants &amp; SI Units
+          </h2>
+          <p className="mt-1 font-bn text-sm text-[#475569]">
+            পদার্থবিজ্ঞান ও রসায়নের গাণিতিক সমস্যায় সবচেয়ে বেশি ব্যবহৃত মৌলিক ধ্রুবকসমূহ।
+          </p>
+        </div>
+
+        <div className="overflow-x-auto rounded-xl border border-[#E2E6EC] bg-white">
+          <table className="w-full min-w-[640px] border-collapse text-left text-sm">
+            <thead>
+              <tr className="border-b border-[#E2E6EC] bg-[#F8F9FB] text-xs font-semibold text-[#475569]">
+                <th className="px-5 py-3.5">Symbol</th>
+                <th className="px-5 py-3.5">Constant</th>
+                <th className="px-5 py-3.5">Value</th>
+                <th className="px-5 py-3.5">SI Unit</th>
+                <th className="px-5 py-3.5">Where Used</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#E2E6EC]">
+              {SCIENCE_CONSTANTS.map((c) => (
+                <tr key={c.symbol} className="hover:bg-[#F8F9FB]/70">
+                  <td className="px-5 py-3.5 font-mono-num font-semibold text-[#A66E12]">
+                    {c.symbol}
+                  </td>
+                  <td className="px-5 py-3.5 font-medium text-[#0B1220]">
+                    {c.name}
+                  </td>
+                  <td className="px-5 py-3.5 font-mono-num font-medium text-[#0B1220]">
+                    {c.value}
+                  </td>
+                  <td className="px-5 py-3.5 font-mono-num text-[#475569]">
+                    {c.unit}
+                  </td>
+                  <td className="px-5 py-3.5 text-xs text-[#475569]">
+                    {c.context}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {/* Science Facts & Core Insights */}
+      <section className="mx-auto max-w-6xl px-4 pt-16 sm:px-6 lg:px-8">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between mb-8">
+          <div>
+            <p className="text-xs font-medium tracking-wide text-[#A66E12]">
+              বিজ্ঞানভিত্তিক তথ্য
+            </p>
+            <h2 className="mt-1 font-display text-2xl sm:text-3xl font-semibold text-[#0B1220]">
+              Science Insights &amp; Fascinating Facts
+            </h2>
+            <p className="mt-1 font-bn text-sm text-[#475569]">
+              প্রকৃতির পেছনের মজার বৈজ্ঞানিক ব্যাখ্যা ও মূল সমীকরণগুলো সহজ ভাষায় জেনে নাও।
+            </p>
+          </div>
+          <div className="inline-flex flex-wrap gap-1 rounded-lg bg-[#E2E6EC]/60 p-1">
+            {FACT_CATEGORIES.map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setFactFilter(cat)}
+                className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                  factFilter === cat
+                    ? 'bg-white text-[#0B1220] shadow-xs'
+                    : 'text-[#475569] hover:text-[#0B1220]'
+                }`}
+              >
+                {cat}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
+          {visibleFacts.map((fact) => (
+            <article
+              key={fact.id}
+              className="rounded-xl border border-[#E2E6EC] bg-white p-6 flex flex-col justify-between gap-4"
+            >
+              <div className="space-y-2.5">
+                <p className="text-xs text-[#64748B]">{fact.category}</p>
+                <h3 className="font-display text-xl font-semibold text-[#0B1220] leading-snug">
+                  {fact.title}
+                </h3>
+                <p className="font-bn text-sm font-medium text-[#A66E12]">
+                  {fact.bnTitle}
+                </p>
+                <p className="font-bn text-sm leading-relaxed text-[#475569]">
+                  {fact.factBn}
+                </p>
+              </div>
+              {fact.keyEquation && (
+                <p className="border-t border-[#E2E6EC] pt-3 font-mono-num text-xs font-medium text-[#0B1220]">
+                  {fact.keyEquation}
+                </p>
+              )}
+            </article>
           ))}
         </div>
       </section>
