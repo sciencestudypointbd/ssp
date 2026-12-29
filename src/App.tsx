@@ -3,9 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { User } from 'firebase/auth';
 import { ArrowRight, ArrowUpRight, MessageCircle } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { AboutPage } from './components/AboutPage';
 import { AdmissionPage } from './components/AdmissionPage';
 import { Footer } from './components/Footer';
@@ -18,7 +17,6 @@ import {
 import { Navbar } from './components/Navbar';
 import { ProjectileLab } from './components/ProjectileLab';
 import { ProjectPage } from './components/ProjectPage';
-import { SheetsSyncModal } from './components/SheetsSyncModal';
 import {
   AdmissionRecord,
   CourseItem,
@@ -30,20 +28,8 @@ import {
   StudyResource,
 } from './data/siteData';
 import {
-  clearAccessToken,
-  googleSignIn,
-  initAuth,
-  logout,
-} from './lib/googleAuth';
-import {
-  appendAdmissionRow,
-  appendRegistrationRow,
-  ensureTabsAndHeaders,
-  fetchSheetAdmissions,
-  fetchSheetRegistrations,
-  getSavedSpreadsheetId,
-  SheetMetadata,
-  SheetsApiError,
+  sendAdmissionToSheet,
+  sendRegistrationToSheet,
 } from './lib/googleSheets';
 
 type ProgramFilter = 'all' | ProgramId;
@@ -70,40 +56,15 @@ function saveList<T>(key: string, list: T[]) {
   }
 }
 
-function mergeByKey<T>(
-  primary: T[],
-  secondary: T[],
-  keyFn: (item: T) => string
-): T[] {
-  const map = new Map<string, T>();
-  for (const item of [...primary, ...secondary]) {
-    const k = keyFn(item).toUpperCase();
-    if (k && !map.has(k)) {
-      map.set(k, item);
-    }
-  }
-  return Array.from(map.values());
-}
-
 export default function App() {
   const [currentPage, setCurrentPage] = useState<PageView>('home');
   const [programFilter, setProgramFilter] = useState<ProgramFilter>('all');
 
-  // Persisted registrations & admissions (synced with Google Sheets when signed in)
   const [registrations, setRegistrations] = useState<SavedRegistration[]>(() =>
     loadList<SavedRegistration>(REGS_STORAGE_KEY)
   );
   const [admissions, setAdmissions] = useState<AdmissionRecord[]>(() =>
     loadList<AdmissionRecord>(ADMS_STORAGE_KEY)
-  );
-
-  // Google Sheets OAuth state (token held strictly in memory)
-  const [googleUser, setGoogleUser] = useState<User | null>(null);
-  const [accessToken, setAccessToken] = useState<string | null>(null);
-  const [isSigningIn, setIsSigningIn] = useState(false);
-  const [authNotice, setAuthNotice] = useState<string | null>(null);
-  const [spreadsheetMeta, setSpreadsheetMeta] = useState<SheetMetadata | null>(
-    null
   );
 
   // Modals
@@ -112,167 +73,58 @@ export default function App() {
     null
   );
   const [searchOpen, setSearchOpen] = useState(false);
-  const [sheetsOpen, setSheetsOpen] = useState(false);
   const [registerState, setRegisterState] = useState<{
     open: boolean;
     programId: ProgramId;
     subject?: string;
   }>({ open: false, programId: 'hsc' });
 
-  // Initialize Firebase Auth listener
-  useEffect(() => {
-    const unsubscribe = initAuth(
-      (signedInUser, token) => {
-        setGoogleUser(signedInUser);
-        setAccessToken(token);
-      },
-      () => {
-        setGoogleUser(null);
-        setAccessToken(null);
-      }
-    );
-    return unsubscribe;
-  }, []);
-
-  // Rehydrate saved spreadsheet metadata when signed in
-  useEffect(() => {
-    if (!accessToken) return;
-    const savedId = getSavedSpreadsheetId();
-    if (!savedId || spreadsheetMeta?.spreadsheetId === savedId) return;
-
-    let cancelled = false;
-    (async () => {
-      try {
-        const meta = await ensureTabsAndHeaders(accessToken, savedId);
-        if (cancelled) return;
-        setSpreadsheetMeta(meta);
-        const [remoteRegs, remoteAdms] = await Promise.all([
-          fetchSheetRegistrations(accessToken, savedId),
-          fetchSheetAdmissions(accessToken, savedId),
-        ]);
-        if (cancelled) return;
-        handleRemoteDataLoaded(remoteRegs, remoteAdms);
-      } catch (err) {
-        if (err instanceof SheetsApiError && err.status === 401) {
-          handleAuthExpired();
-        }
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [accessToken]);
-
-  const handleAuthExpired = () => {
-    clearAccessToken();
-    setAccessToken(null);
-    setGoogleUser(null);
-    setAuthNotice('Your Google session expired. Please sign in again to sync with Google Sheets.');
-  };
-
-  const handleGoogleSignIn = async () => {
-    setIsSigningIn(true);
-    setAuthNotice(null);
-    try {
-      const result = await googleSignIn();
-      if (result) {
-        setGoogleUser(result.user);
-        setAccessToken(result.accessToken);
-      }
-    } catch {
-      setAuthNotice(
-        'Sign-in was cancelled or blocked. Please allow pop-ups and try again.'
-      );
-    } finally {
-      setIsSigningIn(false);
-    }
-  };
-
-  const handleGoogleSignOut = async () => {
-    await logout();
-    setGoogleUser(null);
-    setAccessToken(null);
-  };
-
-  const handleRemoteDataLoaded = (
-    remoteRegs: SavedRegistration[],
-    remoteAdms: AdmissionRecord[]
-  ) => {
-    setRegistrations((prev) => {
-      const merged = mergeByKey(prev, remoteRegs, (r) => r.refId);
-      saveList(REGS_STORAGE_KEY, merged);
-      return merged;
-    });
-    setAdmissions((prev) => {
-      const merged = mergeByKey(prev, remoteAdms, (a) => a.rollNo);
-      saveList(ADMS_STORAGE_KEY, merged);
-      return merged;
-    });
-  };
-
   const handleSaveRegistration = async (
     record: SavedRegistration
   ): Promise<{ syncedToSheet: boolean; sheetError?: string }> => {
-    const updated = [record, ...registrations.filter((r) => r.refId !== record.refId)];
+    const updated = [
+      record,
+      ...registrations.filter((r) => r.refId !== record.refId),
+    ];
     setRegistrations(updated);
     saveList(REGS_STORAGE_KEY, updated);
 
-    if (accessToken && spreadsheetMeta) {
-      try {
-        await appendRegistrationRow(
-          accessToken,
-          spreadsheetMeta.spreadsheetId,
-          record
-        );
-        return { syncedToSheet: true };
-      } catch (err) {
-        if (err instanceof SheetsApiError && err.status === 401) {
-          handleAuthExpired();
-          return {
-            syncedToSheet: false,
-            sheetError: 'Google session expired — reconnect to sync this row.',
-          };
-        }
-        return {
-          syncedToSheet: false,
-          sheetError: err instanceof Error ? err.message : 'Sheet sync failed.',
-        };
-      }
+    try {
+      await sendRegistrationToSheet(record);
+      return { syncedToSheet: true };
+    } catch (err) {
+      return {
+        syncedToSheet: false,
+        sheetError:
+          err instanceof Error
+            ? err.message
+            : 'Could not reach Google Sheets right now.',
+      };
     }
-    return { syncedToSheet: false };
   };
 
   const handleSubmitAdmission = async (
     record: AdmissionRecord
   ): Promise<{ syncedToSheet: boolean; sheetError?: string }> => {
-    const updated = [record, ...admissions.filter((a) => a.rollNo !== record.rollNo)];
+    const updated = [
+      record,
+      ...admissions.filter((a) => a.rollNo !== record.rollNo),
+    ];
     setAdmissions(updated);
     saveList(ADMS_STORAGE_KEY, updated);
 
-    if (accessToken && spreadsheetMeta) {
-      try {
-        await appendAdmissionRow(
-          accessToken,
-          spreadsheetMeta.spreadsheetId,
-          record
-        );
-        return { syncedToSheet: true };
-      } catch (err) {
-        if (err instanceof SheetsApiError && err.status === 401) {
-          handleAuthExpired();
-          return {
-            syncedToSheet: false,
-            sheetError: 'Google session expired — reconnect to sync this row.',
-          };
-        }
-        return {
-          syncedToSheet: false,
-          sheetError: err instanceof Error ? err.message : 'Sheet sync failed.',
-        };
-      }
+    try {
+      await sendAdmissionToSheet(record);
+      return { syncedToSheet: true };
+    } catch (err) {
+      return {
+        syncedToSheet: false,
+        sheetError:
+          err instanceof Error
+            ? err.message
+            : 'Could not reach Google Sheets right now.',
+      };
     }
-    return { syncedToSheet: false };
   };
 
   const handleNavigate = (page: PageView, sectionId?: string) => {
@@ -298,8 +150,6 @@ export default function App() {
     programFilter === 'all'
       ? PROGRAMS
       : PROGRAMS.filter((p) => p.id === programFilter);
-
-  const sheetsConnected = Boolean(accessToken && spreadsheetMeta);
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F8F9FB] text-[#0F172A]">
@@ -656,9 +506,6 @@ export default function App() {
           <AdmissionPage
             registrations={registrations}
             admissions={admissions}
-            sheetsConnected={sheetsConnected}
-            sheetUrl={spreadsheetMeta?.url}
-            onOpenSheetsModal={() => setSheetsOpen(true)}
             onOpenRegister={() => openRegister('hsc')}
             onSubmitAdmission={handleSubmitAdmission}
           />
@@ -682,7 +529,6 @@ export default function App() {
       <Footer
         onNavigate={handleNavigate}
         onOpenAdmission={() => handleNavigate('admission')}
-        onOpenSheets={() => setSheetsOpen(true)}
       />
 
       {/* MODALS */}
@@ -706,34 +552,11 @@ export default function App() {
           initialProgramId={registerState.programId}
           initialSubject={registerState.subject}
           registrations={registrations}
-          sheetsConnected={sheetsConnected}
           onSaveRegistration={handleSaveRegistration}
           onProceedToAdmission={() => handleNavigate('admission')}
-          onOpenSheets={() => {
-            setRegisterState((prev) => ({ ...prev, open: false }));
-            setSheetsOpen(true);
-          }}
           onClose={() =>
             setRegisterState((prev) => ({ ...prev, open: false }))
           }
-        />
-      )}
-
-      {sheetsOpen && (
-        <SheetsSyncModal
-          user={googleUser}
-          accessToken={accessToken}
-          spreadsheetMeta={spreadsheetMeta}
-          isSigningIn={isSigningIn}
-          authNotice={authNotice}
-          localRegistrations={registrations}
-          localAdmissions={admissions}
-          onSignIn={handleGoogleSignIn}
-          onSignOut={handleGoogleSignOut}
-          onAuthExpired={handleAuthExpired}
-          onMetaChange={setSpreadsheetMeta}
-          onRemoteDataLoaded={handleRemoteDataLoaded}
-          onClose={() => setSheetsOpen(false)}
         />
       )}
 
