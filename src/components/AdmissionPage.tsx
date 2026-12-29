@@ -1,13 +1,16 @@
 import {
+  AlertCircle,
   ArrowLeft,
   ArrowRight,
   Check,
   CheckCircle2,
   Copy,
+  Loader2,
   Mail,
   MessageCircle,
   Printer,
   Search,
+  ShieldCheck,
 } from 'lucide-react';
 import { FormEvent, useState } from 'react';
 import {
@@ -18,10 +21,9 @@ import {
   SavedRegistration,
   SITE_INFO,
 } from '../data/siteData';
+import { verifyRegistrationFromSheet } from '../lib/googleSheets';
 
-interface AdmissionPageProps {
-  registrations: SavedRegistration[];
-  admissions: AdmissionRecord[];
+interface AdmissionSectionProps {
   onOpenRegister: () => void;
   onSubmitAdmission: (record: AdmissionRecord) => Promise<{
     syncedToSheet: boolean;
@@ -29,48 +31,43 @@ interface AdmissionPageProps {
   }>;
 }
 
-function generateNextRoll(existing: AdmissionRecord[]): string {
+function generateAdmissionRoll(): string {
   const year = new Date().getFullYear();
-  let maxSeq = 0;
-  for (const rec of existing) {
-    const match = rec.rollNo.match(/(\d+)$/);
-    if (match) {
-      const n = parseInt(match[1], 10);
-      if (n > maxSeq) maxSeq = n;
-    }
-  }
-  const next = String(maxSeq + 1).padStart(3, '0');
-  return `SSP-${year}-${next}`;
+  const suffix = String(Math.floor(100 + Math.random() * 900));
+  const tail = Date.now().toString().slice(-2);
+  return `SSP-${year}-${suffix}${tail}`;
 }
 
-export function AdmissionPage({
-  registrations,
-  admissions,
+export function AdmissionSection({
   onOpenRegister,
   onSubmitAdmission,
-}: AdmissionPageProps) {
-  const [step, setStep] = useState<'verify' | 'course' | 'form' | 'done'>('verify');
+}: AdmissionSectionProps) {
+  const [step, setStep] = useState<'verify' | 'course' | 'form' | 'done'>(
+    'verify'
+  );
   const [regInput, setRegInput] = useState('');
-  const [verifiedReg, setVerifiedReg] = useState<SavedRegistration | null>(null);
-  const [manualMode, setManualMode] = useState(false);
+  const [verifying, setVerifying] = useState(false);
+  const [verifiedReg, setVerifiedReg] = useState<SavedRegistration | null>(
+    null
+  );
   const [verifyError, setVerifyError] = useState<string | null>(null);
+  const [alreadyAdmittedRoll, setAlreadyAdmittedRoll] = useState<string | null>(
+    null
+  );
 
-  // Student info (populated from verified reg or manual entry if not found locally)
-  const [studentName, setStudentName] = useState('');
-  const [phone, setPhone] = useState('');
+  // Course selection populated from verified Google Sheets record
   const [programId, setProgramId] = useState<ProgramId>('hsc');
   const [selectedSubjects, setSelectedSubjects] = useState<string[]>([]);
 
-  // Exact 4 requested Admission fields
+  // Admission form fields (Email, Date of Birth, Address, Auto-filled Reg No)
   const [email, setEmail] = useState('');
   const [dateOfBirth, setDateOfBirth] = useState('');
   const [address, setAddress] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
 
   const [submitting, setSubmitting] = useState(false);
-  const [completedRecord, setCompletedRecord] = useState<AdmissionRecord | null>(
-    null
-  );
+  const [completedRecord, setCompletedRecord] =
+    useState<AdmissionRecord | null>(null);
   const [syncInfo, setSyncInfo] = useState<{
     syncedToSheet: boolean;
     sheetError?: string;
@@ -79,72 +76,65 @@ export function AdmissionPage({
 
   const activeProgram = PROGRAMS.find((p) => p.id === programId)!;
 
-  const selectExistingRegistration = (reg: SavedRegistration) => {
-    setRegInput(reg.refId);
-    setVerifiedReg(reg);
-    setManualMode(false);
-    setStudentName(reg.studentName);
-    setPhone(reg.phone);
-    setProgramId(reg.programId);
-    setSelectedSubjects(reg.subjects);
-    setVerifyError(null);
-    setStep('course');
-  };
-
-  const handleVerify = (e: FormEvent) => {
+  const handleVerify = async (e: FormEvent) => {
     e.preventDefault();
     const cleaned = regInput.trim().toUpperCase();
     if (!cleaned) {
-      setVerifyError('অনুগ্রহ করে আপনার রেজিস্ট্রেশন নম্বর (যেমন: SSP-123456) লিখুন।');
+      setVerifyError(
+        'অনুগ্রহ করে আপনার রেজিস্ট্রেশন নম্বর (যেমন: SSP-123456) লিখুন।'
+      );
       return;
     }
 
-    const found = registrations.find(
-      (r) => r.refId.trim().toUpperCase() === cleaned
-    );
-
-    if (found) {
-      selectExistingRegistration(found);
-      return;
-    }
-
-    // Check if they already completed admission with this Reg No
-    const alreadyAdmitted = admissions.find(
-      (a) => a.regNo.trim().toUpperCase() === cleaned
-    );
-    if (alreadyAdmitted) {
-      setCompletedRecord(alreadyAdmitted);
-      setSyncInfo({ syncedToSheet: true });
-      setStep('done');
-      return;
-    }
-
-    setVerifyError(
-      'এই রেজিস্ট্রেশন নম্বরটি খুঁজে পাওয়া যায়নি। আগে রেজিস্ট্রেশন না করে থাকলে "Register Now" এ ক্লিক করুন, অথবা অন্য ডিভাইসে রেজিস্ট্রেশন করে থাকলে নিচের বাটন থেকে এগিয়ে যান।'
-    );
-  };
-
-  const handleProceedManual = () => {
-    const cleaned = regInput.trim().toUpperCase();
-    if (!cleaned) {
-      setVerifyError('আগে আপনার রেজিস্ট্রেশন নম্বর লিখুন।');
-      return;
-    }
-    setVerifiedReg(null);
-    setManualMode(true);
     setVerifyError(null);
-    setStep('course');
+    setAlreadyAdmittedRoll(null);
+    setVerifying(true);
+
+    try {
+      const result = await verifyRegistrationFromSheet(cleaned);
+      if (!result.found || !result.registration) {
+        setVerifiedReg(null);
+        setVerifyError(
+          result.error ||
+            'এই রেজিস্ট্রেশন নম্বরটি Google Sheets-এ পাওয়া যায়নি। আগে রেজিস্ট্রেশন সম্পন্ন করুন।'
+        );
+        return;
+      }
+
+      if (result.alreadyAdmitted && result.existingRollNo) {
+        setVerifiedReg(result.registration);
+        setAlreadyAdmittedRoll(result.existingRollNo);
+        return;
+      }
+
+      // Verified successfully from Google Apps Script — unlock Course & Admission form
+      setVerifiedReg(result.registration);
+      setProgramId(result.registration.programId);
+      setSelectedSubjects(result.registration.subjects);
+      setFormError(null);
+      setStep('course');
+    } finally {
+      setVerifying(false);
+    }
   };
 
   const toggleSubject = (title: string) => {
     setSelectedSubjects((prev) =>
-      prev.includes(title) ? prev.filter((item) => item !== title) : [...prev, title]
+      prev.includes(title)
+        ? prev.filter((item) => item !== title)
+        : [...prev, title]
     );
   };
 
   const handleCourseContinue = () => {
+    if (!verifiedReg) {
+      setStep('verify');
+      return;
+    }
     if (selectedSubjects.length === 0) {
-      setFormError('অনুগ্রহ করে অন্তত একটি বিষয় (Course/Subject) নির্বাচন করুন।');
+      setFormError(
+        'অনুগ্রহ করে অন্তত একটি বিষয় (Course/Subject) নির্বাচন করুন।'
+      );
       return;
     }
     setFormError(null);
@@ -153,12 +143,8 @@ export function AdmissionPage({
 
   const handleAdmissionSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (manualMode && !studentName.trim()) {
-      setFormError('অনুগ্রহ করে শিক্ষার্থীর নাম লিখুন।');
-      return;
-    }
-    if (manualMode && phone.trim().length < 7) {
-      setFormError('অনুগ্রহ করে সঠিক মোবাইল/হোয়াটসঅ্যাপ নম্বর লিখুন।');
+    if (!verifiedReg) {
+      setStep('verify');
       return;
     }
     if (!email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
@@ -177,12 +163,11 @@ export function AdmissionPage({
     setFormError(null);
     setSubmitting(true);
 
-    const rollNo = generateNextRoll(admissions);
     const record: AdmissionRecord = {
-      rollNo,
-      regNo: (verifiedReg?.refId || regInput).trim().toUpperCase(),
-      studentName: (verifiedReg?.studentName || studentName).trim(),
-      phone: (verifiedReg?.phone || phone).trim(),
+      rollNo: generateAdmissionRoll(),
+      regNo: verifiedReg.refId.trim().toUpperCase(),
+      studentName: verifiedReg.studentName,
+      phone: verifiedReg.phone,
       programId,
       programTitle: activeProgram.title,
       subjects: selectedSubjects,
@@ -201,7 +186,6 @@ export function AdmissionPage({
       setCompletedRecord(record);
       setSyncInfo(result);
       setStep('done');
-      window.scrollTo({ top: 0, behavior: 'smooth' });
     } finally {
       setSubmitting(false);
     }
@@ -236,9 +220,7 @@ export function AdmissionPage({
     setStep('verify');
     setRegInput('');
     setVerifiedReg(null);
-    setManualMode(false);
-    setStudentName('');
-    setPhone('');
+    setAlreadyAdmittedRoll(null);
     setEmail('');
     setDateOfBirth('');
     setAddress('');
@@ -250,33 +232,29 @@ export function AdmissionPage({
   };
 
   return (
-    <div className="pb-16">
-      {/* Header Banner */}
-      <section className="border-b border-[#E2E6EC] bg-white physics-grid">
-        <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6 lg:px-8 lg:py-16">
-          <div className="flex flex-col gap-5 md:flex-row md:items-end md:justify-between">
-            <div className="max-w-2xl">
-              <p className="text-xs font-medium tracking-wide text-[#A66E12]">
-                Student Admission Portal · {SITE_INFO.shortName}
-              </p>
-              <h1 className="mt-2 font-display text-4xl sm:text-5xl font-semibold tracking-tight text-[#0B1220]">
-                Admission &amp; Roll Confirmation
-              </h1>
-              <p className="mt-3 font-bn text-base leading-relaxed text-[#475569]">
-                আগে রেজিস্ট্রেশন করা শিক্ষার্থীরা তাদের <strong>রেজিস্ট্রেশন নম্বর</strong> দিয়ে কোর্স নির্বাচন করে ভর্তি ফর্ম পূরণ করুন এবং তাৎক্ষণিক আপনার <strong>ভর্তি রোল</strong> সংগ্রহ করুন।
-              </p>
-            </div>
-          </div>
+    <section
+      id="admission-section"
+      className="border-t border-[#E2E6EC] bg-[#FFFFFF]/70 scroll-mt-20"
+    >
+      <div className="mx-auto max-w-4xl px-4 py-16 sm:px-6 lg:px-8 lg:py-20">
+        <div className="mb-10 max-w-2xl">
+          <p className="text-xs font-medium tracking-wide text-[#A66E12]">
+            Verified Admission Portal · {SITE_INFO.shortName}
+          </p>
+          <h2 className="mt-2 font-display text-3xl sm:text-4xl font-semibold tracking-tight text-[#0B1220]">
+            Admission &amp; Roll Confirmation
+          </h2>
+          <p className="mt-3 font-bn text-[15px] leading-relaxed text-[#475569]">
+            ভর্তি ফর্ম শুধুমাত্র Google Apps Script-এ যাচাইকৃত <strong>রেজিস্ট্রেশন নম্বর</strong> পাওয়া গেলেই খুলবে। এখনো রেজিস্ট্রেশন না করে থাকলে প্রথমে রেজিস্ট্রেশন সম্পন্ন করুন।
+          </p>
         </div>
-      </section>
 
-      <section className="mx-auto max-w-4xl px-4 pt-12 sm:px-6 lg:px-8">
         {/* Step Progress */}
         {step !== 'done' && (
           <div className="mb-8 grid grid-cols-3 gap-2 sm:gap-4 border-b border-[#E2E6EC] pb-5">
             {(
               [
-                { id: 'verify', num: '01', label: 'Reg No Verify' },
+                { id: 'verify', num: '01', label: 'Verify Reg No' },
                 { id: 'course', num: '02', label: 'Select Course' },
                 { id: 'form', num: '03', label: 'Admission Form' },
               ] as const
@@ -310,45 +288,80 @@ export function AdmissionPage({
           </div>
         )}
 
-        {/* STEP 1: Verify Registration Number */}
+        {/* STEP 1: Verify Registration Number ONLY via Google Apps Script */}
         {step === 'verify' && (
           <div className="rounded-xl border border-[#E2E6EC] bg-white p-6 sm:p-8 space-y-6">
-            <div>
-              <h2 className="font-display text-2xl font-semibold text-[#0B1220]">
-                Enter Your Registration Number
-              </h2>
-              <p className="mt-1 font-bn text-sm text-[#475569]">
-                রেজিস্ট্রেশনের সময় পাওয়া নম্বরটি (যেমন: <span className="font-mono-num text-[#0B1220]">SSP-123456</span>) নিচে লিখুন।
-              </p>
+            <div className="flex items-start gap-3">
+              <ShieldCheck className="mt-1 h-5 w-5 shrink-0 text-[#A66E12]" />
+              <div>
+                <h3 className="font-display text-2xl font-semibold text-[#0B1220]">
+                  Verify Your Registration Number
+                </h3>
+                <p className="mt-1 font-bn text-sm text-[#475569]">
+                  আপনার রেজিস্ট্রেশন নম্বর (যেমন:{' '}
+                  <span className="font-mono-num text-[#0B1220]">SSP-123456</span>)
+                  লিখে যাচাই করুন। Google Sheets থেকে তথ্য মিললেই ভর্তি ফর্ম চালু হবে।
+                </p>
+              </div>
             </div>
 
-            <form onSubmit={handleVerify} className="flex flex-col gap-3 sm:flex-row">
+            <form
+              onSubmit={handleVerify}
+              className="flex flex-col gap-3 sm:flex-row"
+            >
               <div className="relative flex-1">
                 <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#94A3B8]" />
                 <input
                   type="text"
                   value={regInput}
+                  disabled={verifying}
                   onChange={(e) => {
                     setRegInput(e.target.value);
                     setVerifyError(null);
+                    setAlreadyAdmittedRoll(null);
                   }}
                   placeholder="e.g. SSP-123456"
-                  className="w-full rounded-md border border-[#CBD5E1] bg-white pl-10 pr-4 py-2.5 font-mono-num text-base uppercase text-[#0B1220] focus:border-[#0B1220] focus:outline-none focus:ring-2 focus:ring-[#D99A26]/30"
+                  className="w-full rounded-md border border-[#CBD5E1] bg-white pl-10 pr-4 py-2.5 font-mono-num text-base uppercase text-[#0B1220] focus:border-[#0B1220] focus:outline-none focus:ring-2 focus:ring-[#D99A26]/30 disabled:opacity-60"
                 />
               </div>
               <button
                 type="submit"
-                className="inline-flex items-center justify-center gap-2 rounded-md bg-[#0B1220] px-6 py-2.5 text-sm font-medium text-white hover:bg-[#1E293B] transition-colors whitespace-nowrap"
+                disabled={verifying}
+                className="inline-flex items-center justify-center gap-2 rounded-md bg-[#0B1220] px-6 py-2.5 text-sm font-medium text-white hover:bg-[#1E293B] transition-colors whitespace-nowrap disabled:opacity-60"
               >
-                Verify &amp; Continue
-                <ArrowRight className="h-4 w-4" />
+                {verifying ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Verifying...
+                  </>
+                ) : (
+                  <>
+                    Verify from Sheet
+                    <ArrowRight className="h-4 w-4" />
+                  </>
+                )}
               </button>
             </form>
 
+            {alreadyAdmittedRoll && verifiedReg && (
+              <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-4 space-y-1.5">
+                <p className="text-sm font-semibold text-[#0B1220]">
+                  Already Admitted — Roll:{' '}
+                  <span className="font-mono-num">{alreadyAdmittedRoll}</span>
+                </p>
+                <p className="font-bn text-sm text-[#334155]">
+                  {verifiedReg.studentName} ({verifiedReg.refId})-এর ভর্তি ইতিমধ্যেই সম্পন্ন হয়েছে।
+                </p>
+              </div>
+            )}
+
             {verifyError && (
-              <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 space-y-3">
-                <p className="font-bn text-sm text-amber-950">{verifyError}</p>
-                <div className="flex flex-wrap gap-2.5">
+              <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 flex items-start gap-3">
+                <AlertCircle className="h-5 w-5 text-amber-800 shrink-0 mt-0.5" />
+                <div className="space-y-3">
+                  <p className="font-bn text-sm text-amber-950 leading-relaxed">
+                    {verifyError}
+                  </p>
                   <button
                     type="button"
                     onClick={onOpenRegister}
@@ -356,44 +369,6 @@ export function AdmissionPage({
                   >
                     Register First
                   </button>
-                  {regInput.trim().length >= 3 && (
-                    <button
-                      type="button"
-                      onClick={handleProceedManual}
-                      className="rounded-md border border-[#0B1220]/30 bg-white px-4 py-2 text-xs font-medium text-[#0B1220] hover:bg-[#F8F9FB]"
-                    >
-                      Continue with {regInput.trim().toUpperCase()}
-                    </button>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {/* Quick lookup chips from saved / synced registrations */}
-            {registrations.length > 0 && (
-              <div className="border-t border-[#E2E6EC] pt-5 space-y-3">
-                <p className="text-xs font-medium text-[#64748B]">
-                  Recent Registrations (Saved on this device)
-                </p>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  {registrations.slice(0, 6).map((reg) => (
-                    <button
-                      key={reg.refId}
-                      type="button"
-                      onClick={() => selectExistingRegistration(reg)}
-                      className="flex items-center justify-between gap-3 rounded-lg border border-[#E2E6EC] bg-[#F8F9FB] px-3.5 py-2.5 text-left hover:border-[#D99A26] hover:bg-[#FDF6E7]/40 transition-colors"
-                    >
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-medium text-[#0B1220]">
-                          {reg.studentName}
-                        </p>
-                        <p className="text-xs text-[#64748B]">
-                          <span className="font-mono-num">{reg.refId}</span> · {reg.programTitle.replace(' Program', '')}
-                        </p>
-                      </div>
-                      <ArrowRight className="h-3.5 w-3.5 text-[#94A3B8] shrink-0" />
-                    </button>
-                  ))}
                 </div>
               </div>
             )}
@@ -414,25 +389,27 @@ export function AdmissionPage({
           </div>
         )}
 
-        {/* STEP 2: Course Selection */}
-        {step === 'course' && (
+        {/* STEP 2: Course Selection (ONLY after Apps Script verification) */}
+        {step === 'course' && verifiedReg && (
           <div className="rounded-xl border border-[#E2E6EC] bg-white p-6 sm:p-8 space-y-6">
             <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#E2E6EC] pb-4">
               <div>
-                <p className="text-xs font-medium text-[#A66E12]">
-                  Verified Reg No:{' '}
+                <p className="text-xs font-medium text-emerald-800">
+                  Verified from Google Sheets · Reg No:{' '}
                   <span className="font-mono-num font-semibold">
-                    {verifiedReg?.refId || regInput.trim().toUpperCase()}
+                    {verifiedReg.refId}
                   </span>
                 </p>
-                <h2 className="mt-1 font-display text-2xl font-semibold text-[#0B1220]">
+                <h3 className="mt-1 font-display text-2xl font-semibold text-[#0B1220]">
                   Select Course for Admission
-                </h2>
-                {verifiedReg && (
-                  <p className="mt-1 text-sm text-[#475569]">
-                    Student: <strong className="text-[#0B1220]">{verifiedReg.studentName}</strong> · {verifiedReg.phone}
-                  </p>
-                )}
+                </h3>
+                <p className="mt-1 text-sm text-[#475569]">
+                  Student:{' '}
+                  <strong className="text-[#0B1220]">
+                    {verifiedReg.studentName}
+                  </strong>
+                  {verifiedReg.phone ? ` · ${verifiedReg.phone}` : ''}
+                </p>
               </div>
               <button
                 type="button"
@@ -533,8 +510,8 @@ export function AdmissionPage({
           </div>
         )}
 
-        {/* STEP 3: Admission Form (Email, Date of Birth, Address, Auto-filled Reg No) */}
-        {step === 'form' && (
+        {/* STEP 3: Admission Form */}
+        {step === 'form' && verifiedReg && (
           <form
             onSubmit={handleAdmissionSubmit}
             className="rounded-xl border border-[#E2E6EC] bg-white p-6 sm:p-8 space-y-6"
@@ -542,11 +519,12 @@ export function AdmissionPage({
           >
             <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#E2E6EC] pb-4">
               <div>
-                <h2 className="font-display text-2xl font-semibold text-[#0B1220]">
+                <h3 className="font-display text-2xl font-semibold text-[#0B1220]">
                   Admission Form
-                </h2>
+                </h3>
                 <p className="mt-1 text-sm text-[#475569]">
-                  {activeProgram.title} · {selectedSubjects.join(', ')}
+                  {verifiedReg.studentName} · {activeProgram.title} ·{' '}
+                  {selectedSubjects.join(', ')}
                 </p>
               </div>
               <button
@@ -559,45 +537,8 @@ export function AdmissionPage({
               </button>
             </div>
 
-            {manualMode && (
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 rounded-lg bg-[#F8F9FB] border border-[#E2E6EC] p-4">
-                <div>
-                  <label
-                    htmlFor="adm-name"
-                    className="mb-1.5 block text-sm font-medium text-[#0B1220]"
-                  >
-                    Student Name <span className="text-red-600">*</span>
-                  </label>
-                  <input
-                    id="adm-name"
-                    type="text"
-                    value={studentName}
-                    onChange={(e) => setStudentName(e.target.value)}
-                    placeholder="Full name"
-                    className="w-full rounded-md border border-[#CBD5E1] bg-white px-3.5 py-2 text-sm text-[#0B1220] focus:border-[#0B1220] focus:outline-none focus:ring-2 focus:ring-[#D99A26]/30"
-                  />
-                </div>
-                <div>
-                  <label
-                    htmlFor="adm-phone"
-                    className="mb-1.5 block text-sm font-medium text-[#0B1220]"
-                  >
-                    Phone / WhatsApp <span className="text-red-600">*</span>
-                  </label>
-                  <input
-                    id="adm-phone"
-                    type="tel"
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    placeholder="01XXXXXXXXX"
-                    className="w-full rounded-md border border-[#CBD5E1] bg-white px-3.5 py-2 font-mono-num text-sm text-[#0B1220] focus:border-[#0B1220] focus:outline-none focus:ring-2 focus:ring-[#D99A26]/30"
-                  />
-                </div>
-              </div>
-            )}
-
             <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
-              {/* 1. Previous Registration Number (Auto-filled & read-only) */}
+              {/* Previous Registration Number (Auto-filled & read-only) */}
               <div>
                 <label
                   htmlFor="adm-regno"
@@ -612,15 +553,15 @@ export function AdmissionPage({
                   id="adm-regno"
                   type="text"
                   readOnly
-                  value={(verifiedReg?.refId || regInput).trim().toUpperCase()}
+                  value={verifiedReg.refId.trim().toUpperCase()}
                   className="w-full rounded-md border border-[#D99A26]/50 bg-[#FDF6E7] px-3.5 py-2.5 font-mono-num text-sm font-semibold text-[#0B1220] cursor-not-allowed focus:outline-none"
                 />
                 <p className="mt-1 text-xs text-[#64748B]">
-                  Auto-filled from your verified registration.
+                  Verified &amp; auto-filled from Google Sheets.
                 </p>
               </div>
 
-              {/* 2. Date of Birth */}
+              {/* Date of Birth */}
               <div>
                 <label
                   htmlFor="adm-dob"
@@ -643,7 +584,7 @@ export function AdmissionPage({
               </div>
             </div>
 
-            {/* 3. Email */}
+            {/* Email */}
             <div>
               <label
                 htmlFor="adm-email"
@@ -662,7 +603,7 @@ export function AdmissionPage({
               />
             </div>
 
-            {/* 4. Address */}
+            {/* Address */}
             <div>
               <label
                 htmlFor="adm-address"
@@ -709,17 +650,18 @@ export function AdmissionPage({
           </form>
         )}
 
-        {/* STEP 4: Confirmation & Admission Roll Slip */}
+        {/* STEP 4: Confirmation & Printable Admission Slip */}
         {step === 'done' && completedRecord && (
           <div className="space-y-6">
             <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-5 flex items-start gap-3 print:hidden">
               <CheckCircle2 className="h-5 w-5 text-emerald-700 shrink-0 mt-0.5" />
               <div className="space-y-1">
-                <h2 className="text-base font-semibold text-[#0B1220]">
+                <h3 className="text-base font-semibold text-[#0B1220]">
                   Admission Completed! Your Roll Number is Ready
-                </h2>
+                </h3>
                 <p className="font-bn text-sm text-[#334155]">
-                  আপনার ভর্তি সফলভাবে সম্পন্ন হয়েছে। নিচের <strong>ভর্তি রোল</strong> ও রসিদটি সংরক্ষণ করুন।
+                  আপনার ভর্তি সফলভাবে সম্পন্ন হয়েছে। নিচের{' '}
+                  <strong>ভর্তি রোল</strong> ও রসিদটি প্রিন্ট বা সংরক্ষণ করুন।
                 </p>
                 {syncInfo?.syncedToSheet ? (
                   <p className="text-xs font-medium text-emerald-800">
@@ -727,14 +669,14 @@ export function AdmissionPage({
                   </p>
                 ) : (
                   <p className="text-xs text-[#475569]">
-                    Saved on this device.{' '}
-                    {syncInfo?.sheetError ? `Note: ${syncInfo.sheetError}` : ''}
+                    {syncInfo?.sheetError
+                      ? `Note: ${syncInfo.sheetError}`
+                      : 'Please save your admission slip.'}
                   </p>
                 )}
               </div>
             </div>
 
-            {/* Printable Admission Slip */}
             <div className="rounded-2xl border border-[#CBD5E1] bg-white overflow-hidden shadow-sm">
               <div className="bg-[#0B1220] px-6 py-5 text-white flex flex-wrap items-center justify-between gap-4">
                 <div className="flex items-center gap-3">
@@ -754,7 +696,7 @@ export function AdmissionPage({
                   </div>
                 </div>
                 <div className="text-left sm:text-right">
-                  <p className="text-[11px] uppercase tracking-wider text-[#D99A26]">
+                  <p className="text-[11px] tracking-wider text-[#D99A26]">
                     Admission Roll
                   </p>
                   <p className="font-mono-num text-2xl font-semibold text-white">
@@ -835,7 +777,11 @@ export function AdmissionPage({
                 onClick={() => handleCopy(completedRecord)}
                 className="inline-flex items-center gap-2 rounded-md border border-[#E2E6EC] bg-white px-4 py-2 text-sm font-medium text-[#0B1220] hover:bg-[#F8F9FB]"
               >
-                {copied ? <Check className="h-4 w-4 text-emerald-700" /> : <Copy className="h-4 w-4" />}
+                {copied ? (
+                  <Check className="h-4 w-4 text-emerald-700" />
+                ) : (
+                  <Copy className="h-4 w-4" />
+                )}
                 {copied ? 'Copied' : 'Copy'}
               </button>
               <a
@@ -872,52 +818,14 @@ export function AdmissionPage({
                 onClick={resetFlow}
                 className="ml-auto text-xs font-medium text-[#475569] hover:text-[#0B1220]"
               >
-                New Admission
+                Verify Another Reg No
               </button>
             </div>
           </div>
         )}
 
-        {/* Saved Admissions List */}
-        {admissions.length > 0 && step === 'verify' && (
-          <div className="mt-10 space-y-4">
-            <h3 className="font-display text-xl font-semibold text-[#0B1220]">
-              Completed Admissions ({admissions.length})
-            </h3>
-            <div className="divide-y divide-[#E2E6EC] rounded-xl border border-[#E2E6EC] bg-white">
-              {admissions.slice(0, 6).map((adm) => (
-                <button
-                  key={adm.rollNo}
-                  type="button"
-                  onClick={() => {
-                    setCompletedRecord(adm);
-                    setSyncInfo({ syncedToSheet: true });
-                    setStep('done');
-                  }}
-                  className="flex w-full items-center justify-between gap-4 p-4 text-left hover:bg-[#F8F9FB] transition-colors"
-                >
-                  <div>
-                    <p className="text-sm font-semibold text-[#0B1220]">
-                      {adm.studentName}{' '}
-                      <span className="font-mono-num text-xs font-medium text-[#A66E12]">
-                        · Roll: {adm.rollNo}
-                      </span>
-                    </p>
-                    <p className="text-xs text-[#64748B]">
-                      Reg: <span className="font-mono-num">{adm.regNo}</span> · {adm.programTitle} · {adm.subjects.join(', ')}
-                    </p>
-                  </div>
-                  <span className="text-xs font-medium text-[#0B1220] shrink-0">
-                    View Slip
-                  </span>
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
         {/* 3-Step Overview */}
-        <div className="mt-14 border-t border-[#E2E6EC] pt-10 grid grid-cols-1 gap-6 sm:grid-cols-3">
+        <div className="mt-12 border-t border-[#E2E6EC] pt-8 grid grid-cols-1 gap-6 sm:grid-cols-3">
           {ADMISSION_STEPS.map((s) => (
             <div key={s.number} className="space-y-1.5">
               <p className="font-mono-num text-xs font-semibold text-[#A66E12]">
@@ -930,7 +838,7 @@ export function AdmissionPage({
             </div>
           ))}
         </div>
-      </section>
-    </div>
+      </div>
+    </section>
   );
 }
