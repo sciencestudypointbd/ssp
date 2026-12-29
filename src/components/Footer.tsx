@@ -4,13 +4,11 @@ import { PageView, SITE_INFO } from '../data/siteData';
 interface FooterProps {
   onNavigate: (page: PageView, sectionId?: string) => void;
   onOpenAdmission: () => void;
-  onOpenSheets: () => void;
 }
 
 export function Footer({
   onNavigate,
   onOpenAdmission,
-  onOpenSheets,
 }: FooterProps) {
   return (
     <footer className="border-t border-[#1E293B] bg-[#0B1220] text-[#CBD5E1]">
@@ -161,13 +159,6 @@ export function Footer({
                 className="hover:text-white transition-colors"
               >
                 Admission
-              </button>
-              <button
-                type="button"
-                onClick={onOpenSheets}
-                className="hover:text-white transition-colors"
-              >
-                Google Sheets
               </button>
             </div>
           </div>
