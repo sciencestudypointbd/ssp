@@ -10,9 +10,9 @@ import {
 } from 'lucide-react';
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import {
-  ADMISSION_STEPS,
   ALL_COURSES,
   CourseItem,
+  NoticeItem,
   PageView,
   ProgramId,
   PROGRAMS,
@@ -167,154 +167,61 @@ export function CourseDetailModal({
   );
 }
 
-/* ---------- 2. Admission Details Modal ---------- */
-export function AdmissionModal({
+/* ---------- 2. Notice Detail Modal ---------- */
+export function NoticeDetailModal({
+  notice,
   onClose,
-  onOpenRegister,
 }: {
+  notice: NoticeItem;
   onClose: () => void;
-  onOpenRegister: () => void;
 }) {
   return (
     <ModalShell
-      title="Admission Details"
-      subtitle="ভর্তি সংক্রান্ত প্রয়োজনীয় তথ্য · Science Study Point.bd"
+      title={notice.title}
+      subtitle={`${notice.category} · ${notice.date} · ${notice.author}`}
       onClose={onClose}
-      maxWidth="max-w-3xl"
     >
-      <div className="space-y-7">
-        <div className="rounded-lg bg-[#FDF6E7] border border-[#D99A26]/30 p-4">
-          <p className="font-bn text-sm leading-relaxed text-[#0B1220]">
-            এসএসসি, এইচএসসি ও অনার্স (মেজর, নন-মেজর ও কম্পালসরি আইসিটি) পর্যায়ের নতুন ব্যাচে ভর্তি চলছে। বর্তমান ব্যাচের সময়সূচি ও ফি সম্পর্কে জানতে সরাসরি হোয়াটসঅ্যাপে যোগাযোগ করুন অথবা অনলাইনে রেজিস্ট্রেশন ফর্ম পূরণ করুন।
-          </p>
-        </div>
-
-        {/* 3 Steps */}
-        <div>
-          <h3 className="text-sm font-semibold text-[#0B1220] mb-4">
-            How to Enroll
-          </h3>
-          <div className="grid grid-cols-1 gap-5 sm:grid-cols-3">
-            {ADMISSION_STEPS.map((step) => (
-              <div key={step.number} className="space-y-1.5">
-                <p className="font-mono-num text-xs font-semibold text-[#A66E12]">
-                  {step.number}.
-                </p>
-                <p className="text-sm font-semibold text-[#0B1220]">
-                  {step.title}
-                </p>
-                <p className="text-xs leading-relaxed text-[#475569]">
-                  {step.description}
-                </p>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* Programs overview */}
-        <div className="border-t border-[#E2E6EC] pt-6">
-          <h3 className="text-sm font-semibold text-[#0B1220] mb-4">
-            Available Programs &amp; Subjects
-          </h3>
-          <div className="divide-y divide-[#E2E6EC] border border-[#E2E6EC] rounded-lg">
-            {PROGRAMS.map((program) => (
-              <div
-                key={program.id}
-                className="flex flex-col gap-2 p-4 sm:flex-row sm:items-center sm:justify-between"
-              >
-                <div>
-                  <p className="text-sm font-semibold text-[#0B1220]">
-                    {program.title}
-                  </p>
-                  <p className="text-xs text-[#64748B]">{program.levelLabel}</p>
-                </div>
-                <p className="text-sm text-[#334155]">
-                  {program.courses.map((c) => c.title).join(' · ')}
-                </p>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* Direct contact */}
-        <div className="border-t border-[#E2E6EC] pt-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="space-y-1 text-sm text-[#334155]">
-            <p className="font-medium text-[#0B1220]">
-              Direct Inquiry ({SITE_INFO.address})
-            </p>
-            <div className="flex flex-wrap items-center gap-4 text-xs text-[#475569]">
-              <a
-                href={`https://wa.me/${SITE_INFO.whatsappIntl}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 font-mono-num hover:text-[#0B1220]"
-              >
-                <MessageCircle className="h-3.5 w-3.5 text-[#16A34A]" />
-                {SITE_INFO.whatsappDisplay}
-              </a>
-              <a
-                href={`mailto:${SITE_INFO.email}?subject=${encodeURIComponent('Admission Inquiry — Science Study Point.bd')}`}
-                target="_top"
-                className="inline-flex items-center gap-1.5 hover:text-[#0B1220]"
-              >
-                <Mail className="h-3.5 w-3.5 text-[#A66E12]" />
-                {SITE_INFO.email}
-              </a>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-3 shrink-0">
-            <a
-              href={`https://wa.me/${SITE_INFO.whatsappIntl}?text=${encodeURIComponent(
-                'Assalamu Alaikum! I would like to know admission details, batch timing, and fees for Science Study Point.bd.'
-              )}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 rounded-md border border-[#E2E6EC] px-4 py-2 text-sm font-medium text-[#0B1220] hover:bg-[#F8F9FB] transition-colors whitespace-nowrap"
-            >
-              <MessageCircle className="h-4 w-4 text-[#16A34A]" />
-              Ask on WhatsApp
-            </a>
-            <button
-              type="button"
-              onClick={onOpenRegister}
-              className="inline-flex items-center gap-2 rounded-md bg-[#0B1220] px-4 py-2 text-sm font-medium text-white hover:bg-[#1E293B] transition-colors whitespace-nowrap"
-            >
-              Register Now
-            </button>
-          </div>
+      <div className="space-y-5">
+        <p className="font-bn text-base font-semibold text-[#A66E12]">
+          {notice.bnTitle}
+        </p>
+        <p className="font-bn text-[15px] leading-[1.8] text-[#0F172A] whitespace-pre-line">
+          {notice.contentBn}
+        </p>
+        <div className="border-t border-[#E2E6EC] pt-4 flex justify-end">
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-md bg-[#0B1220] px-4 py-2 text-sm font-medium text-white hover:bg-[#1E293B]"
+          >
+            Close
+          </button>
         </div>
       </div>
     </ModalShell>
   );
 }
 
-/* ---------- 3. Register Now Modal ---------- */
+/* ---------- 3. Register Now Modal (No device storage of registrations) ---------- */
 export function RegisterModal({
   initialProgramId = 'hsc',
   initialSubject,
-  registrations,
   onSaveRegistration,
-  onProceedToAdmission,
   onClose,
 }: {
   initialProgramId?: ProgramId;
   initialSubject?: string;
-  registrations: SavedRegistration[];
   onSaveRegistration: (record: SavedRegistration) => Promise<{
     syncedToSheet: boolean;
     sheetError?: string;
   }>;
-  onProceedToAdmission: () => void;
   onClose: () => void;
 }) {
-  const [tab, setTab] = useState<'form' | 'saved'>('form');
   const [submitting, setSubmitting] = useState(false);
   const [syncResult, setSyncResult] = useState<{
     syncedToSheet: boolean;
     sheetError?: string;
   } | null>(null);
-  const savedList = registrations;
   const [studentName, setStudentName] = useState('');
   const [phone, setPhone] = useState('');
   const [institution, setInstitution] = useState('');
@@ -324,9 +231,8 @@ export function RegisterModal({
   );
   const [goal, setGoal] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const [submittedRecord, setSubmittedRecord] = useState<SavedRegistration | null>(
-    null
-  );
+  const [submittedRecord, setSubmittedRecord] =
+    useState<SavedRegistration | null>(null);
   const [copied, setCopied] = useState(false);
 
   const activeProgram = PROGRAMS.find((p) => p.id === programId)!;
@@ -338,14 +244,16 @@ export function RegisterModal({
 
   const toggleSubject = (title: string) => {
     setSelectedSubjects((prev) =>
-      prev.includes(title) ? prev.filter((item) => item !== title) : [...prev, title]
+      prev.includes(title)
+        ? prev.filter((item) => item !== title)
+        : [...prev, title]
     );
   };
 
   const buildMessage = (rec: SavedRegistration) =>
     [
-      `Admission Registration — Science Study Point.bd`,
-      `Ref ID: ${rec.refId}`,
+      `Registration — Science Study Point.bd`,
+      `Reg No: ${rec.refId}`,
       `Student Name: ${rec.studentName}`,
       `Phone/WhatsApp: ${rec.phone}`,
       `Institution: ${rec.institution || 'Not specified'}`,
@@ -363,8 +271,13 @@ export function RegisterModal({
       return;
     }
     const cleanPhone = phone.replace(/[\s-]/g, '');
-    if (!/^(?:\+?88)?01[3-9]\d{8}$/.test(cleanPhone) && cleanPhone.length < 7) {
-      setError('Please enter a valid mobile or WhatsApp number (e.g. 01XXXXXXXXX).');
+    if (
+      !/^(?:\+?88)?01[3-9]\d{8}$/.test(cleanPhone) &&
+      cleanPhone.length < 7
+    ) {
+      setError(
+        'Please enter a valid mobile or WhatsApp number (e.g. 01XXXXXXXXX).'
+      );
       return;
     }
     if (selectedSubjects.length === 0) {
@@ -413,51 +326,23 @@ export function RegisterModal({
   return (
     <ModalShell
       title="Student Registration"
-      subtitle="Science Study Point.bd · অনলাইন ভর্তি রেজিস্ট্রেশন"
+      subtitle="Science Study Point.bd · অনলাইন রেজিস্ট্রেশন"
       onClose={onClose}
     >
-      {/* Switch tabs when saved entries exist */}
-      {savedList.length > 0 && !submittedRecord && (
-        <div className="mb-5 inline-flex rounded-lg bg-[#F1F5F9] p-1">
-          <button
-            type="button"
-            onClick={() => setTab('form')}
-            className={`rounded-md px-3.5 py-1.5 text-xs font-medium transition-colors ${
-              tab === 'form'
-                ? 'bg-white text-[#0B1220] shadow-xs'
-                : 'text-[#475569] hover:text-[#0B1220]'
-            }`}
-          >
-            New Registration
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab('saved')}
-            className={`rounded-md px-3.5 py-1.5 text-xs font-medium transition-colors ${
-              tab === 'saved'
-                ? 'bg-white text-[#0B1220] shadow-xs'
-                : 'text-[#475569] hover:text-[#0B1220]'
-            }`}
-          >
-            Saved Submissions ({savedList.length})
-          </button>
-        </div>
-      )}
-
       {submittedRecord ? (
         <div className="space-y-6">
           <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-5 flex items-start gap-3">
             <CheckCircle2 className="h-5 w-5 text-emerald-700 shrink-0 mt-0.5" />
             <div className="space-y-1.5">
               <h3 className="text-base font-semibold text-[#0B1220]">
-                Registration Saved Successfully
+                Registration Submitted Successfully
               </h3>
               <p className="text-sm text-[#334155]">
                 Your Registration No:{' '}
                 <span className="font-mono-num font-semibold text-[#0B1220]">
                   {submittedRecord.refId}
                 </span>
-                . Keep this number to complete the Admission Form and get your Roll Number.
+                . Save this number safely—you will need it to verify inside the Courses page.
               </p>
               {syncResult?.syncedToSheet ? (
                 <p className="text-xs font-medium text-emerald-800">
@@ -466,8 +351,8 @@ export function RegisterModal({
               ) : (
                 <p className="text-xs text-[#475569]">
                   {syncResult?.sheetError
-                    ? `Saved on this device. Note: ${syncResult.sheetError}`
-                    : 'Saved on this device.'}
+                    ? `Note: ${syncResult.sheetError}`
+                    : 'Please copy or send your summary via WhatsApp.'}
                 </p>
               )}
             </div>
@@ -506,7 +391,11 @@ export function RegisterModal({
               onClick={() => handleCopy(submittedRecord)}
               className="inline-flex items-center gap-2 rounded-md border border-[#E2E6EC] px-3.5 py-2 text-sm font-medium text-[#0B1220] hover:bg-[#F8F9FB] transition-colors"
             >
-              {copied ? <Check className="h-4 w-4 text-emerald-700" /> : <Copy className="h-4 w-4" />}
+              {copied ? (
+                <Check className="h-4 w-4 text-emerald-700" />
+              ) : (
+                <Copy className="h-4 w-4" />
+              )}
               {copied ? 'Copied' : 'Copy Summary'}
             </button>
             <a
@@ -558,51 +447,12 @@ export function RegisterModal({
             </button>
             <button
               type="button"
-              onClick={() => {
-                onClose();
-                onProceedToAdmission();
-              }}
-              className="inline-flex items-center gap-1.5 rounded-md bg-[#0B1220] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#1E293B]"
+              onClick={onClose}
+              className="rounded-md bg-[#0B1220] px-4 py-1.5 text-xs font-medium text-white hover:bg-[#1E293B]"
             >
-              Go to Admission Page
-              <ArrowRight className="h-3.5 w-3.5" />
+              Done
             </button>
           </div>
-        </div>
-      ) : tab === 'saved' ? (
-        <div className="space-y-3">
-          {savedList.map((rec) => (
-            <div
-              key={rec.refId}
-              className="rounded-lg border border-[#E2E6EC] p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
-            >
-              <div className="space-y-0.5 text-sm">
-                <p className="font-semibold text-[#0B1220]">
-                  {rec.studentName}{' '}
-                  <span className="font-mono-num text-xs font-normal text-[#64748B]">
-                    · {rec.refId}
-                  </span>
-                </p>
-                <p className="text-xs text-[#475569]">
-                  {rec.programTitle} · {rec.subjects.join(', ')}
-                </p>
-                <p className="text-xs text-[#64748B]">
-                  Saved {rec.submittedAt} · {rec.phone}
-                </p>
-              </div>
-              <a
-                href={`https://wa.me/${SITE_INFO.whatsappIntl}?text=${encodeURIComponent(
-                  buildMessage(rec)
-                )}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center justify-center gap-1.5 rounded-md border border-[#E2E6EC] px-3 py-1.5 text-xs font-medium text-[#0B1220] hover:bg-[#F8F9FB] whitespace-nowrap"
-              >
-                <MessageCircle className="h-3.5 w-3.5 text-[#16A34A]" />
-                WhatsApp
-              </a>
-            </div>
-          ))}
         </div>
       ) : (
         <form onSubmit={handleSubmit} className="space-y-5" noValidate>
@@ -749,7 +599,7 @@ export function RegisterModal({
               disabled={submitting}
               className="inline-flex items-center gap-2 rounded-md bg-[#0B1220] px-5 py-2 text-sm font-medium text-white hover:bg-[#1E293B] disabled:opacity-60 transition-colors"
             >
-              {submitting ? 'Saving...' : 'Submit Registration'}
+              {submitting ? 'Submitting...' : 'Submit Registration'}
               <ArrowRight className="h-4 w-4" />
             </button>
           </div>
@@ -819,13 +669,11 @@ export function SearchModal({
   onSelectCourse,
   onSelectResource,
   onNavigate,
-  onOpenAdmission,
 }: {
   onClose: () => void;
   onSelectCourse: (course: CourseItem) => void;
   onSelectResource: (res: StudyResource) => void;
   onNavigate: (page: PageView, sectionId?: string) => void;
-  onOpenAdmission: () => void;
 }) {
   const [query, setQuery] = useState('');
 
@@ -907,11 +755,11 @@ export function SearchModal({
                 type="button"
                 onClick={() => {
                   onClose();
-                  onOpenAdmission();
+                  onNavigate('courses');
                 }}
                 className="rounded-md border border-[#E2E6EC] px-2.5 py-1.5 text-[#334155] hover:bg-[#F8F9FB]"
               >
-                Admission Details
+                Courses
               </button>
               <button
                 type="button"
@@ -921,7 +769,27 @@ export function SearchModal({
                 }}
                 className="rounded-md border border-[#E2E6EC] px-2.5 py-1.5 text-[#334155] hover:bg-[#F8F9FB]"
               >
-                Project Page &amp; Formulas
+                Project Page
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onNavigate('presentations');
+                }}
+                className="rounded-md border border-[#E2E6EC] px-2.5 py-1.5 text-[#334155] hover:bg-[#F8F9FB]"
+              >
+                Presentation
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onNavigate('notes');
+                }}
+                className="rounded-md border border-[#E2E6EC] px-2.5 py-1.5 text-[#334155] hover:bg-[#F8F9FB]"
+              >
+                Notes &amp; Suggestion
               </button>
               <button
                 type="button"
@@ -931,7 +799,7 @@ export function SearchModal({
                 }}
                 className="rounded-md border border-[#E2E6EC] px-2.5 py-1.5 text-[#334155] hover:bg-[#F8F9FB]"
               >
-                About Md. Nazmul Huda
+                About
               </button>
             </div>
           )}
