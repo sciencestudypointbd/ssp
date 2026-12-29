@@ -4,7 +4,6 @@ import {
   Check,
   CheckCircle2,
   Copy,
-  FileSpreadsheet,
   Mail,
   MessageCircle,
   Printer,
@@ -23,9 +22,6 @@ import {
 interface AdmissionPageProps {
   registrations: SavedRegistration[];
   admissions: AdmissionRecord[];
-  sheetsConnected: boolean;
-  sheetUrl?: string;
-  onOpenSheetsModal: () => void;
   onOpenRegister: () => void;
   onSubmitAdmission: (record: AdmissionRecord) => Promise<{
     syncedToSheet: boolean;
@@ -50,9 +46,6 @@ function generateNextRoll(existing: AdmissionRecord[]): string {
 export function AdmissionPage({
   registrations,
   admissions,
-  sheetsConnected,
-  sheetUrl,
-  onOpenSheetsModal,
   onOpenRegister,
   onSubmitAdmission,
 }: AdmissionPageProps) {
@@ -121,7 +114,7 @@ export function AdmissionPage({
     );
     if (alreadyAdmitted) {
       setCompletedRecord(alreadyAdmitted);
-      setSyncInfo({ syncedToSheet: sheetsConnected });
+      setSyncInfo({ syncedToSheet: true });
       setStep('done');
       return;
     }
@@ -273,15 +266,6 @@ export function AdmissionPage({
                 আগে রেজিস্ট্রেশন করা শিক্ষার্থীরা তাদের <strong>রেজিস্ট্রেশন নম্বর</strong> দিয়ে কোর্স নির্বাচন করে ভর্তি ফর্ম পূরণ করুন এবং তাৎক্ষণিক আপনার <strong>ভর্তি রোল</strong> সংগ্রহ করুন।
               </p>
             </div>
-
-            <button
-              type="button"
-              onClick={onOpenSheetsModal}
-              className="inline-flex items-center gap-2 rounded-md border border-[#CBD5E1] bg-white px-4 py-2.5 text-sm font-medium text-[#0B1220] hover:bg-[#F8F9FB] transition-colors self-start md:self-auto shrink-0"
-            >
-              <FileSpreadsheet className="h-4 w-4 text-[#137333]" />
-              {sheetsConnected ? 'Google Sheets Connected' : 'Connect Google Sheets'}
-            </button>
           </div>
         </div>
       </section>
@@ -389,7 +373,7 @@ export function AdmissionPage({
             {registrations.length > 0 && (
               <div className="border-t border-[#E2E6EC] pt-5 space-y-3">
                 <p className="text-xs font-medium text-[#64748B]">
-                  Recent Registrations {sheetsConnected ? '(Device + Google Sheet)' : '(Saved on this device)'}
+                  Recent Registrations (Saved on this device)
                 </p>
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   {registrations.slice(0, 6).map((reg) => (
@@ -739,24 +723,12 @@ export function AdmissionPage({
                 </p>
                 {syncInfo?.syncedToSheet ? (
                   <p className="text-xs font-medium text-emerald-800">
-                    Saved directly to Google Sheets (Admission tab).{' '}
-                    {sheetUrl && (
-                      <a
-                        href={sheetUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="underline"
-                      >
-                        View Sheet
-                      </a>
-                    )}
+                    Sent to Google Sheets (Admission).
                   </p>
                 ) : (
                   <p className="text-xs text-[#475569]">
                     Saved on this device.{' '}
-                    {syncInfo?.sheetError
-                      ? `Google Sheets note: ${syncInfo.sheetError}`
-                      : 'Connect Google Sheets to sync this entry to the Admission tab.'}
+                    {syncInfo?.sheetError ? `Note: ${syncInfo.sheetError}` : ''}
                   </p>
                 )}
               </div>
@@ -919,7 +891,7 @@ export function AdmissionPage({
                   type="button"
                   onClick={() => {
                     setCompletedRecord(adm);
-                    setSyncInfo({ syncedToSheet: sheetsConnected });
+                    setSyncInfo({ syncedToSheet: true });
                     setStep('done');
                   }}
                   className="flex w-full items-center justify-between gap-4 p-4 text-left hover:bg-[#F8F9FB] transition-colors"
