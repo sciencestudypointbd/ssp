@@ -1,20 +1,16 @@
 import { Mail, MapPin, MessageCircle } from 'lucide-react';
-import { PageView, SITE_INFO } from '../data/siteData';
+import { MORE_MENU_ITEMS, PageView, SITE_INFO } from '../data/siteData';
 
 interface FooterProps {
   onNavigate: (page: PageView, sectionId?: string) => void;
-  onOpenAdmission: () => void;
 }
 
-export function Footer({
-  onNavigate,
-  onOpenAdmission,
-}: FooterProps) {
+export function Footer({ onNavigate }: FooterProps) {
   return (
     <footer className="border-t border-[#1E293B] bg-[#0B1220] text-[#CBD5E1]">
       <div className="mx-auto max-w-6xl px-4 py-14 sm:px-6 lg:px-8">
         <div className="grid grid-cols-1 gap-10 md:grid-cols-3 md:items-start">
-          {/* Left: Contact details matching original site */}
+          {/* Left: Contact details */}
           <div className="space-y-4">
             <h2 className="font-display text-2xl font-medium tracking-tight text-white">
               {SITE_INFO.shortName}
@@ -64,7 +60,7 @@ export function Footer({
             </p>
           </div>
 
-          {/* Right: Social links */}
+          {/* Right: Social links & navigation */}
           <div className="space-y-4 md:flex md:flex-col md:items-end">
             <h3 className="text-sm font-medium tracking-wide text-white">
               Follow Us
@@ -134,7 +130,7 @@ export function Footer({
               </button>
               <button
                 type="button"
-                onClick={() => onNavigate('home', 'courses')}
+                onClick={() => onNavigate('courses')}
                 className="hover:text-white transition-colors"
               >
                 Courses
@@ -146,6 +142,16 @@ export function Footer({
               >
                 Project Page
               </button>
+              {MORE_MENU_ITEMS.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => onNavigate(item.id)}
+                  className="hover:text-white transition-colors"
+                >
+                  {item.label}
+                </button>
+              ))}
               <button
                 type="button"
                 onClick={() => onNavigate('about')}
@@ -153,20 +159,18 @@ export function Footer({
               >
                 About
               </button>
-              <button
-                type="button"
-                onClick={onOpenAdmission}
-                className="hover:text-white transition-colors"
-              >
-                Admission
-              </button>
             </div>
           </div>
         </div>
 
         <div className="mt-10 border-t border-white/10 pt-6 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between text-xs text-[#94A3B8]">
-          <p>© {new Date().getFullYear()} {SITE_INFO.brandName}. All rights reserved.</p>
-          <p>Founded by {SITE_INFO.instructorName} · {SITE_INFO.instructorDegree}</p>
+          <p>
+            © {new Date().getFullYear()} {SITE_INFO.brandName}. All rights
+            reserved.
+          </p>
+          <p>
+            Founded by {SITE_INFO.instructorName} · {SITE_INFO.instructorDegree}
+          </p>
         </div>
       </div>
     </footer>
