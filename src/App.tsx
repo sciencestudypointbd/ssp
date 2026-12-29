@@ -4,7 +4,7 @@
  */
 
 import { ArrowRight, ArrowUpRight, Bell, MessageCircle } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { AboutPage } from './components/AboutPage';
 import { CoursesPage } from './components/CoursesPage';
 import { Footer } from './components/Footer';
@@ -44,10 +44,37 @@ import {
 
 type ProgramFilter = 'all' | ProgramId;
 
+const PAGE_PATHS: Record<PageView, string> = {
+  home: '/',
+  courses: '/courses',
+  projects: '/projects',
+  about: '/about',
+  presentations: '/presentation',
+  notes: '/notes',
+  notices: '/notices',
+};
+
+function normalizePath(pathname: string): string {
+  const cleaned = pathname.toLowerCase().replace(/\/+$/, '');
+  return cleaned === '' ? '/' : cleaned;
+}
+
+function getPageFromPath(pathname: string): PageView {
+  const normalized = normalizePath(pathname);
+  const entry = (Object.entries(PAGE_PATHS) as [PageView, string][]).find(
+    ([, path]) => path === normalized
+  );
+  return entry ? entry[0] : 'home';
+}
+
 export default function App() {
   const initialContent = useMemo(() => getInitialContentSnapshot(), []);
 
-  const [currentPage, setCurrentPage] = useState<PageView>('home');
+  const [currentPage, setCurrentPage] = useState<PageView>(() =>
+    typeof window !== 'undefined'
+      ? getPageFromPath(window.location.pathname)
+      : 'home'
+  );
   const [courseInitialFilter, setCourseInitialFilter] =
     useState<ProgramFilter>('all');
 
@@ -105,7 +132,23 @@ export default function App() {
     }
   };
 
+  useEffect(() => {
+    const handlePopState = () => {
+      const nextPage = getPageFromPath(window.location.pathname);
+      setCurrentPage(nextPage);
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
   const handleNavigate = (page: PageView, sectionId?: string) => {
+    const targetPath = PAGE_PATHS[page];
+    if (normalizePath(window.location.pathname) !== targetPath) {
+      window.history.pushState({ page }, '', targetPath);
+    }
+
     setCurrentPage(page);
     if (sectionId) {
       setTimeout(() => {
