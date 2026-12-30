@@ -10,7 +10,7 @@ import {
 /**
  * Unified content store structure for future Admin Panel integration.
  * Public notices, presentations, and notes/suggestions can be pushed
- * directly from an Admin Panel backend (e.g. Firebase or Apps Script)
+ * directly from an Admin Panel backend (Firebase Firestore)
  * through these clean interfaces without changing page components.
  *
  * NOTE: Student Registration data is NEVER stored in this module or localStorage.
