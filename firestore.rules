@@ -85,6 +85,11 @@ service cloud.firestore {
       allow update, delete: if isAdmin();
     }
 
+    // Admin-only Admission Roll uniqueness index (5-digit SSP-xxxxx)
+    match /rollIndex/{rollNo} {
+      allow read, write: if isAdmin();
+    }
+
     // Admissions: single-doc get allowed for Roll verification; list/confirm/update Admin-only
     match /admissions/{regId} {
       allow get: if true;
@@ -192,6 +197,9 @@ service cloud.firestore {
         && (!('cqPhotoBase64' in request.resource.data)
             || (request.resource.data.cqPhotoBase64 is string
                 && request.resource.data.cqPhotoBase64.size() <= 85000))
+        && (!('cqPhotos' in request.resource.data)
+            || (request.resource.data.cqPhotos is map
+                && request.resource.data.cqPhotos.size() <= 15))
         && (
           (request.resource.data.isPaid == false)
           || (isVerifiedUser()
