@@ -163,7 +163,7 @@ export async function registerStudentAccount(params: {
   const cleanedName = (params.studentName || '').trim();
 
   if (!cleanedRegNo) {
-    throw new Error('অ্যাকাউন্ট খুলতে অবশ্যই আপনার রেজিস্ট্রেশন নম্বর (SSP-REG-...) দিতে হবে।');
+    throw new Error('অ্যাকাউন্ট খুলতে অবশ্যই আপনার রেজিস্ট্রেশন নম্বর (যেমন: REG-2034567) দিতে হবে।');
   }
   if (!cleanedEmail || !cleanedEmail.includes('@')) {
     throw new Error('সঠিক ইমেইল ঠিকানা লিখুন।');
@@ -943,10 +943,15 @@ export async function gradeCqSubmissionByAdmin(params: {
 
 export function exportExamResultsCsv(
   label: 'Free' | 'Paid',
-  rows: ExamSubmission[]
+  rows: ExamSubmission[],
+  subjectLabel?: string
 ): void {
+  const safeSubject =
+    subjectLabel && subjectLabel !== 'All'
+      ? `_${subjectLabel.replace(/[^a-zA-Z0-9_-]/g, '_')}`
+      : '';
   exportRowsToCsv(
-    `SSP_${label}_Exam_Results_${new Date().toISOString().slice(0, 10)}.csv`,
+    `SSP_${label}${safeSubject}_Exam_Results_${new Date().toISOString().slice(0, 10)}.csv`,
     [
       'Exam Title',
       'Type',
