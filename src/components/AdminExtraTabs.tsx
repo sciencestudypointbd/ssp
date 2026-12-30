@@ -34,6 +34,7 @@ import {
   approvePaymentByAdmin,
   deleteExamByAdmin,
   deleteExamCategory,
+  deletePaymentByAdmin,
   exportExamResultsCsv,
   gradeCqSubmissionByAdmin,
   rejectPaymentByAdmin,
@@ -57,6 +58,7 @@ export function AdminPaymentsTab({
   const [filter, setFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('pending');
   const [search, setSearch] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [rejectTarget, setRejectTarget] = useState<PaymentRequest | null>(null);
   const [rejectReason, setRejectReason] = useState('TxID মিলেনি');
 
@@ -103,6 +105,20 @@ export function AdminPaymentsTab({
       flash('success', 'পেমেন্ট রিকোয়েস্ট Reject করা হয়েছে।');
     } catch (err) {
       flash('error', err instanceof Error ? err.message : 'Reject করা যায়নি।');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleDelete = async (p: PaymentRequest) => {
+    setBusyId(p.id);
+    try {
+      await deletePaymentByAdmin(p);
+      setConfirmDeleteId(null);
+      await onRefresh();
+      flash('success', `পেমেন্ট রেকর্ড (${p.txId}) ডিলিট করা হয়েছে।`);
+    } catch (err) {
+      flash('error', err instanceof Error ? err.message : 'ডিলিট করা যায়নি।');
     } finally {
       setBusyId(null);
     }
@@ -215,35 +231,64 @@ export function AdminPaymentsTab({
                     )}
                   </td>
                   <td className="px-4 py-3.5 text-right whitespace-nowrap">
-                    {p.status === 'pending' && (
-                      <div className="inline-flex gap-1.5">
+                    <div className="inline-flex items-center justify-end gap-1.5">
+                      {p.status === 'pending' && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={busyId === p.id}
+                            onClick={() => handleApprove(p)}
+                            className="inline-flex items-center gap-1 rounded-md bg-emerald-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-800 disabled:opacity-50"
+                          >
+                            {busyId === p.id ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <CheckCircle2 className="h-3 w-3" />
+                            )}
+                            Approve
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busyId === p.id}
+                            onClick={() => {
+                              setRejectTarget(p);
+                              setRejectReason('TxID মিলেনি');
+                            }}
+                            className="inline-flex items-center gap-1 rounded-md border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-medium text-red-800 hover:bg-red-100 disabled:opacity-50"
+                          >
+                            <XCircle className="h-3 w-3" />
+                            Reject
+                          </button>
+                        </>
+                      )}
+
+                      {confirmDeleteId === p.id ? (
                         <button
                           type="button"
                           disabled={busyId === p.id}
-                          onClick={() => handleApprove(p)}
-                          className="inline-flex items-center gap-1 rounded-md bg-emerald-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-800 disabled:opacity-50"
+                          onClick={() => handleDelete(p)}
+                          className="inline-flex items-center gap-1 rounded-md bg-red-700 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-red-800 disabled:opacity-50"
                         >
                           {busyId === p.id ? (
                             <Loader2 className="h-3 w-3 animate-spin" />
                           ) : (
-                            <CheckCircle2 className="h-3 w-3" />
+                            'Confirm Del'
                           )}
-                          Approve
                         </button>
+                      ) : (
                         <button
                           type="button"
                           disabled={busyId === p.id}
-                          onClick={() => {
-                            setRejectTarget(p);
-                            setRejectReason('TxID মিলেনি');
-                          }}
-                          className="inline-flex items-center gap-1 rounded-md border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-medium text-red-800 hover:bg-red-100 disabled:opacity-50"
+                          onClick={() => setConfirmDeleteId(p.id)}
+                          aria-label="Delete payment"
+                          title="Delete payment record"
+                          className="inline-flex items-center gap-1 rounded-md border border-[#E2E6EC] bg-white px-2.5 py-1.5 text-xs font-medium text-[#64748B] hover:border-red-200 hover:bg-red-50 hover:text-red-700 disabled:opacity-50"
                         >
-                          <XCircle className="h-3 w-3" />
-                          Reject
+                          <Trash2 className="h-3.5 w-3.5" />
+                          {p.status !== 'pending' && 'Delete'}
                         </button>
-                      </div>
-                    )}
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}
