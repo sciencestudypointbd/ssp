@@ -32,6 +32,11 @@ service cloud.firestore {
       allow create, update, delete: if isAdmin();
     }
 
+    match /courses/{courseId} {
+      allow read: if true;
+      allow create, update, delete: if isAdmin();
+    }
+
     // Protected PDF links & Base64 data for Paid Notes:
     // ONLY Admin OR a verified user who has an Admin-approved entitlement doc can read.
     match /protectedNotes/{noteId} {
@@ -162,7 +167,23 @@ service cloud.firestore {
         && request.resource.data.txId.size() <= 60
         && request.resource.data.amount is number
         && request.resource.data.amount >= 0;
-      allow update, delete: if isAdmin();
+      allow update: if isAdmin()
+        || (isVerifiedUser()
+            && resource.data.userId == request.auth.uid
+            && resource.data.status == 'rejected'
+            && request.resource.data.status == 'pending'
+            && request.resource.data.userId == resource.data.userId
+            && request.resource.data.targetId == resource.data.targetId
+            && request.resource.data.targetType == resource.data.targetType
+            && request.resource.data.amount == resource.data.amount
+            && request.resource.data.method in ['bKash', 'Nagad', 'Rocket']
+            && request.resource.data.senderPhone is string
+            && request.resource.data.senderPhone.size() >= 8
+            && request.resource.data.senderPhone.size() <= 20
+            && request.resource.data.txId is string
+            && request.resource.data.txId.size() >= 4
+            && request.resource.data.txId.size() <= 60);
+      allow delete: if isAdmin();
     }
 
     // Approved User Entitlements (written ONLY by Admin on Payment Approval)
