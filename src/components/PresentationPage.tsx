@@ -1,6 +1,7 @@
-import { ArrowLeft, ArrowRight, PlayCircle, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ExternalLink, PlayCircle, X } from 'lucide-react';
 import { useState } from 'react';
 import { PresentationItem, PresentationSlide, SITE_INFO } from '../data/siteData';
+import { isSafeHttpUrl } from '../lib/firebaseService';
 import {
   BloodVesselsSim,
   BoneMarrowSim,
@@ -449,43 +450,86 @@ export function PresentationPage({ presentations }: PresentationPageProps) {
         </div>
 
         <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
-          {presentations.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => {
-                setActiveDeck(item);
-                setSlideIndex(0);
-              }}
-              className="group rounded-xl border border-[#E2E6EC] bg-white p-6 text-left transition-all hover:border-[#0B1220]/30 hover:-translate-y-0.5 flex flex-col justify-between gap-4"
-            >
-              <div className="space-y-2">
-                <p className="text-xs text-[#64748B]">
-                  {item.topicBn} <span aria-hidden="true">·</span> {item.level}
-                </p>
-                <h3 className="font-display text-xl font-semibold text-[#0B1220] group-hover:text-[#A66E12] transition-colors leading-snug">
-                  {item.title}
-                </h3>
-                <p className="font-bn text-xs font-medium text-[#A66E12]">
-                  {item.bnTitle}
-                </p>
-                <p className="font-bn text-sm leading-relaxed text-[#475569]">
-                  {item.summary}
-                </p>
-              </div>
-              <div className="flex items-center justify-between border-t border-[#E2E6EC] pt-3.5 text-xs font-medium text-[#0B1220]">
-                <span className="font-mono-num text-[#64748B]">
-                  {item.source === 'html-upload'
-                    ? 'HTML Deck'
-                    : `${item.slides?.length || 0} slides`}
-                </span>
-                <span className="inline-flex items-center gap-1 group-hover:text-[#A66E12]">
-                  Open Slides
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </span>
-              </div>
-            </button>
-          ))}
+          {presentations.map((item) => {
+            const isValidLink =
+              item.source === 'link' &&
+              item.externalUrl &&
+              isSafeHttpUrl(item.externalUrl);
+
+            if (isValidLink) {
+              return (
+                <a
+                  key={item.id}
+                  href={item.externalUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="group rounded-xl border border-[#E2E6EC] bg-white p-6 text-left transition-all hover:border-[#0B1220]/30 hover:-translate-y-0.5 flex flex-col justify-between gap-4"
+                >
+                  <div className="space-y-2">
+                    <p className="text-xs text-[#64748B]">
+                      {item.topicBn} <span aria-hidden="true">·</span> {item.level}
+                    </p>
+                    <h3 className="font-display text-xl font-semibold text-[#0B1220] group-hover:text-[#A66E12] transition-colors leading-snug">
+                      {item.title}
+                    </h3>
+                    <p className="font-bn text-xs font-medium text-[#A66E12]">
+                      {item.bnTitle}
+                    </p>
+                    <p className="font-bn text-sm leading-relaxed text-[#475569]">
+                      {item.summary}
+                    </p>
+                  </div>
+                  <div className="flex items-center justify-between border-t border-[#E2E6EC] pt-3.5 text-xs font-medium text-[#0B1220]">
+                    <span className="font-mono-num text-[#64748B]">
+                      External Link
+                    </span>
+                    <span className="inline-flex items-center gap-1 group-hover:text-[#A66E12]">
+                      Open Link
+                      <ExternalLink className="h-3.5 w-3.5" />
+                    </span>
+                  </div>
+                </a>
+              );
+            }
+
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  setActiveDeck(item);
+                  setSlideIndex(0);
+                }}
+                className="group rounded-xl border border-[#E2E6EC] bg-white p-6 text-left transition-all hover:border-[#0B1220]/30 hover:-translate-y-0.5 flex flex-col justify-between gap-4"
+              >
+                <div className="space-y-2">
+                  <p className="text-xs text-[#64748B]">
+                    {item.topicBn} <span aria-hidden="true">·</span> {item.level}
+                  </p>
+                  <h3 className="font-display text-xl font-semibold text-[#0B1220] group-hover:text-[#A66E12] transition-colors leading-snug">
+                    {item.title}
+                  </h3>
+                  <p className="font-bn text-xs font-medium text-[#A66E12]">
+                    {item.bnTitle}
+                  </p>
+                  <p className="font-bn text-sm leading-relaxed text-[#475569]">
+                    {item.summary}
+                  </p>
+                </div>
+                <div className="flex items-center justify-between border-t border-[#E2E6EC] pt-3.5 text-xs font-medium text-[#0B1220]">
+                  <span className="font-mono-num text-[#64748B]">
+                    {item.source === 'html-upload'
+                      ? 'HTML Deck'
+                      : `${item.slides?.length || 0} slides`}
+                  </span>
+                  <span className="inline-flex items-center gap-1 group-hover:text-[#A66E12]">
+                    Open Slides
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </span>
+                </div>
+              </button>
+            );
+          })}
         </div>
       </section>
 
