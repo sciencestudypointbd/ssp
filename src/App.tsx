@@ -34,7 +34,9 @@ import {
   PageView,
   PaymentRequest,
   PresentationItem,
+  ProgramGroup,
   ProgramId,
+  PROGRAMS,
   SavedRegistration,
   SITE_INFO,
   StudyResource,
@@ -44,10 +46,12 @@ import {
 import {
   getInitialContentSnapshot,
   getLatestNotices,
+  mergeCoursesWithDefaults,
   mergeNotesWithDefaults,
 } from './lib/contentStore';
 import { auth } from './lib/firebase';
 import {
+  fetchCoursesFromFirestore,
   fetchNotesFromFirestore,
   fetchNoticesFromFirestore,
   fetchPresentationsFromFirestore,
@@ -108,6 +112,7 @@ export default function App() {
   const [notesAndSuggestions, setNotesAndSuggestions] = useState(
     initialContent.notesAndSuggestions
   );
+  const [programs, setPrograms] = useState<ProgramGroup[]>(PROGRAMS);
   const [pinnedPresentationIds, setPinnedPresentationIds] = useState<string[]>([]);
 
   // Student User Panel session & unlocks (shared across Notes, Exam Hub & User Panel)
@@ -152,11 +157,12 @@ export default function App() {
   }, [syncStudentState]);
 
   const syncPublicContent = useCallback(async () => {
-    const [remoteNotices, remotePresentations, remoteNotes, siteConfig] =
+    const [remoteNotices, remotePresentations, remoteNotes, remoteCourses, siteConfig] =
       await Promise.all([
         fetchNoticesFromFirestore(),
         fetchPresentationsFromFirestore(),
         fetchNotesFromFirestore(),
+        fetchCoursesFromFirestore(),
         fetchSiteConfigFromFirestore(),
       ]);
 
@@ -180,6 +186,10 @@ export default function App() {
         initialContent.notesAndSuggestions,
         siteConfig.hiddenNoteIds
       )
+    );
+
+    setPrograms(
+      mergeCoursesWithDefaults(remoteCourses, siteConfig.hiddenCourseIds || [])
     );
   }, [initialContent]);
 
@@ -583,6 +593,7 @@ export default function App() {
           <CoursesPage
             key={courseInitialFilter}
             initialFilter={courseInitialFilter}
+            programs={programs}
             onSelectCourse={(course) => setSelectedCourse(course)}
             onOpenRegister={(progId, subj) => openRegister(progId, subj)}
             onSubmitAdmission={handleSubmitAdmission}
@@ -690,6 +701,7 @@ export default function App() {
 
       {searchOpen && (
         <SearchModal
+          courses={programs.flatMap((p) => p.courses)}
           onClose={() => setSearchOpen(false)}
           onSelectCourse={(course) => setSelectedCourse(course)}
           onSelectResource={(res) => setSelectedResource(res)}
