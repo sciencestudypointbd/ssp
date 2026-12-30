@@ -11,6 +11,7 @@ import { AdminPanel } from './components/AdminPanel';
 import { CoursesPage } from './components/CoursesPage';
 import { ExamHubPage } from './components/ExamHubPage';
 import { Footer } from './components/Footer';
+import { HowToGuide } from './components/HowToGuide';
 import {
   CourseDetailModal,
   NoticeDetailModal,
@@ -198,7 +199,7 @@ export default function App() {
     subject?: string;
   }>({ open: false, programId: 'hsc' });
 
-  // Duplicate check + sequential SSP-REG-YYYY-XXXX transaction (Firestore-only)
+  // Duplicate check + atomic unique REG-20xxxxx transaction (Firestore-only)
   const handleSaveRegistration = async (
     record: SavedRegistration
   ): Promise<{
@@ -615,6 +616,12 @@ export default function App() {
                 ))}
               </div>
             </section>
+
+            {/* ANIMATED HOW-TO GUIDE (Account, Admission & Exams) */}
+            <HowToGuide
+              onNavigate={handleNavigate}
+              onOpenRegister={() => openRegister('hsc')}
+            />
 
             {/* INTERACTIVE PHYSICS CONCEPT LAB */}
             <div className="border-t border-[#E2E6EC] bg-[#FFFFFF]/60">
