@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { PdfViewerBlock } from './PdfViewerBlock';
+import { cleanBdPhone, isValidBdPhone } from '../lib/firebaseService';
 import {
   ALL_COURSES,
   CourseItem,
@@ -300,13 +301,10 @@ export function RegisterModal({
       setError('Please enter your full name.');
       return;
     }
-    const cleanPhone = phone.replace(/[\s-]/g, '');
-    if (
-      !/^(?:\+?88)?01[3-9]\d{8}$/.test(cleanPhone) &&
-      cleanPhone.length < 7
-    ) {
+    const cleanedPhone = cleanBdPhone(phone);
+    if (!isValidBdPhone(phone)) {
       setError(
-        'Please enter a valid mobile or WhatsApp number (e.g. 01XXXXXXXXX).'
+        'সঠিক ১১ ডিজিটের বাংলাদেশি মোবাইল নম্বর দিন (যেমন: 01712345678 অথবা +8801712345678)।'
       );
       return;
     }
@@ -318,7 +316,7 @@ export function RegisterModal({
     const draftRecord: SavedRegistration = {
       refId: '',
       studentName: studentName.trim(),
-      phone: phone.trim(),
+      phone: cleanedPhone,
       institution: institution.trim(),
       programId,
       programTitle: activeProgram.title,
@@ -372,10 +370,10 @@ export function RegisterModal({
         <div className="space-y-6">
           <div className="rounded-lg border border-amber-200 bg-amber-50 p-5 space-y-2">
             <h3 className="text-base font-semibold text-[#0B1220]">
-              Already Registered (এই ফোন নম্বরটি আগেই নিবন্ধিত)
+              Already Registered for {activeProgram.title}
             </h3>
             <p className="font-bn text-sm text-[#334155] leading-relaxed">
-              এই মোবাইল/WhatsApp নম্বর দিয়ে ইতিমধ্যেই একটি রেজিস্ট্রেশন সম্পন্ন করা আছে। নতুন ডুপ্লিকেট রেজিস্ট্রেশন তৈরি করা হয়নি।
+              এই মোবাইল নম্বর দিয়ে <strong>{activeProgram.title}</strong>-এ ইতিমধ্যেই রেজিস্ট্রেশন করা আছে। তবে অন্য Program (যেমন SSC / HSC / Undergraduate)-এ একই নম্বর দিয়ে আলাদাভাবে রেজিস্ট্রেশন করতে পারবেন।
             </p>
             <div className="mt-3 rounded-md border border-[#D99A26]/40 bg-white px-4 py-3 flex items-center justify-between gap-3">
               <div>
