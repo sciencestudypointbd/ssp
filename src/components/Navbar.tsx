@@ -49,7 +49,7 @@ export function Navbar({
 
   return (
     <header className="sticky top-0 z-40 border-b border-[#E2E6EC] bg-[#FFFFFF]/95 backdrop-blur-md">
-      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-8 px-4 sm:px-6 lg:px-8">
+      <div className="mx-auto flex h-16 max-w-[1440px] items-center justify-between gap-8 px-4 sm:px-6 lg:px-8">
         {/* Zone 1: Brand mark (single-line) */}
         <button
           type="button"
@@ -214,7 +214,7 @@ export function Navbar({
       {/* Mobile navigation drawer */}
       {mobileOpen && (
         <div className="border-t border-[#E2E6EC] bg-white md:hidden">
-          <div className="mx-auto max-w-6xl space-y-1 px-4 py-4">
+          <div className="mx-auto max-w-[1440px] space-y-1 px-4 py-4">
             <button
               type="button"
               onClick={() => handleNav('home')}
