@@ -98,6 +98,10 @@ export interface NoticeItem {
   author: string;
   isIntro?: boolean;
   published?: boolean;
+  pinned?: boolean;
+  pdfUrl?: string;
+  pdfData?: string;
+  pdfName?: string;
   createdAtMs?: number;
 }
 
@@ -122,6 +126,7 @@ export interface PresentationItem {
   slides?: PresentationSlide[];
   htmlContent?: string;
   externalUrl?: string;
+  pinned?: boolean;
   createdAtMs?: number;
 }
 
@@ -143,6 +148,11 @@ export interface NoteOrSuggestionItem {
   summary: string;
   points: string[];
   tipBn: string;
+  pdfUrl?: string;
+  pdfData?: string;
+  pdfName?: string;
+  isPaid?: boolean;
+  price?: number;
   createdAtMs?: number;
 }
 
