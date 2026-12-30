@@ -39,6 +39,7 @@ import {
 import { ChangeEvent, FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AdmissionRecord,
+  CourseItem,
   ExamCategory,
   ExamItem,
   ExamSubmission,
@@ -66,6 +67,7 @@ import {
   exportRowsToCsv,
   fetchAllAdmissionsForAdmin,
   fetchAllRegistrationsForAdmin,
+  fetchCoursesFromFirestore,
   fetchNotesFromFirestore,
   fetchNoticesFromFirestore,
   fetchPresentationsFromFirestore,
@@ -87,6 +89,7 @@ import {
   fetchExamsWithDemo,
   fetchProtectedNoteAsset,
 } from '../lib/platformService';
+import { AdminCoursesTab } from './AdminCoursesTab';
 import { AdminExamsTab, AdminPaymentsTab, AdminUsersPanel } from './AdminExtraTabs';
 import { PrintableAdmissionForm, PrintableCertificate } from './AdminPrintViews';
 import { BUILTIN_SIM_META } from './PresentationPage';
@@ -96,6 +99,7 @@ type AdminTab =
   | 'payments'
   | 'exams'
   | 'registrations'
+  | 'courses'
   | 'notices'
   | 'presentations'
   | 'notes';
@@ -176,6 +180,8 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
   const [examSubmissions, setExamSubmissions] = useState<ExamSubmission[]>([]);
   const [pinnedPresentationIds, setPinnedPresentationIds] = useState<string[]>([]);
   const [hiddenNoteIds, setHiddenNoteIds] = useState<string[]>([]);
+  const [courses, setCourses] = useState<CourseItem[]>([]);
+  const [hiddenCourseIds, setHiddenCourseIds] = useState<string[]>([]);
   const [adminSignatureBase64, setAdminSignatureBase64] = useState<string>('');
   const [savingSignature, setSavingSignature] = useState(false);
   const [builtinPresFilter, setBuiltinPresFilter] = useState<
@@ -282,6 +288,7 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
         catList,
         exList,
         subList,
+        courseList,
       ] = await Promise.all([
         fetchNoticesFromFirestore(),
         fetchPresentationsFromFirestore(),
@@ -300,12 +307,15 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
         fetchExamCategoriesWithDefaults().catch(() => [] as ExamCategory[]),
         fetchExamsWithDemo().catch(() => [] as ExamItem[]),
         fetchAllExamSubmissionsForAdmin().catch(() => [] as ExamSubmission[]),
+        fetchCoursesFromFirestore().catch(() => [] as CourseItem[]),
       ]);
       setNotices(nList);
       setPresentations(pList);
       setNotes(noteList);
+      setCourses(courseList);
       setPinnedPresentationIds(siteConfig.pinnedPresentationIds);
       setHiddenNoteIds(siteConfig.hiddenNoteIds);
+      setHiddenCourseIds(siteConfig.hiddenCourseIds || []);
       setAdminSignatureBase64(siteConfig.adminSignatureBase64 || '');
       setRegistrations(regList);
       setAdmissions(admList);
@@ -1225,6 +1235,7 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
               },
               { id: 'exams', label: 'Exams & Results', icon: FileText },
               { id: 'registrations', label: 'Registrations & Users', icon: ClipboardList },
+              { id: 'courses', label: 'Courses', icon: GraduationCap },
               { id: 'notices', label: 'Notices', icon: Bell },
               { id: 'presentations', label: 'Presentations', icon: FileCode2 },
               { id: 'notes', label: 'Notes & Suggestion', icon: BookOpen },
@@ -2804,6 +2815,17 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
               )}
             </div>
           </div>
+        )}
+
+        {/* ==================== TAB: COURSES (ADD / EDIT DEFAULT & CUSTOM / DELETE) ==================== */}
+        {activeTab === 'courses' && (
+          <AdminCoursesTab
+            remoteCourses={courses}
+            hiddenCourseIds={hiddenCourseIds}
+            onRefresh={loadAllData}
+            onContentChanged={onContentChanged}
+            flash={flash}
+          />
         )}
       </div>
 
