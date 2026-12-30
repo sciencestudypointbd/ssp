@@ -29,13 +29,10 @@ import {
   MAX_PHOTO_BYTES,
   verifyRegistrationFromFirestore,
 } from '../lib/firebaseService';
-import { verifyRegistrationFromSheet } from '../lib/googleSheets';
 
 interface AdmissionSectionProps {
   onOpenRegister: () => void;
   onSubmitAdmission: (record: AdmissionRecord) => Promise<{
-    syncedToSheet: boolean;
-    sheetError?: string;
     savedToFirestore?: boolean;
     firestoreError?: string;
   }>;
@@ -51,9 +48,6 @@ export function AdmissionSection({
   const [regInput, setRegInput] = useState('');
   const [verifying, setVerifying] = useState(false);
   const [verifiedReg, setVerifiedReg] = useState<SavedRegistration | null>(
-    null
-  );
-  const [verifySource, setVerifySource] = useState<'sheet' | 'firestore' | null>(
     null
   );
   const [verifyError, setVerifyError] = useState<string | null>(null);
@@ -84,8 +78,6 @@ export function AdmissionSection({
   const [completedRecord, setCompletedRecord] =
     useState<AdmissionRecord | null>(null);
   const [syncInfo, setSyncInfo] = useState<{
-    syncedToSheet: boolean;
-    sheetError?: string;
     savedToFirestore?: boolean;
     firestoreError?: string;
   } | null>(null);
@@ -108,49 +100,15 @@ export function AdmissionSection({
     setVerifying(true);
 
     try {
-      // 1) Check Google Apps Script first (preserves existing Sheets verification flow)
-      const sheetResult = await verifyRegistrationFromSheet(cleaned);
-      if (sheetResult.found && sheetResult.registration) {
-        if (sheetResult.alreadyAdmitted && sheetResult.existingRollNo) {
-          setVerifiedReg(sheetResult.registration);
-          setVerifySource('sheet');
-          setExistingAdmissionInfo({
-            status: 'Confirmed',
-            rollNo: sheetResult.existingRollNo,
-          });
-          return;
-        }
-
-        // Also check if already submitted as Pending/Confirmed in Firestore
-        const fsCheck = await verifyRegistrationFromFirestore(cleaned);
-        if (fsCheck.existingAdmission) {
-          setVerifiedReg(sheetResult.registration);
-          setVerifySource('sheet');
-          setExistingAdmissionInfo(fsCheck.existingAdmission);
-          return;
-        }
-
-        setVerifiedReg(sheetResult.registration);
-        setVerifySource('sheet');
-        setProgramId(sheetResult.registration.programId);
-        setSelectedSubjects(sheetResult.registration.subjects);
-        setFormError(null);
-        setStep('course');
-        return;
-      }
-
-      // 2) Fallback: exact single-document lookup in Firestore (supports instant SSP-REG-YYYY-XXXX verification)
       const fsResult = await verifyRegistrationFromFirestore(cleaned);
       if (fsResult.found && fsResult.registration) {
         if (fsResult.existingAdmission) {
           setVerifiedReg(fsResult.registration);
-          setVerifySource('firestore');
           setExistingAdmissionInfo(fsResult.existingAdmission);
           return;
         }
 
         setVerifiedReg(fsResult.registration);
-        setVerifySource('firestore');
         setProgramId(fsResult.registration.programId);
         setSelectedSubjects(fsResult.registration.subjects);
         setFormError(null);
@@ -160,8 +118,7 @@ export function AdmissionSection({
 
       setVerifiedReg(null);
       setVerifyError(
-        sheetResult.error ||
-          'এই রেজিস্ট্রেশন নম্বরটি Google Sheets বা ডাটাবেজে পাওয়া যায়নি। আগে রেজিস্ট্রেশন সম্পন্ন করুন।'
+        'এই রেজিস্ট্রেশন নম্বরটি ডাটাবেজে পাওয়া যায়নি। আগে রেজিস্ট্রেশন সম্পন্ন করুন।'
       );
     } finally {
       setVerifying(false);
@@ -303,7 +260,6 @@ export function AdmissionSection({
     setStep('verify');
     setRegInput('');
     setVerifiedReg(null);
-    setVerifySource(null);
     setExistingAdmissionInfo(null);
     setEmail('');
     setDateOfBirth('');
@@ -505,7 +461,7 @@ export function AdmissionSection({
             <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#E2E6EC] pb-4">
               <div>
                 <p className="text-xs font-medium text-emerald-800">
-                  Verified ({verifySource === 'firestore' ? 'Database' : 'Google Sheets'}) · Reg No:{' '}
+                  Verified (Firebase Database) · Reg No:{' '}
                   <span className="font-mono-num font-semibold">
                     {verifiedReg.refId}
                   </span>
