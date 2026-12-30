@@ -288,7 +288,7 @@ export function RegisterModal({
       `Phone/WhatsApp: ${rec.phone}`,
       `Institution: ${rec.institution || 'Not specified'}`,
       `Program: ${rec.programTitle}`,
-      `Subjects: ${rec.subjects.join(', ')}`,
+      rec.subjects.length > 0 ? `Subjects: ${rec.subjects.join(', ')}` : '',
       rec.goal ? `Note: ${rec.goal}` : '',
     ]
       .filter(Boolean)
@@ -308,10 +308,6 @@ export function RegisterModal({
       setError(
         'Please enter a valid mobile or WhatsApp number (e.g. 01XXXXXXXXX).'
       );
-      return;
-    }
-    if (selectedSubjects.length === 0) {
-      setError('Please select at least one subject to enroll in.');
       return;
     }
 
@@ -347,7 +343,7 @@ export function RegisterModal({
       }
       const finalRecord: SavedRegistration = {
         ...draftRecord,
-        refId: result.regNo || `SSP-REG-${Date.now().toString().slice(-6)}`,
+        refId: result.regNo || `REG-20${Math.floor(10000 + Math.random() * 90000)}`,
       };
       setSyncResult(result);
       setSubmittedRecord(finalRecord);
@@ -622,38 +618,9 @@ export function RegisterModal({
                 </button>
               ))}
             </div>
-          </div>
-
-          <div>
-            <p className="mb-2 text-sm font-medium text-[#0B1220]">
-              Select Subject(s) <span className="text-red-600">*</span>
+            <p className="mt-1.5 font-bn text-[11px] text-[#64748B]">
+              শুধু প্রোগ্রাম সিলেক্ট করলেই হবে — আলাদাভাবে বিষয় নির্বাচন করতে হবে না।
             </p>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-              {activeProgram.courses.map((course) => {
-                const checked = selectedSubjects.includes(course.title);
-                return (
-                  <button
-                    key={course.id}
-                    type="button"
-                    onClick={() => toggleSubject(course.title)}
-                    className={`rounded-md border px-3 py-2.5 text-left text-sm transition-colors ${
-                      checked
-                        ? 'border-[#0B1220] bg-[#0B1220] text-white'
-                        : 'border-[#CBD5E1] bg-white text-[#0F172A] hover:border-[#0B1220]'
-                    }`}
-                  >
-                    <span className="block font-medium">{course.title}</span>
-                    <span
-                      className={`block font-bn text-xs mt-0.5 ${
-                        checked ? 'text-[#CBD5E1]' : 'text-[#64748B]'
-                      }`}
-                    >
-                      {course.bnTitle}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
           </div>
 
           <div>
