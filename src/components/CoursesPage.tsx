@@ -18,6 +18,8 @@ interface CoursesPageProps {
   onSubmitAdmission: (record: AdmissionRecord) => Promise<{
     syncedToSheet: boolean;
     sheetError?: string;
+    savedToFirestore?: boolean;
+    firestoreError?: string;
   }>;
 }
 
