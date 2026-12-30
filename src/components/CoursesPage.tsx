@@ -3,6 +3,7 @@ import { useState } from 'react';
 import {
   AdmissionRecord,
   CourseItem,
+  ProgramGroup,
   ProgramId,
   PROGRAMS,
   SITE_INFO,
@@ -13,6 +14,7 @@ type ProgramFilter = 'all' | ProgramId;
 
 interface CoursesPageProps {
   initialFilter?: ProgramFilter;
+  programs?: ProgramGroup[];
   onSelectCourse: (course: CourseItem) => void;
   onOpenRegister: (programId?: ProgramId, subject?: string) => void;
   onSubmitAdmission: (record: AdmissionRecord) => Promise<{
@@ -23,6 +25,7 @@ interface CoursesPageProps {
 
 export function CoursesPage({
   initialFilter = 'all',
+  programs = PROGRAMS,
   onSelectCourse,
   onOpenRegister,
   onSubmitAdmission,
@@ -32,8 +35,8 @@ export function CoursesPage({
 
   const filteredPrograms =
     programFilter === 'all'
-      ? PROGRAMS
-      : PROGRAMS.filter((p) => p.id === programFilter);
+      ? programs
+      : programs.filter((p) => p.id === programFilter);
 
   return (
     <div className="pb-4">
