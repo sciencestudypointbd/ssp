@@ -413,7 +413,7 @@ export function UserPanel({
                         required
                         value={regNo}
                         onChange={(e) => setRegNo(e.target.value.toUpperCase())}
-                        placeholder="SSP-REG-2026-0001"
+                        placeholder="REG-2034567"
                         className="flex-1 rounded-md border border-[#CBD5E1] px-3 py-2 font-mono-num text-sm uppercase focus:border-[#0B1220] focus:outline-none"
                       />
                       <button
