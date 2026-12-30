@@ -43,8 +43,24 @@ export interface SiteConfig {
   adminSignatureBase64?: string;
 }
 
+export function cleanBdPhone(raw: string): string {
+  const compact = raw.replace(/[\s-]+/g, '');
+  if (compact.startsWith('+88')) {
+    return compact.slice(3);
+  }
+  return compact;
+}
+
+export function isValidBdPhone(raw: string): boolean {
+  return /^01[3-9]\d{8}$/.test(cleanBdPhone(raw));
+}
+
 export function normalizePhone(raw: string): string {
-  const digits = raw.replace(/\D/g, '');
+  const cleaned = cleanBdPhone(raw);
+  if (/^01[3-9]\d{8}$/.test(cleaned)) {
+    return cleaned;
+  }
+  const digits = cleaned.replace(/\D/g, '');
   if (digits.startsWith('880') && digits.length === 13) {
     return digits.slice(2); // 01XXXXXXXXX
   }
@@ -639,25 +655,50 @@ function generateAdmissionRollCandidate(): string {
 export async function registerStudentWithTransaction(
   input: Omit<SavedRegistration, 'refId' | 'docId' | 'createdAtMs'>
 ): Promise<RegistrationTransactionResult> {
-  const phoneKey = normalizePhone(input.phone);
-  if (!phoneKey || phoneKey.length < 7) {
-    throw new Error('সঠিক মোবাইল বা WhatsApp নম্বর দিন।');
+  const phoneKey = cleanBdPhone(input.phone);
+  if (!/^01[3-9]\d{8}$/.test(phoneKey)) {
+    throw new Error(
+      'সঠিক বাংলাদেশি মোবাইল নম্বর দিন (যেমন: 01712345678 অথবা +8801712345678)।'
+    );
   }
 
-  const phoneIndexRef = doc(db, COLLECTIONS.phoneIndex, phoneKey);
+  const compositePhoneKey = `${phoneKey}__${input.programId}`;
+  const compositePhoneRef = doc(db, COLLECTIONS.phoneIndex, compositePhoneKey);
+  const legacyPhoneRef = doc(db, COLLECTIONS.phoneIndex, phoneKey);
 
   try {
     return await runTransaction(db, async (tx) => {
-      const existingPhoneSnap = await tx.get(phoneIndexRef);
-      if (existingPhoneSnap.exists()) {
-        const existingData = existingPhoneSnap.data();
+      // 1. Check composite phone+program index
+      const existingCompositeSnap = await tx.get(compositePhoneRef);
+      if (existingCompositeSnap.exists()) {
+        const existingData = existingCompositeSnap.data();
         return {
           duplicate: true,
           existingRegNo: String(existingData.regNo || ''),
         };
       }
 
-      // Find an unused unique REG-20xxxxx document ID atomically (no counter write required)
+      // 2. Check legacy phone-only index: block ONLY if it belongs to the SAME program
+      const legacyPhoneSnap = await tx.get(legacyPhoneRef);
+      if (legacyPhoneSnap.exists()) {
+        const legacyRegNo = String(legacyPhoneSnap.data()?.regNo || '');
+        if (legacyRegNo) {
+          const legacyRegSnap = await tx.get(
+            doc(db, COLLECTIONS.registrations, legacyRegNo)
+          );
+          if (
+            legacyRegSnap.exists() &&
+            legacyRegSnap.data()?.programId === input.programId
+          ) {
+            return {
+              duplicate: true,
+              existingRegNo: legacyRegNo,
+            };
+          }
+        }
+      }
+
+      // 3. Find an unused unique REG-20xxxxx document ID atomically (no counter write required)
       let regNo = '';
       for (let attempt = 0; attempt < 12; attempt += 1) {
         const candidate = generateRegNoCandidate();
@@ -683,8 +724,9 @@ export async function registerStudentWithTransaction(
         createdAtMs: nowMs,
       };
 
-      tx.set(phoneIndexRef, {
+      tx.set(compositePhoneRef, {
         regNo,
+        programId: input.programId,
         createdAtMs: nowMs,
       });
       tx.set(regDocRef, {
@@ -772,14 +814,27 @@ export async function savePendingAdmissionInFirestore(
     createdAtMs: nowMs,
   };
 
+  const admissionRef = doc(db, COLLECTIONS.admissions, regKey);
   try {
-    await setDoc(doc(db, COLLECTIONS.admissions, regKey), {
-      ...payload,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
+    await runTransaction(db, async (tx) => {
+      const existing = await tx.get(admissionRef);
+      if (existing.exists()) {
+        throw new Error(
+          'এই রেজিস্ট্রেশন নম্বর দিয়ে ইতিমধ্যেই একটি ভর্তির আবেদন জমা আছে। অ্যাডমিন কর্তৃক ডিলিট করা না হলে পুনরায় আবেদন করা যাবে না।'
+        );
+      }
+      tx.set(admissionRef, {
+        ...payload,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
     });
     return payload;
   } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg.includes('ইতিমধ্যেই একটি ভর্তির আবেদন')) {
+      throw err;
+    }
     throw new Error(
       formatFirestoreError(
         err,
@@ -943,14 +998,24 @@ export async function fetchAllAdmissionsForAdmin(): Promise<AdmissionRecord[]> {
 
 export async function deleteRegistrationInFirestore(
   docId: string,
-  phone?: string
+  phone?: string,
+  programId?: ProgramId
 ): Promise<void> {
   try {
     await deleteDoc(doc(db, COLLECTIONS.registrations, docId));
     if (phone) {
-      const key = normalizePhone(phone);
+      const key = cleanBdPhone(phone);
       if (key) {
-        await deleteDoc(doc(db, COLLECTIONS.phoneIndex, key));
+        if (programId) {
+          await deleteDoc(
+            doc(db, COLLECTIONS.phoneIndex, `${key}__${programId}`)
+          ).catch(() => {});
+        }
+        const legacyRef = doc(db, COLLECTIONS.phoneIndex, key);
+        const legacySnap = await getDoc(legacyRef).catch(() => null);
+        if (legacySnap?.exists() && legacySnap.data()?.regNo === docId) {
+          await deleteDoc(legacyRef).catch(() => {});
+        }
       }
     }
   } catch (err) {
@@ -964,9 +1029,16 @@ export async function deleteRegistrationInFirestore(
   }
 }
 
-export async function deleteAdmissionInFirestore(docId: string): Promise<void> {
+export async function deleteAdmissionInFirestore(
+  docId: string,
+  rollNo?: string
+): Promise<void> {
   try {
     await deleteDoc(doc(db, COLLECTIONS.admissions, docId));
+    const cleanedRoll = (rollNo || '').trim().toUpperCase();
+    if (cleanedRoll && cleanedRoll !== 'PENDING') {
+      await deleteDoc(doc(db, 'rollIndex', cleanedRoll)).catch(() => {});
+    }
   } catch (err) {
     throw new Error(
       formatFirestoreError(
