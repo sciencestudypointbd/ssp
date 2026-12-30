@@ -15,6 +15,7 @@ import {
 } from 'firebase/firestore';
 import {
   AdmissionRecord,
+  CourseItem,
   NoteOrSuggestionItem,
   NoticeItem,
   PresentationItem,
@@ -30,6 +31,7 @@ export const COLLECTIONS = {
   notices: 'notices',
   presentations: 'presentations',
   notes: 'notes',
+  courses: 'courses',
   registrations: 'registrations',
   admissions: 'admissions',
   phoneIndex: 'phoneIndex',
@@ -40,6 +42,7 @@ export const COLLECTIONS = {
 export interface SiteConfig {
   pinnedPresentationIds: string[];
   hiddenNoteIds: string[];
+  hiddenCourseIds: string[];
   adminSignatureBase64?: string;
 }
 
@@ -286,7 +289,12 @@ export async function fetchSiteConfigFromFirestore(): Promise<SiteConfig> {
   try {
     const snap = await getDoc(doc(db, COLLECTIONS.settings, 'siteConfig'));
     if (!snap.exists()) {
-      return { pinnedPresentationIds: [], hiddenNoteIds: [], adminSignatureBase64: '' };
+      return {
+        pinnedPresentationIds: [],
+        hiddenNoteIds: [],
+        hiddenCourseIds: [],
+        adminSignatureBase64: '',
+      };
     }
     const data = snap.data();
     return {
@@ -296,13 +304,21 @@ export async function fetchSiteConfigFromFirestore(): Promise<SiteConfig> {
       hiddenNoteIds: Array.isArray(data.hiddenNoteIds)
         ? data.hiddenNoteIds.map(String)
         : [],
+      hiddenCourseIds: Array.isArray(data.hiddenCourseIds)
+        ? data.hiddenCourseIds.map(String)
+        : [],
       adminSignatureBase64:
         typeof data.adminSignatureBase64 === 'string'
           ? data.adminSignatureBase64
           : '',
     };
   } catch {
-    return { pinnedPresentationIds: [], hiddenNoteIds: [], adminSignatureBase64: '' };
+    return {
+      pinnedPresentationIds: [],
+      hiddenNoteIds: [],
+      hiddenCourseIds: [],
+      adminSignatureBase64: '',
+    };
   }
 }
 
@@ -621,6 +637,74 @@ export async function deleteNoteInFirestore(id: string): Promise<void> {
   } catch (err) {
     throw new Error(
       formatFirestoreError(err, OperationType.DELETE, `${COLLECTIONS.notes}/${id}`)
+    );
+  }
+}
+
+/* ==================== COURSES CRUD (Add / Edit Default & Custom / Delete) ==================== */
+
+export async function fetchCoursesFromFirestore(): Promise<CourseItem[]> {
+  try {
+    const q = query(collection(db, COLLECTIONS.courses), limit(200));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => ({
+      ...(d.data() as Omit<CourseItem, 'id'>),
+      id: d.id,
+    }));
+  } catch {
+    return [];
+  }
+}
+
+export async function saveCourseInFirestore(
+  item: Omit<CourseItem, 'id'>,
+  existingId?: string
+): Promise<CourseItem> {
+  const payload: Omit<CourseItem, 'id'> & { updatedAt: ReturnType<typeof serverTimestamp> } = {
+    programId: item.programId,
+    programTitle: item.programTitle.trim(),
+    title: item.title.trim(),
+    bnTitle: (item.bnTitle || item.title).trim(),
+    code: item.code.trim(),
+    summary: item.summary.trim(),
+    bnSummary: (item.bnSummary || item.summary).trim(),
+    topics: Array.isArray(item.topics)
+      ? item.topics.map((t) => t.trim()).filter(Boolean)
+      : [],
+    focus: item.focus.trim(),
+    medium: item.medium.trim() || 'Bangla & English',
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    if (existingId) {
+      await setDoc(doc(db, COLLECTIONS.courses, existingId), payload, {
+        merge: true,
+      });
+      return { ...item, ...payload, id: existingId };
+    }
+    const docRef = await addDoc(collection(db, COLLECTIONS.courses), {
+      ...payload,
+      createdAt: serverTimestamp(),
+    });
+    return { ...item, ...payload, id: docRef.id };
+  } catch (err) {
+    throw new Error(
+      formatFirestoreError(
+        err,
+        existingId ? OperationType.UPDATE : OperationType.CREATE,
+        `${COLLECTIONS.courses}/${existingId || ''}`
+      )
+    );
+  }
+}
+
+export async function deleteCourseInFirestore(id: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, COLLECTIONS.courses, id));
+  } catch (err) {
+    throw new Error(
+      formatFirestoreError(err, OperationType.DELETE, `${COLLECTIONS.courses}/${id}`)
     );
   }
 }
