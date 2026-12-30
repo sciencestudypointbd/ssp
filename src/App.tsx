@@ -299,7 +299,7 @@ export default function App() {
           <>
             {/* HERO SECTION — Side-by-side from tablet/desktop upward */}
             <section className="relative overflow-hidden border-b border-[#E2E6EC] bg-[#F8F9FB] physics-grid">
-              <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6 lg:px-8 lg:py-16">
+              <div className="mx-auto max-w-[1440px] px-4 py-10 sm:px-6 lg:px-8 lg:py-16">
                 <div className="grid grid-cols-1 gap-8 md:grid-cols-12 md:gap-8 lg:gap-10 items-stretch">
                   <div className="md:col-span-7 flex flex-col justify-center space-y-5 lg:space-y-6">
                     <p className="text-xs sm:text-sm font-medium tracking-wide text-[#A66E12]">
@@ -456,7 +456,7 @@ export default function App() {
             </section>
 
             {/* NOTICE BOARD BOX (Latest 5–6 headlines + All Notice button) */}
-            <section className="mx-auto max-w-6xl px-4 pt-14 sm:px-6 lg:px-8">
+            <section className="mx-auto max-w-[1440px] px-4 pt-14 sm:px-6 lg:px-8">
               <div className="rounded-xl border border-[#E2E6EC] bg-white overflow-hidden">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E2E6EC] bg-[#F8F9FB] px-6 py-4">
                   <div className="flex items-center gap-2.5">
@@ -526,7 +526,7 @@ export default function App() {
             </section>
 
             {/* COURSES OVERVIEW (Compact links into standalone Courses page) */}
-            <section className="mx-auto max-w-6xl px-4 py-14 sm:px-6 lg:px-8">
+            <section className="mx-auto max-w-[1440px] px-4 py-14 sm:px-6 lg:px-8">
               <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between mb-8">
                 <div>
                   <p className="text-xs font-medium tracking-wide text-[#A66E12]">
@@ -588,7 +588,7 @@ export default function App() {
             </div>
 
             {/* REGISTRATION CALLOUT BAND (No Admission button outside Courses page) */}
-            <section className="mx-auto max-w-6xl px-4 pb-16 sm:px-6 lg:px-8 lg:pb-20">
+            <section className="mx-auto max-w-[1440px] px-4 pb-16 sm:px-6 lg:px-8 lg:pb-20">
               <div className="rounded-2xl bg-[#0B1220] physics-grid-dark px-6 py-10 sm:px-10 sm:py-12 text-white">
                 <div className="flex flex-col gap-8 lg:flex-row lg:items-center lg:justify-between">
                   <div className="max-w-2xl space-y-3">
