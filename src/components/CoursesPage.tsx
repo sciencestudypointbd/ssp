@@ -41,7 +41,7 @@ export function CoursesPage({
     <div className="pb-4">
       {/* Courses Header */}
       <section className="border-b border-[#E2E6EC] bg-white physics-grid">
-        <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6 lg:px-8 lg:py-16">
+        <div className="mx-auto max-w-[1440px] px-4 py-12 sm:px-6 lg:px-8 lg:py-16">
           <p className="text-xs font-medium tracking-wide text-[#A66E12]">
             Academic Curriculum · {SITE_INFO.shortName}
           </p>
@@ -55,7 +55,7 @@ export function CoursesPage({
       </section>
 
       {/* Curriculum Grid */}
-      <section className="mx-auto max-w-6xl px-4 py-14 sm:px-6 lg:px-8">
+      <section className="mx-auto max-w-[1440px] px-4 py-14 sm:px-6 lg:px-8">
         <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between mb-10">
           <div>
             <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[#0B1220]">
