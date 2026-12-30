@@ -208,5 +208,17 @@ service cloud.firestore {
         );
       allow update, delete: if isAdmin();
     }
+
+    // One-attempt lookup index per Exam + Reg No / Admission Roll (no PII)
+    match /examAttemptIndex/{attemptKey} {
+      allow get: if true;
+      allow list: if isAdmin();
+      allow create: if request.resource.data.keys().hasAll(['examId', 'regNo', 'totalMarks', 'obtainedMarks', 'createdAtMs'])
+        && request.resource.data.examId is string
+        && request.resource.data.regNo is string
+        && request.resource.data.totalMarks is number
+        && request.resource.data.obtainedMarks is number;
+      allow update, delete: if isAdmin();
+    }
   }
 }
