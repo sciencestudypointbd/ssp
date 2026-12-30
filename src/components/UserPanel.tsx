@@ -50,6 +50,7 @@ import {
   setLocalSessionId,
   verifySessionMatchesDevice,
 } from '../lib/platformService';
+import { PaymentModal } from './PaymentModal';
 import { PdfViewerBlock } from './PdfViewerBlock';
 
 interface UserPanelProps {
@@ -102,6 +103,7 @@ export function UserPanel({
     asset: ProtectedNoteAsset;
   } | null>(null);
   const [loadingPdfId, setLoadingPdfId] = useState<string | null>(null);
+  const [editingPayment, setEditingPayment] = useState<PaymentRequest | null>(null);
 
   const loadDashboard = useCallback(async (uid: string) => {
     setLoadingDash(true);
@@ -912,7 +914,7 @@ export function UserPanel({
                               Approved
                             </span>
                           ) : p.status === 'rejected' ? (
-                            <div className="space-y-0.5">
+                            <div className="space-y-1.5">
                               <span className="inline-flex items-center gap-1 rounded border border-red-200 bg-red-50 px-2 py-0.5 text-[11px] font-semibold text-red-800">
                                 <XCircle className="h-3 w-3" />
                                 Rejected
@@ -922,6 +924,14 @@ export function UserPanel({
                                   কারণ: {p.rejectReason}
                                 </p>
                               )}
+                              <button
+                                type="button"
+                                onClick={() => setEditingPayment(p)}
+                                className="inline-flex items-center gap-1 rounded-md bg-[#0B1220] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#1E293B] transition-colors font-bn"
+                              >
+                                <RefreshCw className="h-3 w-3 text-[#D99A26]" />
+                                সংশোধন করে আবার দিন
+                              </button>
                             </div>
                           ) : (
                             <span className="inline-flex items-center gap-1 rounded border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
@@ -1042,6 +1052,28 @@ export function UserPanel({
             </div>
           </div>
         </div>
+      )}
+
+      {/* Edit & Resubmit Rejected Payment Modal */}
+      {editingPayment && user && profile && (
+        <PaymentModal
+          user={user}
+          profile={profile}
+          targetType={editingPayment.targetType}
+          targetId={editingPayment.targetId}
+          targetTitle={editingPayment.targetTitle}
+          studentClass={editingPayment.studentClass}
+          subject={editingPayment.subject}
+          amount={editingPayment.amount}
+          resubmitPayment={editingPayment}
+          onClose={() => setEditingPayment(null)}
+          onSubmitted={(updated) => {
+            setPayments((prev) =>
+              prev.map((item) => (item.id === updated.id ? updated : item))
+            );
+            onAuthChanged?.();
+          }}
+        />
       )}
     </div>
   );
