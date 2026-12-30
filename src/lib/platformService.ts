@@ -60,6 +60,7 @@ export const PLATFORM_COLLECTIONS = {
   examCategories: 'examCategories',
   exams: 'exams',
   examSubmissions: 'examSubmissions',
+  examAttemptIndex: 'examAttemptIndex',
 } as const;
 
 export function isAdminUser(user: User | null): boolean {
@@ -644,6 +645,30 @@ export async function rejectPaymentByAdmin(
   }
 }
 
+export async function deletePaymentByAdmin(payment: PaymentRequest): Promise<void> {
+  try {
+    await deleteDoc(doc(db, PLATFORM_COLLECTIONS.payments, payment.id));
+    if (payment.txId) {
+      const cleanTx = normalizeTxId(payment.txId);
+      if (cleanTx) {
+        const txRef = doc(db, PLATFORM_COLLECTIONS.txIndex, cleanTx);
+        const txSnap = await getDoc(txRef).catch(() => null);
+        if (txSnap?.exists() && txSnap.data()?.paymentId === payment.id) {
+          await deleteDoc(txRef).catch(() => {});
+        }
+      }
+    }
+  } catch (err) {
+    throw new Error(
+      formatFirestoreError(
+        err,
+        OperationType.DELETE,
+        `${PLATFORM_COLLECTIONS.payments}/${payment.id}`
+      )
+    );
+  }
+}
+
 export async function saveProtectedNoteAssetByAdmin(params: {
   noteId: string;
   pdfUrl?: string;
@@ -852,26 +877,147 @@ export async function verifyAdmissionRollForPaidExam(params: {
   }
 }
 
+export interface ExamAttemptSummary {
+  examId: string;
+  regNo: string;
+  admissionRoll?: string;
+  examType: 'MCQ' | 'CQ';
+  obtainedMarks: number;
+  totalMarks: number;
+  correctCount?: number;
+  wrongCount?: number;
+  status: 'graded' | 'pending-review';
+  submittedAt: string;
+  createdAtMs: number;
+}
+
+function makeAttemptRegKey(examId: string, regNo: string): string {
+  return `${examId}__REG__${regNo.trim().toUpperCase()}`;
+}
+
+function makeAttemptRollKey(examId: string, rollNo: string): string {
+  return `${examId}__ROLL__${rollNo.trim().toUpperCase()}`;
+}
+
+export async function checkExistingExamAttempt(params: {
+  examId: string;
+  regNo: string;
+  rollNo?: string;
+}): Promise<ExamAttemptSummary | null> {
+  const cleanReg = params.regNo.trim().toUpperCase();
+  const cleanRoll = (params.rollNo || '').trim().toUpperCase();
+
+  try {
+    if (cleanReg) {
+      const regSnap = await getDoc(
+        doc(db, PLATFORM_COLLECTIONS.examAttemptIndex, makeAttemptRegKey(params.examId, cleanReg))
+      );
+      if (regSnap.exists()) {
+        return regSnap.data() as ExamAttemptSummary;
+      }
+    }
+    if (cleanRoll) {
+      const rollSnap = await getDoc(
+        doc(db, PLATFORM_COLLECTIONS.examAttemptIndex, makeAttemptRollKey(params.examId, cleanRoll))
+      );
+      if (rollSnap.exists()) {
+        return rollSnap.data() as ExamAttemptSummary;
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export async function submitExamAttempt(
   submission: Omit<ExamSubmission, 'id' | 'submittedAt' | 'createdAtMs'>
 ): Promise<ExamSubmission> {
   const nowMs = Date.now();
   const submittedAt = formatNowDisplay();
+  const cleanReg = submission.regNo.trim().toUpperCase();
+  const cleanRoll = (submission.admissionRoll || '').trim().toUpperCase();
+
   const ref = doc(collection(db, PLATFORM_COLLECTIONS.examSubmissions));
+  const regIndexRef = doc(
+    db,
+    PLATFORM_COLLECTIONS.examAttemptIndex,
+    makeAttemptRegKey(submission.examId, cleanReg)
+  );
+  const rollIndexRef = cleanRoll
+    ? doc(
+        db,
+        PLATFORM_COLLECTIONS.examAttemptIndex,
+        makeAttemptRollKey(submission.examId, cleanRoll)
+      )
+    : null;
+
   const fullRecord: ExamSubmission = {
     ...submission,
+    regNo: cleanReg,
+    admissionRoll: cleanRoll,
     id: ref.id,
     submittedAt,
     createdAtMs: nowMs,
   };
 
+  const summaryPayload: ExamAttemptSummary = {
+    examId: submission.examId,
+    regNo: cleanReg,
+    admissionRoll: cleanRoll,
+    examType: submission.examType,
+    obtainedMarks: submission.obtainedMarks,
+    totalMarks: submission.totalMarks,
+    correctCount: submission.correctCount || 0,
+    wrongCount: submission.wrongCount || 0,
+    status: submission.status,
+    submittedAt,
+    createdAtMs: nowMs,
+  };
+
   try {
-    await setDoc(ref, {
-      ...fullRecord,
-      createdAt: serverTimestamp(),
+    await runTransaction(db, async (tx) => {
+      const regSnap = await tx.get(regIndexRef);
+      if (regSnap.exists()) {
+        const prev = regSnap.data() as ExamAttemptSummary;
+        const scoreText =
+          prev.status === 'graded'
+            ? `${prev.obtainedMarks}/${prev.totalMarks}`
+            : `Pending Review (পূর্ণমান: ${prev.totalMarks})`;
+        throw new Error(
+          `এই রেজিস্ট্রেশন নম্বর (${cleanReg}) দিয়ে এই পরীক্ষা আগেই সম্পন্ন করা হয়েছে। পূর্বের ফলাফল: ${scoreText}`
+        );
+      }
+
+      if (rollIndexRef) {
+        const rollSnap = await tx.get(rollIndexRef);
+        if (rollSnap.exists()) {
+          const prev = rollSnap.data() as ExamAttemptSummary;
+          const scoreText =
+            prev.status === 'graded'
+              ? `${prev.obtainedMarks}/${prev.totalMarks}`
+              : `Pending Review (পূর্ণমান: ${prev.totalMarks})`;
+          throw new Error(
+            `এই Admission Roll (${cleanRoll}) দিয়ে এই পরীক্ষা আগেই সম্পন্ন করা হয়েছে। পূর্বের ফলাফল: ${scoreText}`
+          );
+        }
+      }
+
+      tx.set(regIndexRef, summaryPayload);
+      if (rollIndexRef) {
+        tx.set(rollIndexRef, summaryPayload);
+      }
+      tx.set(ref, {
+        ...fullRecord,
+        createdAt: serverTimestamp(),
+      });
     });
     return fullRecord;
   } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg.includes('আগেই সম্পন্ন করা হয়েছে')) {
+      throw err;
+    }
     throw new Error(
       formatFirestoreError(
         err,
@@ -923,13 +1069,41 @@ export async function gradeCqSubmissionByAdmin(params: {
   obtainedMarks: number;
   feedback: string;
 }): Promise<void> {
+  const safeMarks = Math.max(0, Number(params.obtainedMarks || 0));
+  const subRef = doc(db, PLATFORM_COLLECTIONS.examSubmissions, params.submissionId);
   try {
-    await updateDoc(doc(db, PLATFORM_COLLECTIONS.examSubmissions, params.submissionId), {
-      obtainedMarks: Math.max(0, Number(params.obtainedMarks || 0)),
+    const subSnap = await getDoc(subRef);
+    await updateDoc(subRef, {
+      obtainedMarks: safeMarks,
       feedback: params.feedback.trim(),
       status: 'graded',
       updatedAt: serverTimestamp(),
     });
+    if (subSnap.exists()) {
+      const subData = subSnap.data() as ExamSubmission;
+      if (subData.examId && subData.regNo) {
+        const regIdxRef = doc(
+          db,
+          PLATFORM_COLLECTIONS.examAttemptIndex,
+          makeAttemptRegKey(subData.examId, subData.regNo)
+        );
+        await updateDoc(regIdxRef, {
+          obtainedMarks: safeMarks,
+          status: 'graded',
+        }).catch(() => {});
+      }
+      if (subData.examId && subData.admissionRoll) {
+        const rollIdxRef = doc(
+          db,
+          PLATFORM_COLLECTIONS.examAttemptIndex,
+          makeAttemptRollKey(subData.examId, subData.admissionRoll)
+        );
+        await updateDoc(rollIdxRef, {
+          obtainedMarks: safeMarks,
+          status: 'graded',
+        }).catch(() => {});
+      }
+    }
   } catch (err) {
     throw new Error(
       formatFirestoreError(
