@@ -289,6 +289,8 @@ export interface ExamSubmission {
   studentName: string;
   mcqAnswers?: Record<string, number>;
   cqAnswers?: Record<string, string>;
+  cqPhotos?: Record<string, string>;
+  cqQuestionsSnapshot?: CqQuestion[];
   cqPhotoBase64?: string;
   obtainedMarks: number;
   totalMarks: number;
@@ -1335,7 +1337,7 @@ export const ADMISSION_STEPS = [
     number: '01',
     title: 'Complete Online Registration',
     description:
-      'Submit the Registration form first so your Registration Number (SSP-REG-YYYY-XXXX) is saved securely in Firebase.',
+      'Submit the Registration form first so your Registration Number (e.g. REG-2034567) is saved securely in Firebase.',
   },
   {
     number: '02',
