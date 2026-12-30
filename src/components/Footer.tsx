@@ -8,7 +8,7 @@ interface FooterProps {
 export function Footer({ onNavigate }: FooterProps) {
   return (
     <footer className="border-t border-[#1E293B] bg-[#0B1220] text-[#CBD5E1]">
-      <div className="mx-auto max-w-6xl px-4 py-14 sm:px-6 lg:px-8">
+      <div className="mx-auto max-w-[1440px] px-4 py-14 sm:px-6 lg:px-10 xl:px-14">
         <div className="grid grid-cols-1 gap-10 md:grid-cols-3 md:items-start">
           {/* Left: Contact details */}
           <div className="space-y-4">
@@ -120,7 +120,7 @@ export function Footer({ onNavigate }: FooterProps) {
                 <MessageCircle className="h-4.5 w-4.5" />
               </a>
             </div>
-            <div className="flex flex-wrap gap-x-5 gap-y-2 pt-2 text-xs text-[#94A3B8] md:justify-end">
+            <div className="flex flex-wrap gap-x-4 gap-y-2 pt-2 text-xs text-[#94A3B8] md:justify-end whitespace-nowrap">
               <button
                 type="button"
                 onClick={() => onNavigate('home')}
@@ -168,18 +168,9 @@ export function Footer({ onNavigate }: FooterProps) {
             © {new Date().getFullYear()} {SITE_INFO.brandName}. All rights
             reserved.
           </p>
-          <div className="flex items-center gap-4">
-            <p>
-              Founded by {SITE_INFO.instructorName} · {SITE_INFO.instructorDegree}
-            </p>
-            <button
-              type="button"
-              onClick={() => onNavigate('admin')}
-              className="text-[11px] text-[#64748B] hover:text-[#D99A26] transition-colors underline-offset-4 hover:underline"
-            >
-              Admin
-            </button>
-          </div>
+          <p>
+            Founded by {SITE_INFO.instructorName} · {SITE_INFO.instructorDegree}
+          </p>
         </div>
       </div>
     </footer>
