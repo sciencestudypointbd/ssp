@@ -28,8 +28,11 @@ import {
   verifyRegistrationFromFirestore,
 } from '../lib/firebaseService';
 import {
+  checkExistingExamAttempt,
+  ExamAttemptSummary,
   fetchExamCategoriesWithDefaults,
   fetchExamsWithDemo,
+  fetchUserExamSubmissions,
   submitExamAttempt,
   verifyAdmissionRollForPaidExam,
 } from '../lib/platformService';
@@ -64,6 +67,8 @@ export function ExamHubPage({
   const [gateRollNo, setGateRollNo] = useState('');
   const [gateBusy, setGateBusy] = useState(false);
   const [gateError, setGateError] = useState<string | null>(null);
+  const [previousAttempt, setPreviousAttempt] = useState<ExamAttemptSummary | null>(null);
+  const [userSubmissions, setUserSubmissions] = useState<ExamSubmission[]>([]);
 
   // Payment modal for Paid Exam Category
   const [payCategory, setPayCategory] = useState<ExamCategory | null>(null);
@@ -101,6 +106,14 @@ export function ExamHubPage({
   useEffect(() => {
     loadExamData();
   }, [loadExamData]);
+
+  useEffect(() => {
+    if (!user?.uid) {
+      setUserSubmissions([]);
+      return;
+    }
+    fetchUserExamSubmissions(user.uid).then(setUserSubmissions);
+  }, [user?.uid, finishedResult]);
 
   const unlockedExamCatIds = useMemo(
     () =>
@@ -215,6 +228,7 @@ export function ExamHubPage({
       }
     }
     setGateError(null);
+    setPreviousAttempt(null);
     setGateRegNo(profile?.regNo || '');
     setGateRollNo(profile?.admissionRoll || '');
     setGateExam(exam);
@@ -227,29 +241,42 @@ export function ExamHubPage({
     setGateBusy(true);
 
     try {
+      setPreviousAttempt(null);
       const cleanedReg = gateRegNo.trim().toUpperCase();
+      const cleanedRoll = gateRollNo.trim().toUpperCase();
       if (!cleanedReg) {
         setGateError('আপনার রেজিস্ট্রেশন নম্বর (যেমন: REG-2034567) লিখুন।');
         return;
       }
 
       if (gateExam.isPaid) {
-        if (!gateRollNo.trim()) {
+        if (!cleanedRoll) {
           setGateError('পেইড পরীক্ষা দিতে হলে অবশ্যই Admission Roll নম্বর দিতে হবে।');
           return;
         }
         const rollCheck = await verifyAdmissionRollForPaidExam({
           regNo: cleanedReg,
-          rollNo: gateRollNo,
+          rollNo: cleanedRoll,
         });
         if (!rollCheck.valid) {
           setGateError(rollCheck.message || 'Admission Roll যাচাই করা যায়নি।');
           return;
         }
+
+        const existingPaidAttempt = await checkExistingExamAttempt({
+          examId: gateExam.id,
+          regNo: cleanedReg,
+          rollNo: cleanedRoll,
+        });
+        if (existingPaidAttempt) {
+          setPreviousAttempt(existingPaidAttempt);
+          return;
+        }
+
         setExaminee({
           regNo: cleanedReg,
           studentName: rollCheck.studentName || profile?.studentName || cleanedReg,
-          admissionRoll: gateRollNo.trim().toUpperCase(),
+          admissionRoll: cleanedRoll,
         });
       } else {
         const regCheck = await verifyRegistrationFromFirestore(cleanedReg);
@@ -259,6 +286,16 @@ export function ExamHubPage({
           );
           return;
         }
+
+        const existingFreeAttempt = await checkExistingExamAttempt({
+          examId: gateExam.id,
+          regNo: cleanedReg,
+        });
+        if (existingFreeAttempt) {
+          setPreviousAttempt(existingFreeAttempt);
+          return;
+        }
+
         setExaminee({
           regNo: cleanedReg,
           studentName: regCheck.registration.studentName,
@@ -801,6 +838,7 @@ export function ExamHubPage({
             <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
               {visibleExams.map((exam) => {
                 const isUnlocked = !exam.isPaid || unlockedExamCatIds.has(exam.categoryId);
+                const mySubmission = userSubmissions.find((s) => s.examId === exam.id);
                 return (
                   <div
                     key={exam.id}
@@ -811,21 +849,30 @@ export function ExamHubPage({
                         <span className="text-xs text-[#64748B]">
                           {exam.studentClass} · {exam.subject} · <strong>{exam.type}</strong>
                         </span>
-                        {exam.isPaid ? (
-                          isUnlocked ? (
-                            <span className="rounded bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
-                              Unlocked
+                        <div className="flex items-center gap-1.5">
+                          {mySubmission && (
+                            <span className="rounded bg-blue-50 border border-blue-200 px-2 py-0.5 font-mono-num text-[11px] font-semibold text-blue-800">
+                              {mySubmission.status === 'graded'
+                                ? `Done: ${mySubmission.obtainedMarks}/${mySubmission.totalMarks}`
+                                : 'Submitted'}
                             </span>
+                          )}
+                          {exam.isPaid ? (
+                            isUnlocked ? (
+                              <span className="rounded bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
+                                Unlocked
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 rounded bg-[#FDF6E7] border border-[#D99A26]/50 px-2 py-0.5 text-[11px] font-semibold text-[#A66E12]">
+                                <Lock className="h-3 w-3" /> Paid
+                              </span>
+                            )
                           ) : (
-                            <span className="inline-flex items-center gap-1 rounded bg-[#FDF6E7] border border-[#D99A26]/50 px-2 py-0.5 text-[11px] font-semibold text-[#A66E12]">
-                              <Lock className="h-3 w-3" /> Paid
+                            <span className="rounded bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
+                              Free
                             </span>
-                          )
-                        ) : (
-                          <span className="rounded bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
-                            Free
-                          </span>
-                        )}
+                          )}
+                        </div>
                       </div>
                       <h3 className="font-display text-xl font-semibold text-[#0B1220]">
                         {exam.title}
@@ -845,12 +892,19 @@ export function ExamHubPage({
                       type="button"
                       onClick={() => handleOpenExam(exam)}
                       className={`w-full inline-flex items-center justify-center gap-2 rounded-md px-4 py-2.5 text-sm font-semibold transition-colors ${
-                        isUnlocked
+                        mySubmission
+                          ? 'border border-blue-200 bg-blue-50 text-blue-900 hover:bg-blue-100'
+                          : isUnlocked
                           ? 'bg-[#0B1220] text-white hover:bg-[#1E293B]'
                           : 'border border-[#D99A26]/60 bg-[#FDF6E7] text-[#92600A] hover:bg-[#FBEAC6]'
                       }`}
                     >
-                      {isUnlocked ? (
+                      {mySubmission ? (
+                        <>
+                          <CheckCircle2 className="h-4 w-4 text-blue-700" />
+                          View Previous Score
+                        </>
+                      ) : isUnlocked ? (
                         <>
                           <PlayCircle className="h-4 w-4 text-[#D99A26]" />
                           Start Exam
@@ -900,57 +954,117 @@ export function ExamHubPage({
               </button>
             </div>
             <div className="p-6 space-y-4">
-              <div>
-                <label className="mb-1 block text-xs font-medium text-[#0B1220]">
-                  Registration Number *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={gateRegNo}
-                  onChange={(e) => setGateRegNo(e.target.value.toUpperCase())}
-                  placeholder="REG-2034567"
-                  className="w-full rounded-md border border-[#CBD5E1] px-3.5 py-2.5 font-mono-num text-sm uppercase focus:border-[#0B1220] focus:outline-none"
-                />
-              </div>
-
-              {gateExam.isPaid && (
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-[#0B1220]">
-                    Admission Roll Number (পেইড পরীক্ষার জন্য বাধ্যতামূলক) *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={gateRollNo}
-                    onChange={(e) => setGateRollNo(e.target.value.toUpperCase())}
-                    placeholder="SSP-63245"
-                    className="w-full rounded-md border border-[#CBD5E1] px-3.5 py-2.5 font-mono-num text-sm uppercase focus:border-[#0B1220] focus:outline-none"
-                  />
+              {previousAttempt ? (
+                <div className="space-y-4">
+                  <div className="rounded-xl border border-[#D99A26]/50 bg-[#FDF6E7] p-5 text-center space-y-2">
+                    <CheckCircle2 className="mx-auto h-9 w-9 text-[#A66E12]" />
+                    <p className="font-bn text-sm font-semibold text-[#0B1220]">
+                      আপনি ইতিমধ্যেই এই পরীক্ষাটি সম্পন্ন করেছেন
+                    </p>
+                    <p className="font-bn text-xs text-[#475569]">
+                      একই রেজিস্ট্রেশন নম্বর বা রোল দিয়ে একটি পরীক্ষা একবারের বেশি দেওয়া যাবে না।
+                    </p>
+                    <div className="mt-3 rounded-lg border border-[#D99A26]/40 bg-white px-4 py-3 space-y-1">
+                      <p className="font-bn text-[11px] uppercase tracking-wider text-[#64748B]">
+                        আপনার পূর্ববর্তী ফলাফল / পূর্ণমান
+                      </p>
+                      <p className="font-mono-num text-2xl font-bold text-[#0B1220]">
+                        {previousAttempt.status === 'graded'
+                          ? `${previousAttempt.obtainedMarks} / ${previousAttempt.totalMarks}`
+                          : `পূর্ণমান: ${previousAttempt.totalMarks}`}
+                      </p>
+                      <p className="font-bn text-xs text-[#475569]">
+                        {previousAttempt.status === 'graded'
+                          ? previousAttempt.examType === 'MCQ'
+                            ? `সঠিক: ${previousAttempt.correctCount || 0}টি · ভুল: ${previousAttempt.wrongCount || 0}টি`
+                            : 'মূল্যায়ন সম্পন্ন হয়েছে'
+                          : 'CQ খাতা মূল্যায়ন চলছে (Pending Review)'}
+                      </p>
+                      <p className="font-mono-num text-[11px] text-[#64748B]">
+                        Reg: {previousAttempt.regNo}
+                        {previousAttempt.admissionRoll ? ` · Roll: ${previousAttempt.admissionRoll}` : ''}
+                        {previousAttempt.submittedAt ? ` · ${previousAttempt.submittedAt}` : ''}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPreviousAttempt(null);
+                        setGateError(null);
+                      }}
+                      className="rounded-md border border-[#CBD5E1] px-4 py-2 text-xs font-medium text-[#334155] hover:bg-[#F8F9FB]"
+                    >
+                      Check Another ID
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setGateExam(null);
+                        setPreviousAttempt(null);
+                      }}
+                      className="rounded-md bg-[#0B1220] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1E293B]"
+                    >
+                      Close
+                    </button>
+                  </div>
                 </div>
-              )}
+              ) : (
+                <>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-[#0B1220]">
+                      Registration Number *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={gateRegNo}
+                      onChange={(e) => setGateRegNo(e.target.value.toUpperCase())}
+                      placeholder="REG-2034567"
+                      className="w-full rounded-md border border-[#CBD5E1] px-3.5 py-2.5 font-mono-num text-sm uppercase focus:border-[#0B1220] focus:outline-none"
+                    />
+                  </div>
 
-              {gateError && (
-                <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 font-bn text-xs text-red-900 flex items-start gap-2">
-                  <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-red-700" />
-                  <span>{gateError}</span>
-                </div>
-              )}
+                  {gateExam.isPaid && (
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-[#0B1220]">
+                        Admission Roll Number (পেইড পরীক্ষার জন্য বাধ্যতামূলক) *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={gateRollNo}
+                        onChange={(e) => setGateRollNo(e.target.value.toUpperCase())}
+                        placeholder="SSP-63245"
+                        className="w-full rounded-md border border-[#CBD5E1] px-3.5 py-2.5 font-mono-num text-sm uppercase focus:border-[#0B1220] focus:outline-none"
+                      />
+                    </div>
+                  )}
 
-              <button
-                type="submit"
-                disabled={gateBusy}
-                className="w-full inline-flex items-center justify-center gap-2 rounded-md bg-[#0B1220] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#1E293B] disabled:opacity-60"
-              >
-                {gateBusy ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    Verifying...
-                  </>
-                ) : (
-                  'Verify & Start Exam'
-                )}
-              </button>
+                  {gateError && (
+                    <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 font-bn text-xs text-red-900 flex items-start gap-2">
+                      <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-red-700" />
+                      <span>{gateError}</span>
+                    </div>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={gateBusy}
+                    className="w-full inline-flex items-center justify-center gap-2 rounded-md bg-[#0B1220] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#1E293B] disabled:opacity-60"
+                  >
+                    {gateBusy ? (
+                      <>
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                        Verifying...
+                      </>
+                    ) : (
+                      'Verify & Start Exam'
+                    )}
+                  </button>
+                </>
+              )}
             </div>
           </form>
         </div>
