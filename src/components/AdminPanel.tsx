@@ -824,17 +824,10 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
           (row.docId || row.regNo) === docId ? result.record : row
         )
       );
-      if (result.emailTriggered) {
-        flash(
-          'success',
-          `${result.record.studentName}-এর ভর্তি কনফার্ম হয়েছে! Roll No: ${result.record.rollNo} — Apps Script-এ ConfirmEmail পাঠানো হয়েছে।`
-        );
-      } else {
-        flash(
-          'error',
-          `ভর্তি কনফার্ম হয়েছে (Roll: ${result.record.rollNo}), কিন্তু ইমেইল ট্রিগার যায়নি: ${result.emailError}`
-        );
-      }
+      flash(
+        'success',
+        `${result.record.studentName}-এর ভর্তি কনফার্ম হয়েছে! Roll No: ${result.record.rollNo} — Firebase Firestore-এ সংরক্ষিত হয়েছে।`
+      );
     } catch (err) {
       flash(
         'error',
@@ -1265,7 +1258,7 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
                   Admission Applications &amp; Approval
                 </h2>
                 <p className="font-bn text-xs text-[#64748B] mt-0.5">
-                  Confirm বাটনে ক্লিক করলে অটোমেটিক Roll No তৈরি হবে এবং Apps Script থেকে কনফার্মেশন মেইল যাবে।
+                  Confirm বাটনে ক্লিক করলে অটোমেটিক Roll No তৈরি হয়ে সরাসরি Firebase Firestore-এ সংরক্ষিত হবে।
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2.5">
