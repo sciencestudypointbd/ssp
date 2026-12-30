@@ -10,7 +10,7 @@ export function AboutPage({ onOpenRegister }: AboutPageProps) {
     <div className="pb-16">
       {/* Profile Hero */}
       <section className="border-b border-[#E2E6EC] bg-white">
-        <div className="mx-auto max-w-6xl px-4 py-14 sm:px-6 lg:px-8 lg:py-20 grid grid-cols-1 gap-10 lg:grid-cols-12 items-center">
+        <div className="mx-auto max-w-[1440px] px-4 py-14 sm:px-6 lg:px-8 lg:py-20 grid grid-cols-1 gap-10 lg:grid-cols-12 items-center">
           <div className="lg:col-span-5">
             <div className="relative overflow-hidden rounded-2xl bg-[#0B1220] physics-grid-dark pt-8 px-6 flex items-end justify-center aspect-[4/4.2] max-w-sm mx-auto lg:mx-0">
               <svg
@@ -77,7 +77,7 @@ export function AboutPage({ onOpenRegister }: AboutPageProps) {
       </section>
 
       {/* Teaching Philosophy */}
-      <section className="mx-auto max-w-6xl px-4 py-16 sm:px-6 lg:px-8">
+      <section className="mx-auto max-w-[1440px] px-4 py-16 sm:px-6 lg:px-8">
         <div className="max-w-2xl mb-10">
           <p className="text-xs font-medium tracking-wide text-[#A66E12]">
             Teaching Methodology
@@ -109,7 +109,7 @@ export function AboutPage({ onOpenRegister }: AboutPageProps) {
       </section>
 
       {/* Direct Contact */}
-      <section className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+      <section className="mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-8">
         <div className="rounded-xl border border-[#E2E6EC] bg-white p-8 grid grid-cols-1 gap-6 md:grid-cols-3">
           <div className="space-y-1.5">
             <div className="flex items-center gap-2 text-xs font-medium text-[#64748B]">
