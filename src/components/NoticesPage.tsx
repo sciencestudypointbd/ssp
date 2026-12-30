@@ -33,7 +33,7 @@ export function NoticesPage({
   return (
     <div className="pb-16">
       <section className="border-b border-[#E2E6EC] bg-white physics-grid">
-        <div className="mx-auto max-w-5xl px-4 py-12 sm:px-6 lg:px-8 lg:py-16">
+        <div className="mx-auto max-w-[1440px] px-4 py-12 sm:px-6 lg:px-8 lg:py-16">
           <button
             type="button"
             onClick={onBackHome}
@@ -54,7 +54,7 @@ export function NoticesPage({
         </div>
       </section>
 
-      <section className="mx-auto max-w-5xl px-4 pt-10 sm:px-6 lg:px-8 space-y-6">
+      <section className="mx-auto max-w-[1440px] px-4 pt-10 sm:px-6 lg:px-8 space-y-6">
         <div className="inline-flex flex-wrap gap-1 rounded-lg bg-[#E2E6EC]/60 p-1">
           {NOTICE_CATEGORIES.map((cat) => (
             <button
