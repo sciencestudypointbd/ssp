@@ -19,7 +19,10 @@ import {
   SITE_INFO,
   UserProfile,
 } from '../data/siteData';
-import { submitManualPayment } from '../lib/platformService';
+import {
+  resubmitRejectedPayment,
+  submitManualPayment,
+} from '../lib/platformService';
 
 interface PaymentModalProps {
   user: User;
@@ -30,6 +33,7 @@ interface PaymentModalProps {
   studentClass?: 'SSC' | 'HSC' | 'All';
   subject?: string;
   amount: number;
+  resubmitPayment?: PaymentRequest;
   onClose: () => void;
   onSubmitted: (payment: PaymentRequest) => void;
 }
@@ -45,12 +49,13 @@ export function PaymentModal({
   studentClass,
   subject,
   amount,
+  resubmitPayment,
   onClose,
   onSubmitted,
 }: PaymentModalProps) {
-  const [method, setMethod] = useState<PaymentMethod>('bKash');
-  const [senderPhone, setSenderPhone] = useState(profile.phone || '');
-  const [txId, setTxId] = useState('');
+  const [method, setMethod] = useState<PaymentMethod>(resubmitPayment?.method || 'bKash');
+  const [senderPhone, setSenderPhone] = useState(resubmitPayment?.senderPhone || profile.phone || '');
+  const [txId, setTxId] = useState(resubmitPayment?.txId || '');
   const [copied, setCopied] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -82,19 +87,27 @@ export function PaymentModal({
 
     setSubmitting(true);
     try {
-      const payment = await submitManualPayment({
-        user,
-        profile,
-        targetType,
-        targetId,
-        targetTitle,
-        studentClass,
-        subject,
-        amount,
-        method,
-        senderPhone,
-        txId,
-      });
+      const payment = resubmitPayment
+        ? await resubmitRejectedPayment({
+            user,
+            existingPayment: resubmitPayment,
+            method,
+            senderPhone,
+            txId,
+          })
+        : await submitManualPayment({
+            user,
+            profile,
+            targetType,
+            targetId,
+            targetTitle,
+            studentClass,
+            subject,
+            amount,
+            method,
+            senderPhone,
+            txId,
+          });
       setSubmittedPayment(payment);
       onSubmitted(payment);
     } catch (err) {
@@ -188,6 +201,22 @@ export function PaymentModal({
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-5">
+              {resubmitPayment && (
+                <div className="rounded-xl border border-red-200 bg-red-50/80 p-3.5 flex items-start gap-2.5">
+                  <AlertCircle className="h-4.5 w-4.5 text-red-700 shrink-0 mt-0.5" />
+                  <div className="space-y-0.5">
+                    <p className="font-bn text-xs font-semibold text-red-900">
+                      পূর্বের পেমেন্ট Reject হয়েছিল — তথ্য সংশোধন করে আবার জমা দিন
+                    </p>
+                    {resubmitPayment.rejectReason && (
+                      <p className="font-bn text-xs text-red-800">
+                        কারণ: {resubmitPayment.rejectReason}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              )}
+
               {/* Step 1: Method Selector */}
               <div className="space-y-2">
                 <label className="block text-xs font-semibold uppercase tracking-wide text-[#475569]">
@@ -306,8 +335,10 @@ export function PaymentModal({
                 {submitting ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" />
-                    Submitting Payment...
+                    {resubmitPayment ? 'Resubmitting Payment...' : 'Submitting Payment...'}
                   </>
+                ) : resubmitPayment ? (
+                  `Resubmit Corrected Payment (৳${amount})`
                 ) : (
                   `Submit Payment (৳${amount})`
                 )}
