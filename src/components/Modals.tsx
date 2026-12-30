@@ -5,10 +5,12 @@ import {
   Copy,
   Mail,
   MessageCircle,
+  Pin,
   Search,
   X,
 } from 'lucide-react';
 import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { PdfViewerBlock } from './PdfViewerBlock';
 import {
   ALL_COURSES,
   CourseItem,
@@ -167,7 +169,7 @@ export function CourseDetailModal({
   );
 }
 
-/* ---------- 2. Notice Detail Modal ---------- */
+/* ---------- 2. Notice Detail Modal (supports PDF Notices & Pin indicator) ---------- */
 export function NoticeDetailModal({
   notice,
   onClose,
@@ -175,19 +177,43 @@ export function NoticeDetailModal({
   notice: NoticeItem;
   onClose: () => void;
 }) {
+  const hasPdf = Boolean(notice.pdfData || notice.pdfUrl);
+
   return (
     <ModalShell
       title={notice.title}
       subtitle={`${notice.category} · ${notice.date} · ${notice.author}`}
       onClose={onClose}
+      maxWidth={hasPdf ? 'max-w-4xl' : 'max-w-2xl'}
     >
       <div className="space-y-5">
-        <p className="font-bn text-base font-semibold text-[#A66E12]">
-          {notice.bnTitle}
-        </p>
-        <p className="font-bn text-[15px] leading-[1.8] text-[#0F172A] whitespace-pre-line">
-          {notice.contentBn}
-        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          {notice.pinned && (
+            <span className="inline-flex items-center gap-1 rounded bg-[#FDF6E7] border border-[#D99A26]/40 px-2 py-0.5 text-[11px] font-semibold text-[#A66E12]">
+              <Pin className="h-3 w-3 fill-[#D99A26]" />
+              Pinned Notice
+            </span>
+          )}
+          <p className="font-bn text-base font-semibold text-[#A66E12]">
+            {notice.bnTitle}
+          </p>
+        </div>
+
+        {notice.contentBn && (
+          <p className="font-bn text-[15px] leading-[1.8] text-[#0F172A] whitespace-pre-line">
+            {notice.contentBn}
+          </p>
+        )}
+
+        {hasPdf && (
+          <PdfViewerBlock
+            pdfUrl={notice.pdfUrl}
+            pdfData={notice.pdfData}
+            pdfName={notice.pdfName || `${notice.title}.pdf`}
+            title={notice.title}
+          />
+        )}
+
         <div className="border-t border-[#E2E6EC] pt-4 flex justify-end">
           <button
             type="button"
