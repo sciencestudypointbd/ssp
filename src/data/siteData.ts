@@ -6,7 +6,8 @@ export type PageView =
   | 'presentations'
   | 'notes'
   | 'about'
-  | 'notices';
+  | 'notices'
+  | 'admin';
 
 export interface MoreMenuItem {
   id: PageView;
@@ -97,6 +98,7 @@ export interface NoticeItem {
   author: string;
   isIntro?: boolean;
   published?: boolean;
+  createdAtMs?: number;
 }
 
 export interface PresentationSlide {
@@ -116,9 +118,11 @@ export interface PresentationItem {
   level: string;
   summary: string;
   date: string;
-  source: 'built-in' | 'html-upload';
+  source: 'built-in' | 'html-upload' | 'link';
   slides?: PresentationSlide[];
   htmlContent?: string;
+  externalUrl?: string;
+  createdAtMs?: number;
 }
 
 export type NoteCategory =
@@ -139,9 +143,11 @@ export interface NoteOrSuggestionItem {
   summary: string;
   points: string[];
   tipBn: string;
+  createdAtMs?: number;
 }
 
 export interface SavedRegistration {
+  docId?: string;
   refId: string;
   studentName: string;
   phone: string;
@@ -151,13 +157,18 @@ export interface SavedRegistration {
   subjects: string[];
   goal: string;
   submittedAt: string;
+  createdAtMs?: number;
 }
 
+export type AdmissionStatus = 'Pending' | 'Confirmed';
+
 export interface AdmissionRecord {
+  docId?: string;
   rollNo: string;
   regNo: string;
   studentName: string;
   phone: string;
+  institution?: string;
   programId: ProgramId;
   programTitle: string;
   subjects: string[];
@@ -165,6 +176,13 @@ export interface AdmissionRecord {
   dateOfBirth: string;
   address: string;
   admittedAt: string;
+  photoBase64?: string;
+  status?: AdmissionStatus;
+  confirmedAt?: string;
+  grade?: string;
+  resultNote?: string;
+  certificateIssuedAt?: string;
+  createdAtMs?: number;
 }
 
 export const SITE_INFO = {
