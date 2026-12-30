@@ -10,6 +10,7 @@ import {
   EyeOff,
   FileText,
   GraduationCap,
+  KeyRound,
   Loader2,
   LogOut,
   MailCheck,
@@ -21,7 +22,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
-import { FormEvent, useCallback, useEffect, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import {
   ExamSubmission,
   NoteOrSuggestionItem,
@@ -45,6 +46,7 @@ import {
   refreshEmailVerificationStatus,
   registerStudentAccount,
   resendStudentVerificationEmail,
+  sendStudentPasswordResetEmail,
   setLocalSessionId,
   verifySessionMatchesDevice,
 } from '../lib/platformService';
@@ -65,11 +67,13 @@ export function UserPanel({
 }: UserPanelProps) {
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
+  const [isEmailVerified, setIsEmailVerified] = useState(false);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [sessionNotice, setSessionNotice] = useState<string | null>(null);
+  const authFlowBusyRef = useRef(false);
 
   // Auth form mode
-  const [mode, setMode] = useState<'login' | 'signup'>('login');
+  const [mode, setMode] = useState<'login' | 'signup' | 'forgot'>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPass, setShowPass] = useState(false);
@@ -79,6 +83,7 @@ export function UserPanel({
   const [checkingReg, setCheckingReg] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [resetMsg, setResetMsg] = useState<string | null>(null);
 
   // Verification actions
   const [verifyBusy, setVerifyBusy] = useState(false);
@@ -116,14 +121,19 @@ export function UserPanel({
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (currentUser) => {
+      if (authFlowBusyRef.current) return;
+
       if (!currentUser) {
         setUser(null);
+        setIsEmailVerified(false);
         setProfile(null);
         setAuthReady(true);
         return;
       }
 
       const check = await verifySessionMatchesDevice(currentUser);
+      if (authFlowBusyRef.current) return;
+
       if (!check.valid) {
         setSessionNotice(
           'এই অ্যাকাউন্টটি অন্য ডিভাইসে লগইন করা আছে অথবা সেশন রিসেট করা হয়েছে। অনুগ্রহ করে আবার লগইন করুন।'
@@ -131,12 +141,14 @@ export function UserPanel({
         setLocalSessionId('');
         await auth.signOut();
         setUser(null);
+        setIsEmailVerified(false);
         setProfile(null);
         setAuthReady(true);
         return;
       }
 
       setUser(currentUser);
+      setIsEmailVerified(Boolean(currentUser.emailVerified));
       setProfile(check.profile);
       setAuthReady(true);
       if (currentUser.emailVerified) {
@@ -191,8 +203,27 @@ export function UserPanel({
   const handleAuthSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setAuthError(null);
+    setResetMsg(null);
     setSessionNotice(null);
     setAuthBusy(true);
+
+    if (mode === 'forgot') {
+      try {
+        await sendStudentPasswordResetEmail(email);
+        setResetMsg(
+          `পাসওয়ার্ড রিসেট লিংক "${email.trim().toLowerCase()}" ইমেইলে পাঠানো হয়েছে। ইনবক্স ও স্প্যাম ফোল্ডার চেক করুন।`
+        );
+      } catch (err) {
+        setAuthError(
+          err instanceof Error ? err.message : 'রিসেট ইমেইল পাঠানো যায়নি।'
+        );
+      } finally {
+        setAuthBusy(false);
+      }
+      return;
+    }
+
+    authFlowBusyRef.current = true;
     try {
       if (mode === 'signup') {
         const result = await registerStudentAccount({
@@ -202,13 +233,15 @@ export function UserPanel({
           password,
         });
         setUser(result.user);
+        setIsEmailVerified(Boolean(result.user.emailVerified));
         setProfile(result.profile);
         setVerifyMsg(
-          'আপনার ইমেইলে একটি ভেরিফিকেশন লিংক পাঠানো হয়েছে। ইনবক্স/স্প্যাম ফোল্ডার চেক করে ভেরিফাই করুন।'
+          `আপনার ইমেইল (${result.user.email || result.profile.email})-এ একটি ভেরিফিকেশন লিংক পাঠানো হয়েছে। ইনবক্স/স্প্যাম ফোল্ডার চেক করে ভেরিফাই করুন।`
         );
       } else {
         const result = await loginStudentSingleDevice({ email, password });
         setUser(result.user);
+        setIsEmailVerified(Boolean(result.user.emailVerified));
         setProfile(result.profile);
         if (result.user.emailVerified) {
           await loadDashboard(result.user.uid);
@@ -219,6 +252,7 @@ export function UserPanel({
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'প্রক্রিয়াটি সম্পন্ন হয়নি।');
     } finally {
+      authFlowBusyRef.current = false;
       setAuthBusy(false);
     }
   };
@@ -228,7 +262,10 @@ export function UserPanel({
     setVerifyMsg(null);
     try {
       await resendStudentVerificationEmail();
-      setVerifyMsg('ভেরিফিকেশন ইমেইল পুনরায় পাঠানো হয়েছে। অনুগ্রহ করে ইনবক্স/স্প্যাম চেক করুন।');
+      const targetEmail = auth.currentUser?.email || user?.email || profile?.email || '';
+      setVerifyMsg(
+        `ভেরিফিকেশন ইমেইল পুনরায় পাঠানো হয়েছে${targetEmail ? ` (${targetEmail})` : ''}। অনুগ্রহ করে ইনবক্স/স্প্যাম চেক করুন।`
+      );
     } catch (err) {
       setVerifyMsg(err instanceof Error ? err.message : 'ইমেইল পাঠানো যায়নি।');
     } finally {
@@ -242,7 +279,8 @@ export function UserPanel({
     try {
       const ok = await refreshEmailVerificationStatus();
       if (ok && auth.currentUser) {
-        setUser({ ...auth.currentUser } as User);
+        setUser(auth.currentUser);
+        setIsEmailVerified(true);
         await loadDashboard(auth.currentUser.uid);
         onAuthChanged?.();
       } else {
@@ -256,11 +294,13 @@ export function UserPanel({
   const handleLogout = async () => {
     await logoutStudentReleaseDevice(user?.uid);
     setUser(null);
+    setIsEmailVerified(false);
     setProfile(null);
     setPayments([]);
     setEntitlements([]);
     setSubmissions([]);
     setSessionNotice(null);
+    setVerifyMsg(null);
     onAuthChanged?.();
   };
 
@@ -319,32 +359,46 @@ export function UserPanel({
           )}
 
           <div className="rounded-2xl border border-[#E2E6EC] bg-white p-6 sm:p-8 shadow-sm space-y-5">
-            <div className="grid grid-cols-2 gap-1 rounded-lg bg-[#F1F5F9] p-1 text-sm">
-              <button
-                type="button"
-                onClick={() => {
-                  setMode('login');
-                  setAuthError(null);
-                }}
-                className={`rounded-md py-2 font-medium transition-colors ${
-                  mode === 'login' ? 'bg-white text-[#0B1220] shadow-xs' : 'text-[#475569]'
-                }`}
-              >
-                Login
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMode('signup');
-                  setAuthError(null);
-                }}
-                className={`rounded-md py-2 font-medium transition-colors ${
-                  mode === 'signup' ? 'bg-white text-[#0B1220] shadow-xs' : 'text-[#475569]'
-                }`}
-              >
-                Create Account
-              </button>
-            </div>
+            {mode !== 'forgot' ? (
+              <div className="grid grid-cols-2 gap-1 rounded-lg bg-[#F1F5F9] p-1 text-sm">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('login');
+                    setAuthError(null);
+                    setResetMsg(null);
+                  }}
+                  className={`rounded-md py-2 font-medium transition-colors ${
+                    mode === 'login' ? 'bg-white text-[#0B1220] shadow-xs' : 'text-[#475569]'
+                  }`}
+                >
+                  Login
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('signup');
+                    setAuthError(null);
+                    setResetMsg(null);
+                  }}
+                  className={`rounded-md py-2 font-medium transition-colors ${
+                    mode === 'signup' ? 'bg-white text-[#0B1220] shadow-xs' : 'text-[#475569]'
+                  }`}
+                >
+                  Sign Up
+                </button>
+              </div>
+            ) : (
+              <div className="flex items-center gap-2 border-b border-[#E2E6EC] pb-3">
+                <KeyRound className="h-4.5 w-4.5 text-[#A66E12]" />
+                <div>
+                  <h2 className="text-sm font-semibold text-[#0B1220]">Forgot Password</h2>
+                  <p className="font-bn text-xs text-[#64748B]">
+                    আপনার নিবন্ধিত ইমেইলে পাসওয়ার্ড রিসেট লিংক পাঠানো হবে।
+                  </p>
+                </div>
+              </div>
+            )}
 
             <form onSubmit={handleAuthSubmit} className="space-y-4">
               {mode === 'signup' && (
@@ -392,14 +446,13 @@ export function UserPanel({
 
                   <div>
                     <label className="mb-1 block text-xs font-medium text-[#0B1220]">
-                      Full Name *
+                      Full Name (ঐচ্ছিক — Reg No থেকে স্বয়ংক্রিয়ভাবে নেওয়া হবে)
                     </label>
                     <input
                       type="text"
-                      required
                       value={studentName}
                       onChange={(e) => setStudentName(e.target.value)}
-                      placeholder="আপনার পূর্ণ নাম"
+                      placeholder="ফাঁকা রাখলে রেজিস্ট্রেশন অনুযায়ী নাম যুক্ত হবে"
                       className="w-full rounded-md border border-[#CBD5E1] px-3.5 py-2 text-sm focus:border-[#0B1220] focus:outline-none"
                     />
                   </div>
@@ -421,35 +474,59 @@ export function UserPanel({
                 />
               </div>
 
-              <div>
-                <label className="mb-1 block text-xs font-medium text-[#0B1220]">
-                  Password *
-                </label>
-                <div className="relative">
-                  <input
-                    type={showPass ? 'text' : 'password'}
-                    required
-                    minLength={6}
-                    autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="কমপক্ষে ৬ অক্ষর"
-                    className="w-full rounded-md border border-[#CBD5E1] pl-3.5 pr-10 py-2.5 text-sm focus:border-[#0B1220] focus:outline-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPass((p) => !p)}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#64748B]"
-                  >
-                    {showPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                  </button>
+              {mode !== 'forgot' && (
+                <div>
+                  <div className="mb-1 flex items-center justify-between">
+                    <label className="block text-xs font-medium text-[#0B1220]">
+                      Password *
+                    </label>
+                    {mode === 'login' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMode('forgot');
+                          setAuthError(null);
+                          setResetMsg(null);
+                        }}
+                        className="text-[11px] font-semibold text-[#A66E12] hover:underline"
+                      >
+                        Forgot Password?
+                      </button>
+                    )}
+                  </div>
+                  <div className="relative">
+                    <input
+                      type={showPass ? 'text' : 'password'}
+                      required
+                      minLength={6}
+                      autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="কমপক্ষে ৬ অক্ষর"
+                      className="w-full rounded-md border border-[#CBD5E1] pl-3.5 pr-10 py-2.5 text-sm focus:border-[#0B1220] focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPass((p) => !p)}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#64748B]"
+                    >
+                      {showPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
                 </div>
-              </div>
+              )}
 
               {authError && (
                 <div className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 font-bn text-xs text-red-900 flex items-start gap-2">
                   <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-red-700" />
                   <span>{authError}</span>
+                </div>
+              )}
+
+              {resetMsg && (
+                <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 font-bn text-xs text-emerald-900 flex items-start gap-2">
+                  <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5 text-emerald-700" />
+                  <span>{resetMsg}</span>
                 </div>
               )}
 
@@ -464,11 +541,27 @@ export function UserPanel({
                     Processing...
                   </>
                 ) : mode === 'signup' ? (
-                  'Create Account & Send Verification'
+                  'Next'
+                ) : mode === 'forgot' ? (
+                  'Send Password Reset Link'
                 ) : (
                   'Sign In to User Panel'
                 )}
               </button>
+
+              {mode === 'forgot' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode('login');
+                    setAuthError(null);
+                    setResetMsg(null);
+                  }}
+                  className="w-full text-center text-xs font-medium text-[#475569] hover:text-[#0B1220] pt-1"
+                >
+                  ← Back to Login
+                </button>
+              )}
             </form>
 
             <div className="border-t border-[#E2E6EC] pt-4 flex items-start gap-2 text-[11px] font-bn text-[#64748B]">
@@ -484,7 +577,9 @@ export function UserPanel({
   }
 
   /* ==================== EMAIL VERIFICATION WALL ==================== */
-  if (!user.emailVerified) {
+  if (!isEmailVerified) {
+    const activeEmail =
+      auth.currentUser?.email || user.email || profile?.email || '';
     return (
       <div className="py-16 px-4 sm:px-6 physics-grid min-h-[70vh]">
         <div className="mx-auto max-w-md rounded-2xl border border-[#E2E6EC] bg-white p-7 shadow-sm text-center space-y-5">
@@ -496,7 +591,7 @@ export function UserPanel({
               Email Verification Required
             </h1>
             <p className="font-bn text-sm text-[#475569] leading-relaxed">
-              আপনার ইমেইল <strong>{user.email}</strong>-এ একটি ভেরিফিকেশন লিংক পাঠানো হয়েছে। লিংকটিতে ক্লিক করে ভেরিফাই সম্পন্ন করুন।
+              আপনার ইমেইল <strong className="break-all text-[#0B1220]">{activeEmail}</strong>-এ একটি ভেরিফিকেশন লিংক পাঠানো হয়েছে। লিংকটিতে ক্লিক করে ভেরিফাই সম্পন্ন করুন।
             </p>
           </div>
           {verifyMsg && (
