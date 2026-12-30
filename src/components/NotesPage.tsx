@@ -402,37 +402,6 @@ export function NotesPage({
                 </div>
               ) : (
                 <>
-                  {loadingAsset && (
-                    <div className="flex items-center gap-2 text-sm text-[#64748B]">
-                      <Loader2 className="h-4 w-4 animate-spin text-[#A66E12]" />
-                      Loading unlocked PDF...
-                    </div>
-                  )}
-
-                  {selectedIsPaid &&
-                    (protectedAsset?.pdfData || protectedAsset?.pdfUrl) && (
-                      <PdfViewerBlock
-                        pdfUrl={protectedAsset.pdfUrl}
-                        pdfData={protectedAsset.pdfData}
-                        pdfName={
-                          protectedAsset.pdfName || `${selectedItem.title}.pdf`
-                        }
-                        title={selectedItem.title}
-                      />
-                    )}
-
-                  {!selectedIsPaid &&
-                    (selectedItem.pdfData || selectedItem.pdfUrl) && (
-                      <PdfViewerBlock
-                        pdfUrl={selectedItem.pdfUrl}
-                        pdfData={selectedItem.pdfData}
-                        pdfName={
-                          selectedItem.pdfName || `${selectedItem.title}.pdf`
-                        }
-                        title={selectedItem.title}
-                      />
-                    )}
-
                   {selectedItem.points.length > 0 && (
                     <div className="divide-y divide-[#E2E6EC] rounded-lg border border-[#E2E6EC]">
                       {selectedItem.points.map((pt, idx) => (
@@ -459,6 +428,49 @@ export function NotesPage({
                       </p>
                     </div>
                   )}
+
+                  {loadingAsset && (
+                    <div className="flex items-center gap-2 text-sm text-[#64748B] pt-1">
+                      <Loader2 className="h-4 w-4 animate-spin text-[#A66E12]" />
+                      Loading unlocked PDF...
+                    </div>
+                  )}
+
+                  {selectedIsPaid &&
+                    (protectedAsset?.pdfData || protectedAsset?.pdfUrl) && (
+                      <div className="space-y-2 pt-2 border-t border-[#E2E6EC]">
+                        <p className="font-bn text-xs font-semibold text-[#A66E12] flex items-center gap-1.5">
+                          <FileText className="h-3.5 w-3.5" />
+                          সংযুক্ত PDF ফাইল (Attached PDF)
+                        </p>
+                        <PdfViewerBlock
+                          pdfUrl={protectedAsset.pdfUrl}
+                          pdfData={protectedAsset.pdfData}
+                          pdfName={
+                            protectedAsset.pdfName || `${selectedItem.title}.pdf`
+                          }
+                          title={selectedItem.title}
+                        />
+                      </div>
+                    )}
+
+                  {!selectedIsPaid &&
+                    (selectedItem.pdfData || selectedItem.pdfUrl) && (
+                      <div className="space-y-2 pt-2 border-t border-[#E2E6EC]">
+                        <p className="font-bn text-xs font-semibold text-[#A66E12] flex items-center gap-1.5">
+                          <FileText className="h-3.5 w-3.5" />
+                          সংযুক্ত PDF ফাইল (Attached PDF)
+                        </p>
+                        <PdfViewerBlock
+                          pdfUrl={selectedItem.pdfUrl}
+                          pdfData={selectedItem.pdfData}
+                          pdfName={
+                            selectedItem.pdfName || `${selectedItem.title}.pdf`
+                          }
+                          title={selectedItem.title}
+                        />
+                      </div>
+                    )}
                 </>
               )}
 
