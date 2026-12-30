@@ -40,6 +40,7 @@ export const COLLECTIONS = {
 export interface SiteConfig {
   pinnedPresentationIds: string[];
   hiddenNoteIds: string[];
+  adminSignatureBase64?: string;
 }
 
 export function normalizePhone(raw: string): string {
@@ -269,7 +270,7 @@ export async function fetchSiteConfigFromFirestore(): Promise<SiteConfig> {
   try {
     const snap = await getDoc(doc(db, COLLECTIONS.settings, 'siteConfig'));
     if (!snap.exists()) {
-      return { pinnedPresentationIds: [], hiddenNoteIds: [] };
+      return { pinnedPresentationIds: [], hiddenNoteIds: [], adminSignatureBase64: '' };
     }
     const data = snap.data();
     return {
@@ -279,9 +280,13 @@ export async function fetchSiteConfigFromFirestore(): Promise<SiteConfig> {
       hiddenNoteIds: Array.isArray(data.hiddenNoteIds)
         ? data.hiddenNoteIds.map(String)
         : [],
+      adminSignatureBase64:
+        typeof data.adminSignatureBase64 === 'string'
+          ? data.adminSignatureBase64
+          : '',
     };
   } catch {
-    return { pinnedPresentationIds: [], hiddenNoteIds: [] };
+    return { pinnedPresentationIds: [], hiddenNoteIds: [], adminSignatureBase64: '' };
   }
 }
 
@@ -612,10 +617,24 @@ export interface RegistrationTransactionResult {
   record?: SavedRegistration;
 }
 
+function generateRegNoCandidate(): string {
+  // 7 digits starting with 20 (e.g. REG-2034567)
+  const suffix = Math.floor(Math.random() * 100000)
+    .toString()
+    .padStart(5, '0');
+  return `REG-20${suffix}`;
+}
+
+function generateAdmissionRollCandidate(): string {
+  // 5 digits strictly between 10000 and 99999 (never starts with 0 or 00, e.g. SSP-63245)
+  const num = 10000 + Math.floor(Math.random() * 90000);
+  return `SSP-${num}`;
+}
+
 /**
  * Checks if the normalized phone number already exists in Firestore `phoneIndex`.
  * If it exists, returns the old Registration Number without creating a duplicate.
- * Otherwise, atomically increments `counters/registrations` and generates `SSP-REG-YYYY-XXXX`.
+ * Otherwise, atomically generates a unique 7-digit ID starting with 20 (`REG-20xxxxx`).
  */
 export async function registerStudentWithTransaction(
   input: Omit<SavedRegistration, 'refId' | 'docId' | 'createdAtMs'>
@@ -625,9 +644,7 @@ export async function registerStudentWithTransaction(
     throw new Error('সঠিক মোবাইল বা WhatsApp নম্বর দিন।');
   }
 
-  const year = new Date().getFullYear();
   const phoneIndexRef = doc(db, COLLECTIONS.phoneIndex, phoneKey);
-  const counterRef = doc(db, COLLECTIONS.counters, 'registrations');
 
   try {
     return await runTransaction(db, async (tx) => {
@@ -640,27 +657,32 @@ export async function registerStudentWithTransaction(
         };
       }
 
-      const counterSnap = await tx.get(counterRef);
-      const lastNumber = counterSnap.exists()
-        ? Number(counterSnap.data().lastNumber || 0)
-        : 0;
-      const nextNumber = lastNumber + 1;
-      const regNo = `SSP-REG-${year}-${String(nextNumber).padStart(4, '0')}`;
-      const nowMs = Date.now();
+      // Find an unused unique REG-20xxxxx document ID atomically (no counter write required)
+      let regNo = '';
+      for (let attempt = 0; attempt < 12; attempt += 1) {
+        const candidate = generateRegNoCandidate();
+        const candidateRef = doc(db, COLLECTIONS.registrations, candidate);
+        const snap = await tx.get(candidateRef);
+        if (!snap.exists()) {
+          regNo = candidate;
+          break;
+        }
+      }
+      if (!regNo) {
+        throw new Error('ইউনিক রেজিস্ট্রেশন নম্বর তৈরি করা যায়নি। আবার চেষ্টা করুন।');
+      }
 
+      const nowMs = Date.now();
       const regDocRef = doc(db, COLLECTIONS.registrations, regNo);
       const savedRecord: SavedRegistration = {
         ...input,
         refId: regNo,
         docId: regNo,
         phone: phoneKey,
+        subjects: Array.isArray(input.subjects) ? input.subjects : [],
         createdAtMs: nowMs,
       };
 
-      tx.set(counterRef, {
-        lastNumber: nextNumber,
-        updatedAt: serverTimestamp(),
-      });
       tx.set(phoneIndexRef, {
         regNo,
         createdAtMs: nowMs,
@@ -769,21 +791,18 @@ export async function savePendingAdmissionInFirestore(
 }
 
 /**
- * Atomically confirms a Pending admission in Firestore and generates a sequential Roll No
- * (`SSP-YYYY-XXXX`).
+ * Atomically confirms a Pending admission in Firestore and generates a unique
+ * 5-digit Admission Roll (`SSP-xxxxx`, never starting with 00).
  */
 export async function confirmAdmissionWithTransaction(
   docId: string
 ): Promise<{
   record: AdmissionRecord;
 }> {
-  const year = new Date().getFullYear();
   const admissionRef = doc(db, COLLECTIONS.admissions, docId);
-  const counterRef = doc(db, COLLECTIONS.counters, 'admissions');
 
-  let updatedRecord: AdmissionRecord;
   try {
-    updatedRecord = await runTransaction(db, async (tx) => {
+    const updatedRecord = await runTransaction(db, async (tx) => {
       const admSnap = await tx.get(admissionRef);
       if (!admSnap.exists()) {
         throw new Error('ভর্তির আবেদনটি পাওয়া যায়নি।');
@@ -798,22 +817,31 @@ export async function confirmAdmissionWithTransaction(
         return { ...current, docId: admSnap.id };
       }
 
-      const counterSnap = await tx.get(counterRef);
-      const lastNumber = counterSnap.exists()
-        ? Number(counterSnap.data().lastNumber || 0)
-        : 0;
-      const nextNumber = lastNumber + 1;
-      const rollNo = `SSP-${year}-${String(nextNumber).padStart(4, '0')}`;
+      let rollNo = '';
+      for (let attempt = 0; attempt < 15; attempt += 1) {
+        const candidate = generateAdmissionRollCandidate();
+        const rollRef = doc(db, 'rollIndex', candidate);
+        const rollSnap = await tx.get(rollRef);
+        if (!rollSnap.exists()) {
+          rollNo = candidate;
+          tx.set(rollRef, {
+            regNo: current.regNo || docId,
+            rollNo: candidate,
+            createdAtMs: Date.now(),
+          });
+          break;
+        }
+      }
+      if (!rollNo) {
+        throw new Error('ইউনিক রোল নম্বর তৈরি করা যায়নি। আবার চেষ্টা করুন।');
+      }
+
       const confirmedAt = new Date().toLocaleDateString('en-GB', {
         day: '2-digit',
         month: 'short',
         year: 'numeric',
       });
 
-      tx.set(counterRef, {
-        lastNumber: nextNumber,
-        updatedAt: serverTimestamp(),
-      });
       tx.update(admissionRef, {
         status: 'Confirmed',
         rollNo,
@@ -824,7 +852,7 @@ export async function confirmAdmissionWithTransaction(
       return {
         ...current,
         docId: admSnap.id,
-        status: 'Confirmed',
+        status: 'Confirmed' as const,
         rollNo,
         confirmedAt,
       };
