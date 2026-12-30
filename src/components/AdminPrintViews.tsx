@@ -5,9 +5,11 @@ import { AdmissionRecord, SITE_INFO } from '../data/siteData';
 
 export function PrintableAdmissionForm({
   record,
+  signatureUrl,
   onClose,
 }: {
   record: AdmissionRecord;
+  signatureUrl?: string;
   onClose: () => void;
 }) {
   return (
@@ -186,14 +188,16 @@ export function PrintableAdmissionForm({
                       {record.programTitle}
                     </td>
                   </tr>
-                  <tr className="border-b border-[#CBD5E1]">
-                    <th className="bg-[#F8F9FB] px-4 py-2.5 text-left font-medium text-[#475569] border-r border-[#CBD5E1]">
-                      Enrolled Subjects
-                    </th>
-                    <td className="px-4 py-2.5 text-[#0B1220]">
-                      {record.subjects.join(', ')}
-                    </td>
-                  </tr>
+                  {record.subjects && record.subjects.length > 0 && (
+                    <tr className="border-b border-[#CBD5E1]">
+                      <th className="bg-[#F8F9FB] px-4 py-2.5 text-left font-medium text-[#475569] border-r border-[#CBD5E1]">
+                        Enrolled Subjects
+                      </th>
+                      <td className="px-4 py-2.5 text-[#0B1220]">
+                        {record.subjects.join(', ')}
+                      </td>
+                    </tr>
+                  )}
                   {record.institution && (
                     <tr className="border-b border-[#CBD5E1]">
                       <th className="bg-[#F8F9FB] px-4 py-2.5 text-left font-medium text-[#475569] border-r border-[#CBD5E1]">
@@ -224,21 +228,32 @@ export function PrintableAdmissionForm({
               </p>
             </div>
 
-            {/* Signature Blocks */}
-            <div className="grid grid-cols-3 gap-6 pt-10 text-center text-xs">
-              <div className="border-t border-[#0B1220]/40 pt-2">
-                <p className="font-semibold text-[#0B1220]">Student Signature</p>
+            {/* Signature Blocks (Guardian Signature removed; Instructor signature image supported) */}
+            <div className="grid grid-cols-2 gap-12 pt-8 text-center text-xs items-end">
+              <div>
+                <div className="h-12" />
+                <div className="mx-auto max-w-[200px] border-t border-[#0B1220]/50 pt-2">
+                  <p className="font-semibold text-[#0B1220]">Student Signature</p>
+                </div>
               </div>
-              <div className="border-t border-[#0B1220]/40 pt-2">
-                <p className="font-semibold text-[#0B1220]">Guardian Signature</p>
-              </div>
-              <div className="border-t border-[#0B1220]/40 pt-2">
-                <p className="font-semibold text-[#0B1220]">
-                  {SITE_INFO.instructorName}
-                </p>
-                <p className="text-[11px] text-[#64748B]">
-                  Founder &amp; Physics Instructor
-                </p>
+              <div>
+                <div className="h-12 flex items-end justify-center pb-1">
+                  {signatureUrl && (
+                    <img
+                      src={signatureUrl}
+                      alt="Instructor signature"
+                      className="max-h-12 max-w-[160px] object-contain"
+                    />
+                  )}
+                </div>
+                <div className="mx-auto max-w-[220px] border-t border-[#0B1220]/50 pt-2">
+                  <p className="font-semibold text-[#0B1220]">
+                    {SITE_INFO.instructorName}
+                  </p>
+                  <p className="text-[11px] text-[#64748B]">
+                    Founder &amp; Physics Instructor
+                  </p>
+                </div>
               </div>
             </div>
           </div>
@@ -252,9 +267,11 @@ export function PrintableAdmissionForm({
 
 export function PrintableCertificate({
   record,
+  signatureUrl,
   onClose,
 }: {
   record: AdmissionRecord;
+  signatureUrl?: string;
   onClose: () => void;
 }) {
   const issueDate =
@@ -340,11 +357,15 @@ export function PrintableCertificate({
               {/* Body Text */}
               <p className="mx-auto max-w-2xl text-sm sm:text-base leading-relaxed text-[#334155]">
                 for successfully completing the{' '}
-                <strong className="text-[#0B1220]">{record.programTitle}</strong>{' '}
-                covering{' '}
-                <strong className="text-[#0B1220]">
-                  {record.subjects.join(', ')}
-                </strong>{' '}
+                <strong className="text-[#0B1220]">{record.programTitle}</strong>
+                {record.subjects && record.subjects.length > 0 && (
+                  <>
+                    {' '}covering{' '}
+                    <strong className="text-[#0B1220]">
+                      {record.subjects.join(', ')}
+                    </strong>
+                  </>
+                )}{' '}
                 at {SITE_INFO.brandName}.
               </p>
 
@@ -401,13 +422,24 @@ export function PrintableCertificate({
                 </div>
 
                 <div className="text-right">
-                  <div className="ml-auto w-44 border-t border-[#0B1220]/60 pt-2">
-                    <p className="font-semibold text-[#0B1220]">
-                      {SITE_INFO.instructorName}
-                    </p>
-                    <p className="text-[11px] text-[#64748B]">
-                      {SITE_INFO.instructorRole}
-                    </p>
+                  <div className="ml-auto w-48 flex flex-col items-center">
+                    <div className="h-12 flex items-end justify-center pb-1">
+                      {signatureUrl && (
+                        <img
+                          src={signatureUrl}
+                          alt="Instructor signature"
+                          className="max-h-12 max-w-[160px] object-contain"
+                        />
+                      )}
+                    </div>
+                    <div className="w-full border-t border-[#0B1220]/60 pt-2 text-center">
+                      <p className="font-semibold text-[#0B1220]">
+                        {SITE_INFO.instructorName}
+                      </p>
+                      <p className="text-[11px] text-[#64748B]">
+                        {SITE_INFO.instructorRole}
+                      </p>
+                    </div>
                   </div>
                 </div>
               </div>
