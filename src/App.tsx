@@ -4,8 +4,9 @@
  */
 
 import { ArrowRight, ArrowUpRight, Bell, MessageCircle } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AboutPage } from './components/AboutPage';
+import { AdminPanel } from './components/AdminPanel';
 import { CoursesPage } from './components/CoursesPage';
 import { Footer } from './components/Footer';
 import {
@@ -38,6 +39,13 @@ import {
   getLatestNotices,
 } from './lib/contentStore';
 import {
+  fetchNotesFromFirestore,
+  fetchNoticesFromFirestore,
+  fetchPresentationsFromFirestore,
+  registerStudentWithTransaction,
+  savePendingAdmissionInFirestore,
+} from './lib/firebaseService';
+import {
   sendAdmissionToSheet,
   sendRegistrationToSheet,
 } from './lib/googleSheets';
@@ -52,6 +60,7 @@ const PAGE_PATHS: Record<PageView, string> = {
   presentations: '/presentation',
   notes: '/notes',
   notices: '/notices',
+  admin: '/admin',
 };
 
 function normalizePath(pathname: string): string {
@@ -78,12 +87,47 @@ export default function App() {
   const [courseInitialFilter, setCourseInitialFilter] =
     useState<ProgramFilter>('all');
 
-  // Public content state structured for direct future Admin Panel updates
-  const [notices] = useState<NoticeItem[]>(initialContent.notices);
-  const [presentations] = useState<PresentationItem[]>(
+  // Public content state hydrated live from Firestore with starter defaults
+  const [notices, setNotices] = useState<NoticeItem[]>(initialContent.notices);
+  const [presentations, setPresentations] = useState<PresentationItem[]>(
     initialContent.presentations
   );
-  const [notesAndSuggestions] = useState(initialContent.notesAndSuggestions);
+  const [notesAndSuggestions, setNotesAndSuggestions] = useState(
+    initialContent.notesAndSuggestions
+  );
+
+  const syncPublicContent = useCallback(async () => {
+    const [remoteNotices, remotePresentations, remoteNotes] = await Promise.all([
+      fetchNoticesFromFirestore(),
+      fetchPresentationsFromFirestore(),
+      fetchNotesFromFirestore(),
+    ]);
+
+    if (remoteNotices.length > 0) {
+      setNotices(remoteNotices.filter((item) => item.published !== false));
+    } else {
+      setNotices(initialContent.notices);
+    }
+
+    if (remotePresentations.length > 0) {
+      setPresentations([...remotePresentations, ...initialContent.presentations]);
+    } else {
+      setPresentations(initialContent.presentations);
+    }
+
+    if (remoteNotes.length > 0) {
+      setNotesAndSuggestions([
+        ...remoteNotes,
+        ...initialContent.notesAndSuggestions,
+      ]);
+    } else {
+      setNotesAndSuggestions(initialContent.notesAndSuggestions);
+    }
+  }, [initialContent]);
+
+  useEffect(() => {
+    syncPublicContent();
+  }, [syncPublicContent]);
 
   // Modals
   const [selectedCourse, setSelectedCourse] = useState<CourseItem | null>(null);
@@ -97,33 +141,91 @@ export default function App() {
     subject?: string;
   }>({ open: false, programId: 'hsc' });
 
-  // Student Registration & Admission submit directly to Google Apps Script (no device saving)
+  // Duplicate check + sequential SSP-REG-YYYY-XXXX transaction + existing Google Sheets POST
   const handleSaveRegistration = async (
     record: SavedRegistration
-  ): Promise<{ syncedToSheet: boolean; sheetError?: string }> => {
+  ): Promise<{
+    syncedToSheet: boolean;
+    sheetError?: string;
+    duplicate?: boolean;
+    existingRegNo?: string;
+    regNo?: string;
+    firestoreError?: string;
+  }> => {
     try {
-      await sendRegistrationToSheet(record);
-      return { syncedToSheet: true };
+      const txResult = await registerStudentWithTransaction({
+        studentName: record.studentName,
+        phone: record.phone,
+        institution: record.institution,
+        programId: record.programId,
+        programTitle: record.programTitle,
+        subjects: record.subjects,
+        goal: record.goal,
+        submittedAt: record.submittedAt,
+      });
+
+      if (txResult.duplicate && txResult.existingRegNo) {
+        return {
+          syncedToSheet: false,
+          duplicate: true,
+          existingRegNo: txResult.existingRegNo,
+        };
+      }
+
+      const finalRecord: SavedRegistration = txResult.record!;
+      try {
+        await sendRegistrationToSheet(finalRecord);
+        return { syncedToSheet: true, regNo: finalRecord.refId };
+      } catch (sheetErr) {
+        return {
+          syncedToSheet: false,
+          regNo: finalRecord.refId,
+          sheetError:
+            sheetErr instanceof Error
+              ? sheetErr.message
+              : 'Could not reach Google Sheets right now.',
+        };
+      }
     } catch (err) {
       return {
         syncedToSheet: false,
-        sheetError:
+        firestoreError:
           err instanceof Error
             ? err.message
-            : 'Could not reach Google Sheets right now.',
+            : 'Firestore-এ রেজিস্ট্রেশন সেভ করা যায়নি।',
       };
     }
   };
 
+  // Saves Pending admission (+ <=60KB photo Base64) to Firestore and preserves Sheets POST
   const handleSubmitAdmission = async (
     record: AdmissionRecord
-  ): Promise<{ syncedToSheet: boolean; sheetError?: string }> => {
+  ): Promise<{
+    syncedToSheet: boolean;
+    sheetError?: string;
+    savedToFirestore?: boolean;
+    firestoreError?: string;
+  }> => {
     try {
-      await sendAdmissionToSheet(record);
-      return { syncedToSheet: true };
+      await savePendingAdmissionInFirestore(record);
     } catch (err) {
       return {
         syncedToSheet: false,
+        savedToFirestore: false,
+        firestoreError:
+          err instanceof Error
+            ? err.message
+            : 'Firestore-এ ভর্তির আবেদন সেভ করা যায়নি।',
+      };
+    }
+
+    try {
+      await sendAdmissionToSheet(record);
+      return { syncedToSheet: true, savedToFirestore: true };
+    } catch (err) {
+      return {
+        syncedToSheet: false,
+        savedToFirestore: true,
         sheetError:
           err instanceof Error
             ? err.message
@@ -173,6 +275,15 @@ export default function App() {
   };
 
   const latestNotices = getLatestNotices(notices, 6);
+
+  if (currentPage === 'admin') {
+    return (
+      <AdminPanel
+        onBackHome={() => handleNavigate('home')}
+        onContentChanged={syncPublicContent}
+      />
+    );
+  }
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F8F9FB] text-[#0F172A]">
