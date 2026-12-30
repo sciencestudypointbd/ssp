@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, ExternalLink, PlayCircle, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ExternalLink, Pin, PlayCircle, X } from 'lucide-react';
 import { useState } from 'react';
 import { PresentationItem, PresentationSlide, SITE_INFO } from '../data/siteData';
 import { isSafeHttpUrl } from '../lib/firebaseService';
@@ -239,6 +239,17 @@ const SIM_CATALOG: SimCatalogItem[] = [
   },
 ];
 
+export const BUILTIN_SIM_META = SIM_CATALOG.map(
+  ({ id, subject, topicBn, title, bnTitle, formula }) => ({
+    id,
+    subject,
+    topicBn,
+    title,
+    bnTitle,
+    formula,
+  })
+);
+
 const SUBJECT_FILTERS: Array<{ id: SubjectFilter; label: string }> = [
   { id: 'All', label: `All (${SIM_CATALOG.length})` },
   { id: 'Physics', label: 'পদার্থবিজ্ঞান (10)' },
@@ -304,9 +315,13 @@ function SlideDiagram({ type }: { type: PresentationSlide['diagram'] }) {
 
 interface PresentationPageProps {
   presentations: PresentationItem[];
+  pinnedIds?: string[];
 }
 
-export function PresentationPage({ presentations }: PresentationPageProps) {
+export function PresentationPage({
+  presentations,
+  pinnedIds = [],
+}: PresentationPageProps) {
   const [subjectFilter, setSubjectFilter] = useState<SubjectFilter>('All');
   const [selectedSimId, setSelectedSimId] = useState<string | null>(null);
 
@@ -314,10 +329,22 @@ export function PresentationPage({ presentations }: PresentationPageProps) {
   const [activeDeck, setActiveDeck] = useState<PresentationItem | null>(null);
   const [slideIndex, setSlideIndex] = useState(0);
 
-  const visibleSims =
+  const pinnedSet = new Set(pinnedIds);
+
+  const visibleSims = (
     subjectFilter === 'All'
       ? SIM_CATALOG
-      : SIM_CATALOG.filter((item) => item.subject === subjectFilter);
+      : SIM_CATALOG.filter((item) => item.subject === subjectFilter)
+  )
+    .slice()
+    .sort((a, b) => Number(pinnedSet.has(b.id)) - Number(pinnedSet.has(a.id)));
+
+  const sortedPresentations = [...presentations].sort((a, b) => {
+    const aPin = a.pinned || pinnedSet.has(a.id) ? 1 : 0;
+    const bPin = b.pinned || pinnedSet.has(b.id) ? 1 : 0;
+    if (aPin !== bPin) return bPin - aPin;
+    return (b.createdAtMs || 0) - (a.createdAtMs || 0);
+  });
 
   const selectedSim = selectedSimId
     ? SIM_CATALOG.find((item) => item.id === selectedSimId) || null
@@ -403,38 +430,44 @@ export function PresentationPage({ presentations }: PresentationPageProps) {
         </div>
 
         <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
-          {visibleSims.map((sim) => (
-            <button
-              key={sim.id}
-              type="button"
-              onClick={() => {
-                setSelectedSimId(sim.id);
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-              className="group rounded-xl border border-[#E2E6EC] bg-white p-6 text-left transition-all hover:border-[#0B1220]/40 hover:-translate-y-0.5 flex flex-col justify-between gap-5"
-            >
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2 text-xs">
-                  <span className="font-bn font-semibold text-[#A66E12]">
-                    {sim.topicBn}
-                  </span>
-                  <span className="text-[#64748B] group-hover:text-[#0B1220]">
-                    Open
-                  </span>
+          {visibleSims.map((sim) => {
+            const isPinned = pinnedSet.has(sim.id);
+            return (
+              <button
+                key={sim.id}
+                type="button"
+                onClick={() => {
+                  setSelectedSimId(sim.id);
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                className={`group rounded-xl border bg-white p-6 text-left transition-all hover:border-[#0B1220]/40 hover:-translate-y-0.5 flex flex-col justify-between gap-5 ${
+                  isPinned ? 'border-[#D99A26]/70 bg-[#FDF6E7]/25' : 'border-[#E2E6EC]'
+                }`}
+              >
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-bn font-semibold text-[#A66E12] inline-flex items-center gap-1.5">
+                      {isPinned && <Pin className="h-3.5 w-3.5 fill-[#D99A26] text-[#A66E12]" />}
+                      {sim.topicBn}
+                    </span>
+                    <span className="text-[#64748B] group-hover:text-[#0B1220]">
+                      {isPinned ? 'Pinned' : 'Open'}
+                    </span>
+                  </div>
+                  <h2 className="font-display text-xl font-semibold text-[#0B1220] leading-snug group-hover:text-[#A66E12] transition-colors">
+                    {sim.title}
+                  </h2>
+                  <p className="font-bn text-xs text-[#475569]">{sim.bnTitle}</p>
                 </div>
-                <h2 className="font-display text-xl font-semibold text-[#0B1220] leading-snug group-hover:text-[#A66E12] transition-colors">
-                  {sim.title}
-                </h2>
-                <p className="font-bn text-xs text-[#475569]">{sim.bnTitle}</p>
-              </div>
-              <div className="flex items-center justify-between border-t border-[#E2E6EC] pt-3.5 text-xs">
-                <span className="font-mono-num text-[#0B1220]">
-                  {sim.formula}
-                </span>
-                <PlayCircle className="h-4.5 w-4.5 shrink-0 text-[#94A3B8] group-hover:text-[#0B1220] transition-colors" />
-              </div>
-            </button>
-          ))}
+                <div className="flex items-center justify-between border-t border-[#E2E6EC] pt-3.5 text-xs">
+                  <span className="font-mono-num text-[#0B1220]">
+                    {sim.formula}
+                  </span>
+                  <PlayCircle className="h-4.5 w-4.5 shrink-0 text-[#94A3B8] group-hover:text-[#0B1220] transition-colors" />
+                </div>
+              </button>
+            );
+          })}
         </div>
       </section>
 
@@ -450,7 +483,8 @@ export function PresentationPage({ presentations }: PresentationPageProps) {
         </div>
 
         <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
-          {presentations.map((item) => {
+          {sortedPresentations.map((item) => {
+            const isPinned = Boolean(item.pinned || pinnedSet.has(item.id));
             const isValidLink =
               item.source === 'link' &&
               item.externalUrl &&
@@ -463,11 +497,16 @@ export function PresentationPage({ presentations }: PresentationPageProps) {
                   href={item.externalUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="group rounded-xl border border-[#E2E6EC] bg-white p-6 text-left transition-all hover:border-[#0B1220]/30 hover:-translate-y-0.5 flex flex-col justify-between gap-4"
+                  className={`group rounded-xl border bg-white p-6 text-left transition-all hover:border-[#0B1220]/30 hover:-translate-y-0.5 flex flex-col justify-between gap-4 ${
+                    isPinned ? 'border-[#D99A26]/70 bg-[#FDF6E7]/25' : 'border-[#E2E6EC]'
+                  }`}
                 >
                   <div className="space-y-2">
-                    <p className="text-xs text-[#64748B]">
-                      {item.topicBn} <span aria-hidden="true">·</span> {item.level}
+                    <p className="text-xs text-[#64748B] flex items-center gap-1.5">
+                      {isPinned && <Pin className="h-3.5 w-3.5 fill-[#D99A26] text-[#A66E12]" />}
+                      <span>{item.topicBn}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>{item.level}</span>
                     </p>
                     <h3 className="font-display text-xl font-semibold text-[#0B1220] group-hover:text-[#A66E12] transition-colors leading-snug">
                       {item.title}
@@ -500,11 +539,16 @@ export function PresentationPage({ presentations }: PresentationPageProps) {
                   setActiveDeck(item);
                   setSlideIndex(0);
                 }}
-                className="group rounded-xl border border-[#E2E6EC] bg-white p-6 text-left transition-all hover:border-[#0B1220]/30 hover:-translate-y-0.5 flex flex-col justify-between gap-4"
+                className={`group rounded-xl border bg-white p-6 text-left transition-all hover:border-[#0B1220]/30 hover:-translate-y-0.5 flex flex-col justify-between gap-4 ${
+                  isPinned ? 'border-[#D99A26]/70 bg-[#FDF6E7]/25' : 'border-[#E2E6EC]'
+                }`}
               >
                 <div className="space-y-2">
-                  <p className="text-xs text-[#64748B]">
-                    {item.topicBn} <span aria-hidden="true">·</span> {item.level}
+                  <p className="text-xs text-[#64748B] flex items-center gap-1.5">
+                    {isPinned && <Pin className="h-3.5 w-3.5 fill-[#D99A26] text-[#A66E12]" />}
+                    <span>{item.topicBn}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{item.level}</span>
                   </p>
                   <h3 className="font-display text-xl font-semibold text-[#0B1220] group-hover:text-[#A66E12] transition-colors leading-snug">
                     {item.title}
