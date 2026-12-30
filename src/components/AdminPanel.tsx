@@ -56,6 +56,7 @@ import {
 import { mergeNotesWithDefaults, sortNoticesPinnedFirst } from '../lib/contentStore';
 import { auth } from '../lib/firebase';
 import {
+  compressImageToMax60KB,
   confirmAdmissionWithTransaction,
   deleteAdmissionInFirestore,
   deleteNoteInFirestore,
@@ -175,6 +176,8 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
   const [examSubmissions, setExamSubmissions] = useState<ExamSubmission[]>([]);
   const [pinnedPresentationIds, setPinnedPresentationIds] = useState<string[]>([]);
   const [hiddenNoteIds, setHiddenNoteIds] = useState<string[]>([]);
+  const [adminSignatureBase64, setAdminSignatureBase64] = useState<string>('');
+  const [savingSignature, setSavingSignature] = useState(false);
   const [builtinPresFilter, setBuiltinPresFilter] = useState<
     'All' | 'Physics' | 'Chemistry' | 'Biology' | 'Decks'
   >('All');
@@ -303,6 +306,7 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
       setNotes(noteList);
       setPinnedPresentationIds(siteConfig.pinnedPresentationIds);
       setHiddenNoteIds(siteConfig.hiddenNoteIds);
+      setAdminSignatureBase64(siteConfig.adminSignatureBase64 || '');
       setRegistrations(regList);
       setAdmissions(admList);
       setPayments(payList);
@@ -1251,14 +1255,107 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
 
         {/* ==================== TAB 1: ADMISSIONS ==================== */}
         {activeTab === 'admissions' && (
-          <div className="rounded-xl border border-[#E2E6EC] bg-white overflow-hidden">
+          <div className="space-y-4">
+            {/* Official Signature Upload Card (applies to Admission Form & Certificate) */}
+            <div className="rounded-xl border border-[#E2E6EC] bg-white p-4 sm:p-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-center gap-4 min-w-0">
+                <div className="h-14 w-36 shrink-0 rounded-lg border border-dashed border-[#CBD5E1] bg-[#F8F9FB] flex items-center justify-center overflow-hidden px-2">
+                  {adminSignatureBase64 ? (
+                    <img
+                      src={adminSignatureBase64}
+                      alt="Official signature preview"
+                      className="max-h-12 max-w-full object-contain"
+                    />
+                  ) : (
+                    <span className="text-[11px] text-[#94A3B8]">No signature</span>
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-sm font-semibold text-[#0B1220]">
+                    Official Signature (অ্যাডমিশন ফর্ম ও সার্টিফিকেট)
+                  </h3>
+                  <p className="font-bn text-xs text-[#64748B]">
+                    আপনার স্বাক্ষরের পরিষ্কার ছবি (PNG/JPG/WEBP, সর্বোচ্চ ৬০ KB) আপলোড করলে তা Admission Form ও Certificate দুটোতেই বসবে।
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md bg-[#0B1220] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#1E293B]">
+                  {savingSignature ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Upload className="h-3.5 w-3.5 text-[#D99A26]" />
+                  )}
+                  {adminSignatureBase64 ? 'Change Signature' : 'Upload Signature'}
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    disabled={savingSignature}
+                    onChange={async (e: ChangeEvent<HTMLInputElement>) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = '';
+                      if (!file) return;
+                      setSavingSignature(true);
+                      try {
+                        const result = await compressImageToMax60KB(file);
+                        await updateSiteConfigInFirestore({
+                          adminSignatureBase64: result.dataUrl,
+                        });
+                        setAdminSignatureBase64(result.dataUrl);
+                        flash(
+                          'success',
+                          'স্বাক্ষর সফলভাবে সংরক্ষণ করা হয়েছে! এখন Admission Form ও Certificate দুটোতেই দেখাবে।'
+                        );
+                      } catch (err) {
+                        flash(
+                          'error',
+                          err instanceof Error ? err.message : 'স্বাক্ষর আপলোড করা যায়নি।'
+                        );
+                      } finally {
+                        setSavingSignature(false);
+                      }
+                    }}
+                    className="sr-only"
+                  />
+                </label>
+                {adminSignatureBase64 && (
+                  <button
+                    type="button"
+                    disabled={savingSignature}
+                    onClick={async () => {
+                      setSavingSignature(true);
+                      try {
+                        await updateSiteConfigInFirestore({
+                          adminSignatureBase64: '',
+                        });
+                        setAdminSignatureBase64('');
+                        flash('success', 'স্বাক্ষর মুছে ফেলা হয়েছে।');
+                      } catch (err) {
+                        flash(
+                          'error',
+                          err instanceof Error ? err.message : 'স্বাক্ষর মোছা যায়নি।'
+                        );
+                      } finally {
+                        setSavingSignature(false);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-800 hover:bg-red-100"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Remove
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-[#E2E6EC] bg-white overflow-hidden">
             <div className="border-b border-[#E2E6EC] p-5 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
               <div>
                 <h2 className="font-display text-2xl font-semibold text-[#0B1220]">
                   Admission Applications &amp; Approval
                 </h2>
                 <p className="font-bn text-xs text-[#64748B] mt-0.5">
-                  Confirm বাটনে ক্লিক করলে অটোমেটিক Roll No তৈরি হয়ে সরাসরি Firebase Firestore-এ সংরক্ষিত হবে।
+                  Confirm বাটনে ক্লিক করলে অটোমেটিক ৫-সংখ্যার Roll No (যেমন SSP-63245) তৈরি হয়ে সরাসরি Firebase Firestore-এ সংরক্ষিত হবে।
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2.5">
@@ -1466,6 +1563,7 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
                 </table>
               </div>
             )}
+            </div>
           </div>
         )}
 
@@ -1478,7 +1576,7 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
                   Student Registrations
                 </h2>
                 <p className="font-bn text-xs text-[#64748B] mt-0.5">
-                  Firestore Transaction দিয়ে তৈরি অটো-আইডি (SSP-REG-...) তালিকা।
+                  Firestore Transaction দিয়ে তৈরি ইউনিক ৭-সংখ্যার রেজি নং (REG-20xxxxx) তালিকা।
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2.5">
@@ -2822,6 +2920,7 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
       {printAdmission && (
         <PrintableAdmissionForm
           record={printAdmission}
+          signatureUrl={adminSignatureBase64}
           onClose={() => setPrintAdmission(null)}
         />
       )}
@@ -2830,6 +2929,7 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
       {printCertificate && (
         <PrintableCertificate
           record={printCertificate}
+          signatureUrl={adminSignatureBase64}
           onClose={() => setPrintCertificate(null)}
         />
       )}
