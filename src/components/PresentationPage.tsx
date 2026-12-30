@@ -333,7 +333,7 @@ export function PresentationPage({ presentations }: PresentationPageProps) {
     return (
       <div className="pb-16">
         <section className="border-b border-[#E2E6EC] bg-white">
-          <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6 lg:px-8 flex flex-wrap items-center justify-between gap-3">
+          <div className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 lg:px-8 flex flex-wrap items-center justify-between gap-3">
             <button
               type="button"
               onClick={() => {
@@ -351,7 +351,7 @@ export function PresentationPage({ presentations }: PresentationPageProps) {
           </div>
         </section>
 
-        <section className="mx-auto max-w-6xl px-4 pt-10 sm:px-6 lg:px-8">
+        <section className="mx-auto max-w-[1440px] px-4 pt-10 sm:px-6 lg:px-8">
           {selectedSim.id === 'projectile-motion' ? (
             <div className="-mx-4 sm:-mx-6 lg:-mx-8">
               <ProjectileLab />
@@ -368,7 +368,7 @@ export function PresentationPage({ presentations }: PresentationPageProps) {
     <div className="pb-16">
       {/* Header */}
       <section className="border-b border-[#E2E6EC] bg-white physics-grid">
-        <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6 lg:px-8 lg:py-16">
+        <div className="mx-auto max-w-[1440px] px-4 py-12 sm:px-6 lg:px-8 lg:py-16">
           <div className="max-w-2xl">
             <p className="text-xs font-medium tracking-wide text-[#A66E12]">
               More · Interactive Science Presentations · {SITE_INFO.shortName}
@@ -384,7 +384,7 @@ export function PresentationPage({ presentations }: PresentationPageProps) {
       </section>
 
       {/* Card-First Catalog Grid (No forced 1/10 stage) */}
-      <section className="mx-auto max-w-6xl px-4 pt-10 sm:px-6 lg:px-8 space-y-8">
+      <section className="mx-auto max-w-[1440px] px-4 pt-10 sm:px-6 lg:px-8 space-y-8">
         <div className="inline-flex flex-wrap gap-1 rounded-lg bg-[#E2E6EC]/60 p-1">
           {SUBJECT_FILTERS.map((f) => (
             <button
@@ -439,7 +439,7 @@ export function PresentationPage({ presentations }: PresentationPageProps) {
       </section>
 
       {/* Concept Slide Decks (Light, Magnetism, Quantum) */}
-      <section className="mx-auto max-w-6xl px-4 pt-16 sm:px-6 lg:px-8 space-y-6">
+      <section className="mx-auto max-w-[1440px] px-4 pt-16 sm:px-6 lg:px-8 space-y-6">
         <div className="border-t border-[#E2E6EC] pt-12">
           <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[#0B1220]">
             Concept Slide Decks
