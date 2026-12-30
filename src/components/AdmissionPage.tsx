@@ -190,14 +190,17 @@ export function AdmissionSection({
     setFormError(null);
     setSubmitting(true);
 
+    const lockedProgram =
+      PROGRAMS.find((p) => p.id === verifiedReg.programId) || activeProgram;
+
     const record: AdmissionRecord = {
       rollNo: 'PENDING',
       regNo: verifiedReg.refId.trim().toUpperCase(),
       studentName: verifiedReg.studentName,
       phone: verifiedReg.phone,
       institution: verifiedReg.institution || '',
-      programId,
-      programTitle: activeProgram.title,
+      programId: lockedProgram.id,
+      programTitle: lockedProgram.title,
       subjects: selectedSubjects,
       email: email.trim(),
       dateOfBirth,
@@ -483,30 +486,27 @@ export function AdmissionSection({
 
             <div>
               <p className="mb-2 text-sm font-medium text-[#0B1220]">
-                Choose Program <span className="text-red-600">*</span>
+                Assigned Program{' '}
+                <span className="font-bn text-xs text-[#64748B]">
+                  (রেজিস্ট্রেশন অনুযায়ী নির্ধারিত)
+                </span>
               </p>
-              <div className="grid grid-cols-3 gap-2 rounded-lg bg-[#F1F5F9] p-1">
-                {PROGRAMS.map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => {
-                      setProgramId(p.id);
-                      setSelectedSubjects([]);
-                      setFormError(null);
-                    }}
-                    className={`rounded-md px-2 py-2.5 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap truncate ${
-                      programId === p.id
-                        ? 'bg-white text-[#0B1220] shadow-xs'
-                        : 'text-[#475569] hover:text-[#0B1220]'
-                    }`}
-                  >
-                    {p.title.replace(' Program', '')}
-                  </button>
-                ))}
+              <div className="rounded-lg border border-[#D99A26]/50 bg-[#FDF6E7] px-4 py-3.5 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <p className="font-display text-lg font-semibold text-[#0B1220]">
+                    {activeProgram.title}
+                  </p>
+                  <p className="font-bn text-xs text-[#475569]">
+                    {activeProgram.bnTitle}
+                  </p>
+                </div>
+                <span className="inline-flex items-center gap-1.5 rounded-md border border-[#D99A26]/40 bg-white px-3 py-1 text-xs font-semibold text-[#A66E12]">
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                  Locked from Registration
+                </span>
               </div>
               <p className="mt-2 font-bn text-xs text-[#64748B]">
-                প্রোগ্রাম সিলেক্ট করে সরাসরি পরবর্তী ধাপে যান — আলাদাভাবে বিষয় নির্বাচন বাধ্যতামূলক নয়।
+                রেজিস্ট্রেশন করার সময় যে Program সিলেক্ট করেছেন অ্যাডমিশনেও সেটিই স্বয়ংক্রিয়ভাবে নির্ধারিত হয়েছে — পরিবর্তন করা যাবে না। একটি রেজিস্ট্রেশন দিয়ে একবারই অ্যাডমিশন হবে।
               </p>
             </div>
 
