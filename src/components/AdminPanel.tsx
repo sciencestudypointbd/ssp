@@ -18,11 +18,15 @@ import {
   Eye,
   EyeOff,
   FileCode2,
+  FileText,
   GraduationCap,
   Link2,
   Loader2,
+  Lock,
   LogOut,
   Pencil,
+  Pin,
+  PinOff,
   Plus,
   Printer,
   RefreshCw,
@@ -35,6 +39,8 @@ import {
 import { ChangeEvent, FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AdmissionRecord,
+  INITIAL_NOTES_AND_SUGGESTIONS,
+  INITIAL_PRESENTATIONS,
   NoteCategory,
   NoteOrSuggestionItem,
   NoticeItem,
@@ -42,6 +48,7 @@ import {
   SavedRegistration,
   SITE_INFO,
 } from '../data/siteData';
+import { mergeNotesWithDefaults, sortNoticesPinnedFirst } from '../lib/contentStore';
 import { auth } from '../lib/firebase';
 import {
   confirmAdmissionWithTransaction,
@@ -56,13 +63,18 @@ import {
   fetchNotesFromFirestore,
   fetchNoticesFromFirestore,
   fetchPresentationsFromFirestore,
+  fetchSiteConfigFromFirestore,
+  fileToPdfBase64,
   isSafeHttpUrl,
   saveNoteInFirestore,
   saveNoticeInFirestore,
   savePresentationInFirestore,
+  toggleNoticePinInFirestore,
   updateAdmissionResultInFirestore,
+  updateSiteConfigInFirestore,
 } from '../lib/firebaseService';
 import { PrintableAdmissionForm, PrintableCertificate } from './AdminPrintViews';
+import { BUILTIN_SIM_META } from './PresentationPage';
 
 type AdminTab = 'notices' | 'presentations' | 'notes' | 'registrations' | 'admissions';
 
@@ -135,6 +147,11 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
   const [notes, setNotes] = useState<NoteOrSuggestionItem[]>([]);
   const [registrations, setRegistrations] = useState<SavedRegistration[]>([]);
   const [admissions, setAdmissions] = useState<AdmissionRecord[]>([]);
+  const [pinnedPresentationIds, setPinnedPresentationIds] = useState<string[]>([]);
+  const [hiddenNoteIds, setHiddenNoteIds] = useState<string[]>([]);
+  const [builtinPresFilter, setBuiltinPresFilter] = useState<
+    'All' | 'Physics' | 'Chemistry' | 'Biology' | 'Decks'
+  >('All');
 
   // Inline confirm delete state (no window.confirm)
   const [confirmDeleteKey, setConfirmDeleteKey] = useState<string | null>(null);
@@ -146,6 +163,7 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
 
   // Action loading states
   const [confirmingAdmId, setConfirmingAdmId] = useState<string | null>(null);
+  const [togglingPinId, setTogglingPinId] = useState<string | null>(null);
 
   // Preview / Print / Certificate modals
   const [previewPres, setPreviewPres] = useState<PresentationItem | null>(null);
@@ -167,6 +185,10 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
   const [noticeContent, setNoticeContent] = useState('');
   const [noticeIntro, setNoticeIntro] = useState(false);
   const [noticePublished, setNoticePublished] = useState(true);
+  const [noticePinned, setNoticePinned] = useState(false);
+  const [noticePdfUrl, setNoticePdfUrl] = useState('');
+  const [noticePdfData, setNoticePdfData] = useState('');
+  const [noticePdfName, setNoticePdfName] = useState('');
   const [savingNotice, setSavingNotice] = useState(false);
 
   // Presentation form state
@@ -179,6 +201,7 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
   const [presSummary, setPresSummary] = useState('');
   const [presHtml, setPresHtml] = useState('');
   const [presUrl, setPresUrl] = useState('');
+  const [presPinned, setPresPinned] = useState(false);
   const [savingPres, setSavingPres] = useState(false);
 
   // Notes & Suggestion form state
@@ -191,6 +214,11 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
   const [noteSummary, setNoteSummary] = useState('');
   const [notePointsText, setNotePointsText] = useState('');
   const [noteTipBn, setNoteTipBn] = useState('');
+  const [notePdfUrl, setNotePdfUrl] = useState('');
+  const [notePdfData, setNotePdfData] = useState('');
+  const [notePdfName, setNotePdfName] = useState('');
+  const [noteIsPaid, setNoteIsPaid] = useState(false);
+  const [notePrice, setNotePrice] = useState('');
   const [savingNote, setSavingNote] = useState(false);
 
   useEffect(() => {
@@ -213,10 +241,11 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
   const loadAllData = useCallback(async () => {
     setLoadingData(true);
     try {
-      const [nList, pList, noteList, regList, admList] = await Promise.all([
+      const [nList, pList, noteList, siteConfig, regList, admList] = await Promise.all([
         fetchNoticesFromFirestore(),
         fetchPresentationsFromFirestore(),
         fetchNotesFromFirestore(),
+        fetchSiteConfigFromFirestore(),
         fetchAllRegistrationsForAdmin().catch((err) => {
           flash('error', err instanceof Error ? err.message : String(err));
           return [] as SavedRegistration[];
@@ -229,6 +258,8 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
       setNotices(nList);
       setPresentations(pList);
       setNotes(noteList);
+      setPinnedPresentationIds(siteConfig.pinnedPresentationIds);
+      setHiddenNoteIds(siteConfig.hiddenNoteIds);
       setRegistrations(regList);
       setAdmissions(admList);
     } finally {
@@ -265,6 +296,8 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
     setNotices([]);
     setPresentations([]);
     setNotes([]);
+    setPinnedPresentationIds([]);
+    setHiddenNoteIds([]);
     setRegistrations([]);
     setAdmissions([]);
     setBanner(null);
@@ -281,12 +314,46 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
     setNoticeContent('');
     setNoticeIntro(false);
     setNoticePublished(true);
+    setNoticePinned(false);
+    setNoticePdfUrl('');
+    setNoticePdfData('');
+    setNoticePdfName('');
+  };
+
+  const handleNoticePdfUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const result = await fileToPdfBase64(file);
+      setNoticePdfData(result.dataUrl);
+      setNoticePdfName(result.fileName);
+      setNoticePdfUrl('');
+      if (!noticeBnTitle.trim()) {
+        setNoticeBnTitle(result.fileName.replace(/\.pdf$/i, ''));
+      }
+      flash(
+        'success',
+        `"${result.fileName}" (${(result.sizeBytes / 1024).toFixed(0)} KB) সংযুক্ত হয়েছে। Publish/Update বাটনে ক্লিক করুন।`
+      );
+    } catch (err) {
+      flash('error', err instanceof Error ? err.message : 'PDF লোড করা যায়নি।');
+    }
   };
 
   const handleNoticeSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!noticeBnTitle.trim() || !noticeContent.trim()) {
-      flash('error', 'নোটিশের বাংলা শিরোনাম ও মূল বিবরণ আবশ্যক।');
+    const hasPdf = Boolean(noticePdfData || noticePdfUrl.trim());
+    if (!noticeBnTitle.trim()) {
+      flash('error', 'নোটিশের বাংলা শিরোনাম (Heading) আবশ্যক।');
+      return;
+    }
+    if (!noticeContent.trim() && !hasPdf) {
+      flash('error', 'নোটিশের বিবরণ লিখুন অথবা একটি PDF সংযুক্ত করুন।');
+      return;
+    }
+    if (noticePdfUrl.trim() && !isSafeHttpUrl(noticePdfUrl.trim())) {
+      flash('error', 'PDF লিংকের জন্য সঠিক https:// বা http:// URL দিন।');
       return;
     }
     setSavingNotice(true);
@@ -304,6 +371,10 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
           contentBn: noticeContent.trim(),
           isIntro: noticeIntro,
           published: noticePublished,
+          pinned: noticePinned,
+          pdfUrl: noticePdfData ? '' : noticePdfUrl.trim(),
+          pdfData: noticePdfData,
+          pdfName: noticePdfName,
           createdAtMs: existing?.createdAtMs,
         },
         editingNoticeId || undefined
@@ -315,6 +386,8 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
         'success',
         editingNoticeId
           ? 'নোটিশ সফলভাবে আপডেট হয়েছে।'
+          : hasPdf
+          ? 'নতুন PDF নোটিশ প্রকাশিত হয়েছে।'
           : 'নতুন নোটিশ প্রকাশিত হয়েছে।'
       );
     } catch (err) {
@@ -334,7 +407,31 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
     setNoticeContent(n.contentBn);
     setNoticeIntro(Boolean(n.isIntro));
     setNoticePublished(n.published !== false);
+    setNoticePinned(Boolean(n.pinned));
+    setNoticePdfUrl(n.pdfUrl || '');
+    setNoticePdfData(n.pdfData || '');
+    setNoticePdfName(n.pdfName || '');
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleToggleNoticePin = async (n: NoticeItem) => {
+    const nextPinned = !n.pinned;
+    setTogglingPinId(`notice-${n.id}`);
+    try {
+      await toggleNoticePinInFirestore(n.id, nextPinned);
+      setNotices((prev) =>
+        prev.map((item) => (item.id === n.id ? { ...item, pinned: nextPinned } : item))
+      );
+      onContentChanged();
+      flash(
+        'success',
+        nextPinned ? 'নোটিশটি উপরে পিন করা হয়েছে।' : 'নোটিশের পিন সরানো হয়েছে।'
+      );
+    } catch (err) {
+      flash('error', err instanceof Error ? err.message : 'পিন পরিবর্তন করা যায়নি।');
+    } finally {
+      setTogglingPinId(null);
+    }
   };
 
   const handleDeleteNotice = async (id: string) => {
@@ -349,7 +446,7 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
     }
   };
 
-  /* ---------- PRESENTATION CRUD ---------- */
+  /* ---------- PRESENTATION CRUD & PIN ---------- */
   const resetPresForm = () => {
     setEditingPresId(null);
     setPresSource('html-upload');
@@ -360,6 +457,7 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
     setPresSummary('');
     setPresHtml('');
     setPresUrl('');
+    setPresPinned(false);
   };
 
   const handleHtmlFileUpload = (e: ChangeEvent<HTMLInputElement>) => {
@@ -401,7 +499,7 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
       const existing = editingPresId
         ? presentations.find((p) => p.id === editingPresId)
         : undefined;
-      await savePresentationInFirestore(
+      const saved = await savePresentationInFirestore(
         {
           title: presTitle.trim(),
           bnTitle: presBnTitle.trim() || presTitle.trim(),
@@ -413,10 +511,18 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
           source: presSource,
           htmlContent: presSource === 'html-upload' ? presHtml : '',
           externalUrl: presSource === 'link' ? presUrl.trim() : '',
+          pinned: presPinned,
           createdAtMs: existing?.createdAtMs,
         },
         editingPresId || undefined
       );
+      const nextPinnedIds = presPinned
+        ? Array.from(new Set([...pinnedPresentationIds, saved.id]))
+        : pinnedPresentationIds.filter((pid) => pid !== saved.id);
+      if (nextPinnedIds.length !== pinnedPresentationIds.length || nextPinnedIds.some((pid, i) => pid !== pinnedPresentationIds[i])) {
+        await updateSiteConfigInFirestore({ pinnedPresentationIds: nextPinnedIds });
+        setPinnedPresentationIds(nextPinnedIds);
+      }
       resetPresForm();
       await loadAllData();
       onContentChanged();
@@ -443,12 +549,49 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
     setPresSummary(p.summary);
     setPresHtml(p.htmlContent || '');
     setPresUrl(p.externalUrl || '');
+    setPresPinned(Boolean(p.pinned || pinnedPresentationIds.includes(p.id)));
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleTogglePresPin = async (id: string, customDoc?: PresentationItem) => {
+    const currentlyPinned = Boolean(
+      customDoc?.pinned || pinnedPresentationIds.includes(id)
+    );
+    const nextPinned = !currentlyPinned;
+    const nextIds = nextPinned
+      ? Array.from(new Set([...pinnedPresentationIds, id]))
+      : pinnedPresentationIds.filter((pid) => pid !== id);
+
+    setTogglingPinId(`pres-${id}`);
+    try {
+      await updateSiteConfigInFirestore({ pinnedPresentationIds: nextIds });
+      if (customDoc) {
+        await savePresentationInFirestore({ ...customDoc, pinned: nextPinned }, customDoc.id);
+        setPresentations((prev) =>
+          prev.map((item) => (item.id === id ? { ...item, pinned: nextPinned } : item))
+        );
+      }
+      setPinnedPresentationIds(nextIds);
+      onContentChanged();
+      flash(
+        'success',
+        nextPinned ? 'প্রেজেন্টেশনটি উপরে পিন করা হয়েছে।' : 'প্রেজেন্টেশনের পিন সরানো হয়েছে।'
+      );
+    } catch (err) {
+      flash('error', err instanceof Error ? err.message : 'পিন পরিবর্তন করা যায়নি।');
+    } finally {
+      setTogglingPinId(null);
+    }
   };
 
   const handleDeletePres = async (id: string) => {
     try {
       await deletePresentationInFirestore(id);
+      if (pinnedPresentationIds.includes(id)) {
+        const nextIds = pinnedPresentationIds.filter((pid) => pid !== id);
+        await updateSiteConfigInFirestore({ pinnedPresentationIds: nextIds });
+        setPinnedPresentationIds(nextIds);
+      }
       setConfirmDeleteKey(null);
       await loadAllData();
       onContentChanged();
@@ -458,7 +601,17 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
     }
   };
 
-  /* ---------- NOTES & SUGGESTIONS CRUD ---------- */
+  /* ---------- NOTES & SUGGESTIONS CRUD (Includes Defaults) ---------- */
+  const defaultNoteIds = useMemo(
+    () => new Set(INITIAL_NOTES_AND_SUGGESTIONS.map((n) => n.id)),
+    []
+  );
+  const remoteNoteIds = useMemo(() => new Set(notes.map((n) => n.id)), [notes]);
+  const mergedNotes = useMemo(
+    () => mergeNotesWithDefaults(notes, INITIAL_NOTES_AND_SUGGESTIONS, hiddenNoteIds),
+    [notes, hiddenNoteIds]
+  );
+
   const resetNoteForm = () => {
     setEditingNoteId(null);
     setNoteKind('note');
@@ -469,6 +622,29 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
     setNoteSummary('');
     setNotePointsText('');
     setNoteTipBn('');
+    setNotePdfUrl('');
+    setNotePdfData('');
+    setNotePdfName('');
+    setNoteIsPaid(false);
+    setNotePrice('');
+  };
+
+  const handleNotePdfUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const result = await fileToPdfBase64(file);
+      setNotePdfData(result.dataUrl);
+      setNotePdfName(result.fileName);
+      setNotePdfUrl('');
+      flash(
+        'success',
+        `"${result.fileName}" (${(result.sizeBytes / 1024).toFixed(0)} KB) সংযুক্ত হয়েছে। Save বাটনে ক্লিক করুন।`
+      );
+    } catch (err) {
+      flash('error', err instanceof Error ? err.message : 'PDF লোড করা যায়নি।');
+    }
   };
 
   const handleNoteSubmit = async (e: FormEvent) => {
@@ -477,10 +653,19 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
       flash('error', 'শিরোনাম এবং সংক্ষিপ্ত বিবরণ আবশ্যক।');
       return;
     }
+    if (notePdfUrl.trim() && !isSafeHttpUrl(notePdfUrl.trim())) {
+      flash('error', 'PDF লিংকের জন্য সঠিক https:// বা http:// URL দিন।');
+      return;
+    }
+    const numericPrice = noteIsPaid ? Number(notePrice) : 0;
+    if (noteIsPaid && (!Number.isFinite(numericPrice) || numericPrice <= 0)) {
+      flash('error', 'Paid নোটের জন্য সঠিক মূল্য (৳) লিখুন।');
+      return;
+    }
     setSavingNote(true);
     try {
       const existing = editingNoteId
-        ? notes.find((n) => n.id === editingNoteId)
+        ? mergedNotes.find((n) => n.id === editingNoteId)
         : undefined;
       const points = notePointsText
         .split('\n')
@@ -497,6 +682,11 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
           summary: noteSummary.trim(),
           points,
           tipBn: noteTipBn.trim(),
+          pdfUrl: notePdfData ? '' : notePdfUrl.trim(),
+          pdfData: notePdfData,
+          pdfName: notePdfName,
+          isPaid: noteIsPaid,
+          price: noteIsPaid ? Math.round(numericPrice) : 0,
           createdAtMs: existing?.createdAtMs,
         },
         editingNoteId || undefined
@@ -525,18 +715,44 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
     setNoteSummary(item.summary);
     setNotePointsText(item.points.join('\n'));
     setNoteTipBn(item.tipBn);
+    setNotePdfUrl(item.pdfUrl || '');
+    setNotePdfData(item.pdfData || '');
+    setNotePdfName(item.pdfName || '');
+    setNoteIsPaid(Boolean(item.isPaid));
+    setNotePrice(item.isPaid && item.price ? String(item.price) : '');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleDeleteNote = async (id: string) => {
     try {
-      await deleteNoteInFirestore(id);
+      if (defaultNoteIds.has(id)) {
+        const nextHidden = Array.from(new Set([...hiddenNoteIds, id]));
+        await updateSiteConfigInFirestore({ hiddenNoteIds: nextHidden });
+        setHiddenNoteIds(nextHidden);
+      }
+      if (remoteNoteIds.has(id)) {
+        await deleteNoteInFirestore(id);
+      }
       setConfirmDeleteKey(null);
+      if (editingNoteId === id) {
+        resetNoteForm();
+      }
       await loadAllData();
       onContentChanged();
       flash('success', 'নোট/সাজেশন ডিলিট করা হয়েছে।');
     } catch (err) {
       flash('error', err instanceof Error ? err.message : 'ডিলিট করা যায়নি।');
+    }
+  };
+
+  const handleRestoreDefaultNotes = async () => {
+    try {
+      await updateSiteConfigInFirestore({ hiddenNoteIds: [] });
+      setHiddenNoteIds([]);
+      onContentChanged();
+      flash('success', 'মুছে ফেলা সব ডিফল্ট নোট ও সাজেশন পুনরায় দেখানো হচ্ছে।');
+    } catch (err) {
+      flash('error', err instanceof Error ? err.message : 'রিস্টোর করা যায়নি।');
     }
   };
 
@@ -698,6 +914,12 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
       );
     });
   }, [admissions, admFilter, admSearch]);
+
+  const sortedNotices = useMemo(() => sortNoticesPinnedFirst(notices), [notices]);
+  const pinnedPresSet = useMemo(
+    () => new Set(pinnedPresentationIds),
+    [pinnedPresentationIds]
+  );
 
   const pendingCount = admissions.filter((a) => (a.status || 'Pending') === 'Pending').length;
   const confirmedCount = admissions.filter((a) => a.status === 'Confirmed').length;
@@ -887,8 +1109,12 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
             { label: 'Confirmed Adm', value: confirmedCount, accent: 'text-emerald-700' },
             { label: 'Registrations', value: registrations.length, accent: 'text-[#0B1220]' },
             { label: 'Notices', value: notices.length, accent: 'text-[#0B1220]' },
-            { label: 'Presentations', value: presentations.length, accent: 'text-[#0B1220]' },
-            { label: 'Notes & Sugg.', value: notes.length, accent: 'text-[#0B1220]' },
+            {
+              label: 'Presentations',
+              value: BUILTIN_SIM_META.length + INITIAL_PRESENTATIONS.length + presentations.length,
+              accent: 'text-[#0B1220]',
+            },
+            { label: 'Notes & Sugg.', value: mergedNotes.length, accent: 'text-[#0B1220]' },
           ].map((stat) => (
             <div
               key={stat.label}
@@ -1395,10 +1621,13 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
 
               <div>
                 <label className="mb-1 block text-xs font-medium text-[#0B1220]">
-                  Notice Details (Bangla) *
+                  Notice Details (Bangla){' '}
+                  <span className="font-normal text-[#64748B]">
+                    (PDF দিলে ঐচ্ছিক)
+                  </span>
                 </label>
                 <textarea
-                  rows={4}
+                  rows={3}
                   value={noticeContent}
                   onChange={(e) => setNoticeContent(e.target.value)}
                   placeholder="নোটিশের বিস্তারিত লিখুন..."
@@ -1406,7 +1635,69 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
                 />
               </div>
 
+              {/* PDF Notice Attachment */}
+              <div className="rounded-lg border border-[#E2E6EC] bg-[#F8F9FB] p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0B1220]">
+                    <FileText className="h-3.5 w-3.5 text-[#A66E12]" />
+                    PDF Notice Attachment (Optional)
+                  </label>
+                  <label className="inline-flex cursor-pointer items-center gap-1 rounded border border-[#CBD5E1] bg-white px-2.5 py-1 text-[11px] font-medium text-[#0B1220] hover:bg-[#F1F5F9]">
+                    <Upload className="h-3 w-3 text-[#A66E12]" />
+                    Upload .pdf
+                    <input
+                      type="file"
+                      accept="application/pdf,.pdf"
+                      onChange={handleNoticePdfUpload}
+                      className="sr-only"
+                    />
+                  </label>
+                </div>
+
+                {noticePdfData ? (
+                  <div className="flex items-center justify-between gap-2 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900">
+                    <span className="truncate font-medium">
+                      {noticePdfName || 'Uploaded PDF attached'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNoticePdfData('');
+                        setNoticePdfName('');
+                      }}
+                      className="shrink-0 text-emerald-800 hover:text-red-700"
+                      title="Remove PDF"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ) : (
+                  <input
+                    type="url"
+                    value={noticePdfUrl}
+                    onChange={(e) => setNoticePdfUrl(e.target.value)}
+                    placeholder="Or paste PDF / Google Drive link (https://...)"
+                    className="w-full rounded-md border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs focus:border-[#0B1220] focus:outline-none"
+                  />
+                )}
+                <p className="font-bn text-[11px] text-[#64748B]">
+                  সরাসরি আপলোড সর্বোচ্চ 700 KB। বড় PDF হলে Google Drive লিংক দিন (ক্লিক করলে সরাসরি ওপেন হবে)।
+                </p>
+              </div>
+
               <div className="flex flex-wrap items-center gap-4 text-xs">
+                <label className="inline-flex items-center gap-2 cursor-pointer font-medium text-[#0B1220]">
+                  <input
+                    type="checkbox"
+                    checked={noticePinned}
+                    onChange={(e) => setNoticePinned(e.target.checked)}
+                    className="rounded border-[#CBD5E1]"
+                  />
+                  <span className="inline-flex items-center gap-1">
+                    <Pin className="h-3.5 w-3.5 text-[#A66E12]" />
+                    Pin to top
+                  </span>
+                </label>
                 <label className="inline-flex items-center gap-2 cursor-pointer">
                   <input
                     type="checkbox"
@@ -1423,7 +1714,7 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
                     onChange={(e) => setNoticeIntro(e.target.checked)}
                     className="rounded border-[#CBD5E1]"
                   />
-                  <span>Mark as Introductory</span>
+                  <span>Introductory</span>
                 </label>
               </div>
 
@@ -1442,28 +1733,49 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
             </form>
 
             <div className="lg:col-span-7 rounded-xl border border-[#E2E6EC] bg-white overflow-hidden">
-              <div className="border-b border-[#E2E6EC] px-5 py-4 flex items-center justify-between">
+              <div className="border-b border-[#E2E6EC] px-5 py-4 flex items-center justify-between gap-2">
                 <h3 className="font-semibold text-[#0B1220]">
-                  Published Notices ({notices.length})
+                  Published Notices ({sortedNotices.length})
                 </h3>
                 <span className="text-xs text-[#64748B]">
-                  Home shows latest 6 · /notices shows all
+                  Pinned stay on top · Home shows 6
                 </span>
               </div>
-              {notices.length === 0 ? (
+              {sortedNotices.length === 0 ? (
                 <div className="p-10 text-center font-bn text-sm text-[#64748B]">
                   Firestore-এ এখনো কোনো নোটিশ যোগ করা হয়নি। বাম পাশের ফর্ম দিয়ে প্রথম নোটিশ পোস্ট করুন।
                 </div>
               ) : (
                 <ul className="divide-y divide-[#E2E6EC]">
-                  {notices.map((n) => {
+                  {sortedNotices.map((n) => {
                     const delKey = `notice-${n.id}`;
+                    const hasPdf = Boolean(n.pdfData || n.pdfUrl);
+                    const isPinBusy = togglingPinId === `notice-${n.id}`;
                     return (
-                      <li key={n.id} className="p-4 flex items-start justify-between gap-4">
+                      <li
+                        key={n.id}
+                        className={`p-4 flex items-start justify-between gap-4 ${
+                          n.pinned ? 'bg-[#FDF6E7]/50' : ''
+                        }`}
+                      >
                         <div className="space-y-1 min-w-0">
-                          <p className="font-bn text-sm font-semibold text-[#0B1220]">
-                            {n.bnTitle}
-                          </p>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {n.pinned && (
+                              <span className="inline-flex items-center gap-1 rounded border border-[#D99A26]/50 bg-[#FDF6E7] px-1.5 py-0.5 text-[10px] font-semibold text-[#92600A]">
+                                <Pin className="h-2.5 w-2.5" />
+                                Pinned
+                              </span>
+                            )}
+                            {hasPdf && (
+                              <span className="inline-flex items-center gap-1 rounded border border-[#CBD5E1] bg-white px-1.5 py-0.5 text-[10px] font-semibold text-[#0B1220]">
+                                <FileText className="h-2.5 w-2.5 text-[#A66E12]" />
+                                PDF
+                              </span>
+                            )}
+                            <p className="font-bn text-sm font-semibold text-[#0B1220]">
+                              {n.bnTitle}
+                            </p>
+                          </div>
                           <p className="text-[11px] text-[#64748B]">
                             {n.category} · <span className="font-mono-num">{n.date}</span>{' '}
                             {n.published === false && (
@@ -1472,11 +1784,31 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
                               </span>
                             )}
                           </p>
-                          <p className="font-bn text-xs text-[#475569] line-clamp-2">
-                            {n.contentBn}
-                          </p>
+                          {n.contentBn && (
+                            <p className="font-bn text-xs text-[#475569] line-clamp-2">
+                              {n.contentBn}
+                            </p>
+                          )}
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            disabled={isPinBusy}
+                            onClick={() => handleToggleNoticePin(n)}
+                            title={n.pinned ? 'Unpin notice' : 'Pin notice to top'}
+                            aria-label={n.pinned ? 'Unpin notice' : 'Pin notice'}
+                            className={`rounded-md border p-1.5 transition-colors disabled:opacity-50 ${
+                              n.pinned
+                                ? 'border-[#D99A26] bg-[#FDF6E7] text-[#92600A] hover:bg-[#FBEAC6]'
+                                : 'border-[#E2E6EC] text-[#64748B] hover:bg-[#F1F5F9] hover:text-[#0B1220]'
+                            }`}
+                          >
+                            {n.pinned ? (
+                              <PinOff className="h-3.5 w-3.5" />
+                            ) : (
+                              <Pin className="h-3.5 w-3.5" />
+                            )}
+                          </button>
                           <button
                             type="button"
                             onClick={() => handleEditNotice(n)}
@@ -1671,6 +2003,19 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
                 </div>
               )}
 
+              <label className="inline-flex items-center gap-2 cursor-pointer text-xs font-medium text-[#0B1220]">
+                <input
+                  type="checkbox"
+                  checked={presPinned}
+                  onChange={(e) => setPresPinned(e.target.checked)}
+                  className="rounded border-[#CBD5E1]"
+                />
+                <span className="inline-flex items-center gap-1">
+                  <Pin className="h-3.5 w-3.5 text-[#A66E12]" />
+                  Pin to top on Presentation page
+                </span>
+              </label>
+
               <button
                 type="submit"
                 disabled={savingPres}
@@ -1685,82 +2030,240 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
               </button>
             </form>
 
-            <div className="lg:col-span-7 rounded-xl border border-[#E2E6EC] bg-white overflow-hidden">
-              <div className="border-b border-[#E2E6EC] px-5 py-4">
-                <h3 className="font-semibold text-[#0B1220]">
-                  Admin Presentations ({presentations.length})
-                </h3>
-              </div>
-              {presentations.length === 0 ? (
-                <div className="p-10 text-center font-bn text-sm text-[#64748B]">
-                  এখনো কোনো কাস্টম HTML বা লিংক প্রেজেন্টেশন যুক্ত করা হয়নি।
+            <div className="lg:col-span-7 space-y-6">
+              <div className="rounded-xl border border-[#E2E6EC] bg-white overflow-hidden">
+                <div className="border-b border-[#E2E6EC] px-5 py-4 flex items-center justify-between gap-2">
+                  <h3 className="font-semibold text-[#0B1220]">
+                    Custom Presentations ({presentations.length})
+                  </h3>
+                  <span className="text-xs text-[#64748B]">
+                    Pin keeps item first on /presentation
+                  </span>
                 </div>
-              ) : (
-                <ul className="divide-y divide-[#E2E6EC]">
-                  {presentations.map((p) => {
-                    const delKey = `pres-${p.id}`;
-                    return (
-                      <li key={p.id} className="p-4 flex items-start justify-between gap-4">
-                        <div className="space-y-1 min-w-0">
-                          <p className="text-sm font-semibold text-[#0B1220]">
-                            {p.title}
-                          </p>
-                          <p className="text-[11px] text-[#64748B]">
-                            {p.source === 'link' ? 'External Link' : 'HTML Deck'} ·{' '}
-                            {p.topicBn} · {p.level}
-                          </p>
-                        </div>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          {p.source === 'link' && p.externalUrl && isSafeHttpUrl(p.externalUrl) ? (
-                            <a
-                              href={p.externalUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="rounded-md border border-[#E2E6EC] p-1.5 text-[#475569] hover:bg-[#F1F5F9]"
-                              title="Open Link"
-                            >
-                              <ExternalLink className="h-3.5 w-3.5" />
-                            </a>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => setPreviewPres(p)}
-                              className="rounded-md border border-[#E2E6EC] p-1.5 text-[#475569] hover:bg-[#F1F5F9]"
-                              title="Preview HTML"
-                            >
-                              <Eye className="h-3.5 w-3.5" />
-                            </button>
-                          )}
+                {presentations.length === 0 ? (
+                  <div className="p-8 text-center font-bn text-sm text-[#64748B]">
+                    এখনো কোনো কাস্টম HTML বা লিংক প্রেজেন্টেশন যুক্ত করা হয়নি।
+                  </div>
+                ) : (
+                  <ul className="divide-y divide-[#E2E6EC]">
+                    {[...presentations]
+                      .sort(
+                        (a, b) =>
+                          Number(Boolean(b.pinned || pinnedPresSet.has(b.id))) -
+                          Number(Boolean(a.pinned || pinnedPresSet.has(a.id)))
+                      )
+                      .map((p) => {
+                        const delKey = `pres-${p.id}`;
+                        const isPinned = Boolean(p.pinned || pinnedPresSet.has(p.id));
+                        const isPinBusy = togglingPinId === `pres-${p.id}`;
+                        return (
+                          <li
+                            key={p.id}
+                            className={`p-4 flex items-start justify-between gap-4 ${
+                              isPinned ? 'bg-[#FDF6E7]/50' : ''
+                            }`}
+                          >
+                            <div className="space-y-1 min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                {isPinned && (
+                                  <span className="inline-flex items-center gap-1 rounded border border-[#D99A26]/50 bg-[#FDF6E7] px-1.5 py-0.5 text-[10px] font-semibold text-[#92600A]">
+                                    <Pin className="h-2.5 w-2.5" />
+                                    Pinned
+                                  </span>
+                                )}
+                                <p className="text-sm font-semibold text-[#0B1220]">
+                                  {p.title}
+                                </p>
+                              </div>
+                              <p className="text-[11px] text-[#64748B]">
+                                {p.source === 'link' ? 'External Link' : 'HTML Deck'} ·{' '}
+                                {p.topicBn} · {p.level}
+                              </p>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                disabled={isPinBusy}
+                                onClick={() => handleTogglePresPin(p.id, p)}
+                                title={isPinned ? 'Unpin presentation' : 'Pin presentation'}
+                                aria-label={isPinned ? 'Unpin presentation' : 'Pin presentation'}
+                                className={`rounded-md border p-1.5 transition-colors disabled:opacity-50 ${
+                                  isPinned
+                                    ? 'border-[#D99A26] bg-[#FDF6E7] text-[#92600A] hover:bg-[#FBEAC6]'
+                                    : 'border-[#E2E6EC] text-[#64748B] hover:bg-[#F1F5F9] hover:text-[#0B1220]'
+                                }`}
+                              >
+                                {isPinned ? (
+                                  <PinOff className="h-3.5 w-3.5" />
+                                ) : (
+                                  <Pin className="h-3.5 w-3.5" />
+                                )}
+                              </button>
+                              {p.source === 'link' && p.externalUrl && isSafeHttpUrl(p.externalUrl) ? (
+                                <a
+                                  href={p.externalUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="rounded-md border border-[#E2E6EC] p-1.5 text-[#475569] hover:bg-[#F1F5F9]"
+                                  title="Open Link"
+                                >
+                                  <ExternalLink className="h-3.5 w-3.5" />
+                                </a>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setPreviewPres(p)}
+                                  className="rounded-md border border-[#E2E6EC] p-1.5 text-[#475569] hover:bg-[#F1F5F9]"
+                                  title="Preview HTML"
+                                >
+                                  <Eye className="h-3.5 w-3.5" />
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => handleEditPres(p)}
+                                className="rounded-md border border-[#E2E6EC] p-1.5 text-[#475569] hover:bg-[#F1F5F9]"
+                              >
+                                <Pencil className="h-3.5 w-3.5" />
+                              </button>
+                              {confirmDeleteKey === delKey ? (
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeletePres(p.id)}
+                                  className="rounded-md bg-red-700 px-2 py-1 text-[11px] font-medium text-white"
+                                >
+                                  Delete
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteKey(delKey)}
+                                  className="rounded-md border border-[#E2E6EC] p-1.5 text-[#64748B] hover:border-red-200 hover:bg-red-50 hover:text-red-700"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          </li>
+                        );
+                      })}
+                  </ul>
+                )}
+              </div>
+
+              {/* Pin/Unpin Built-in Simulations & Concept Slide Decks */}
+              <div className="rounded-xl border border-[#E2E6EC] bg-white overflow-hidden">
+                <div className="border-b border-[#E2E6EC] px-5 py-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="font-semibold text-[#0B1220]">
+                        Built-in Simulations &amp; Slide Decks (
+                        {BUILTIN_SIM_META.length + INITIAL_PRESENTATIONS.length})
+                      </h3>
+                      <p className="font-bn text-[11px] text-[#64748B] mt-0.5">
+                        পূর্বের যেকোনো সিমুলেশন বা স্লাইড ডেক পিন করলে সেটি /presentation পেজের শুরুতে থাকবে।
+                      </p>
+                    </div>
+                    <span className="text-xs font-medium text-[#92600A] font-mono-num">
+                      {pinnedPresentationIds.length} pinned
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(
+                      [
+                        { id: 'All', label: 'All' },
+                        { id: 'Physics', label: 'Physics (10)' },
+                        { id: 'Chemistry', label: 'Chemistry (5)' },
+                        { id: 'Biology', label: 'Biology (6)' },
+                        { id: 'Decks', label: 'Slide Decks (3)' },
+                      ] as const
+                    ).map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => setBuiltinPresFilter(f.id)}
+                        className={`rounded-md px-2.5 py-1 text-[11px] font-medium border transition-colors ${
+                          builtinPresFilter === f.id
+                            ? 'border-[#0B1220] bg-[#0B1220] text-white'
+                            : 'border-[#E2E6EC] bg-white text-[#475569] hover:bg-[#F8F9FB]'
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <ul className="divide-y divide-[#E2E6EC] max-h-[460px] overflow-y-auto">
+                  {[
+                    ...(builtinPresFilter === 'Decks'
+                      ? []
+                      : BUILTIN_SIM_META.filter(
+                          (s) => builtinPresFilter === 'All' || s.subject === builtinPresFilter
+                        ).map((s) => ({
+                          id: s.id,
+                          title: s.title,
+                          bnTitle: s.bnTitle,
+                          meta: `${s.subject} · ${s.topicBn}`,
+                        }))),
+                    ...(builtinPresFilter === 'All' || builtinPresFilter === 'Decks'
+                      ? INITIAL_PRESENTATIONS.map((d) => ({
+                          id: d.id,
+                          title: d.title,
+                          bnTitle: d.bnTitle,
+                          meta: `Slide Deck · ${d.topicBn} · ${d.level}`,
+                        }))
+                      : []),
+                  ]
+                    .sort(
+                      (a, b) =>
+                        Number(pinnedPresSet.has(b.id)) - Number(pinnedPresSet.has(a.id))
+                    )
+                    .map((item) => {
+                      const isPinned = pinnedPresSet.has(item.id);
+                      const isPinBusy = togglingPinId === `pres-${item.id}`;
+                      return (
+                        <li
+                          key={item.id}
+                          className={`px-4 py-3 flex items-center justify-between gap-3 ${
+                            isPinned ? 'bg-[#FDF6E7]/50' : ''
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <p className="text-xs sm:text-sm font-semibold text-[#0B1220] truncate">
+                              {item.title}
+                            </p>
+                            <p className="font-bn text-[11px] text-[#64748B] truncate">
+                              {item.bnTitle} · {item.meta}
+                            </p>
+                          </div>
                           <button
                             type="button"
-                            onClick={() => handleEditPres(p)}
-                            className="rounded-md border border-[#E2E6EC] p-1.5 text-[#475569] hover:bg-[#F1F5F9]"
+                            disabled={isPinBusy}
+                            onClick={() => handleTogglePresPin(item.id)}
+                            className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1.5 text-[11px] font-medium shrink-0 transition-colors disabled:opacity-50 ${
+                              isPinned
+                                ? 'border-[#D99A26] bg-[#FDF6E7] text-[#92600A] hover:bg-[#FBEAC6]'
+                                : 'border-[#E2E6EC] bg-white text-[#475569] hover:bg-[#F1F5F9] hover:text-[#0B1220]'
+                            }`}
                           >
-                            <Pencil className="h-3.5 w-3.5" />
+                            {isPinned ? (
+                              <>
+                                <PinOff className="h-3 w-3" />
+                                Unpin
+                              </>
+                            ) : (
+                              <>
+                                <Pin className="h-3 w-3" />
+                                Pin
+                              </>
+                            )}
                           </button>
-                          {confirmDeleteKey === delKey ? (
-                            <button
-                              type="button"
-                              onClick={() => handleDeletePres(p.id)}
-                              className="rounded-md bg-red-700 px-2 py-1 text-[11px] font-medium text-white"
-                            >
-                              Delete
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteKey(delKey)}
-                              className="rounded-md border border-[#E2E6EC] p-1.5 text-[#64748B] hover:border-red-200 hover:bg-red-50 hover:text-red-700"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          )}
-                        </div>
-                      </li>
-                    );
-                  })}
+                        </li>
+                      );
+                    })}
                 </ul>
-              )}
+              </div>
             </div>
           </div>
         )}
@@ -1896,6 +2399,104 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
                 />
               </div>
 
+              {/* PDF Attachment */}
+              <div className="rounded-lg border border-[#E2E6EC] bg-[#F8F9FB] p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0B1220]">
+                    <FileText className="h-3.5 w-3.5 text-[#A66E12]" />
+                    PDF File / Link (Optional)
+                  </label>
+                  <label className="inline-flex cursor-pointer items-center gap-1 rounded border border-[#CBD5E1] bg-white px-2.5 py-1 text-[11px] font-medium text-[#0B1220] hover:bg-[#F1F5F9]">
+                    <Upload className="h-3 w-3 text-[#A66E12]" />
+                    Upload .pdf
+                    <input
+                      type="file"
+                      accept="application/pdf,.pdf"
+                      onChange={handleNotePdfUpload}
+                      className="sr-only"
+                    />
+                  </label>
+                </div>
+
+                {notePdfData ? (
+                  <div className="flex items-center justify-between gap-2 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900">
+                    <span className="truncate font-medium">
+                      {notePdfName || 'Uploaded PDF attached'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNotePdfData('');
+                        setNotePdfName('');
+                      }}
+                      className="shrink-0 text-emerald-800 hover:text-red-700"
+                      title="Remove PDF"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ) : (
+                  <input
+                    type="url"
+                    value={notePdfUrl}
+                    onChange={(e) => setNotePdfUrl(e.target.value)}
+                    placeholder="Or paste PDF / Google Drive link (https://...)"
+                    className="w-full rounded-md border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs focus:border-[#0B1220] focus:outline-none"
+                  />
+                )}
+                <p className="font-bn text-[11px] text-[#64748B]">
+                  সর্বোচ্চ 700 KB সরাসরি আপলোড। বড় PDF হলে Google Drive লিংক দিন।
+                </p>
+              </div>
+
+              {/* Pricing: Free / Paid */}
+              <div className="rounded-lg border border-[#E2E6EC] bg-[#F8F9FB] p-3.5 space-y-2.5">
+                <label className="block text-xs font-semibold text-[#0B1220]">
+                  Pricing (ফ্রি / পেইড)
+                </label>
+                <div className="grid grid-cols-2 gap-1 rounded-md bg-[#E2E8F0] p-1 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setNoteIsPaid(false)}
+                    className={`rounded py-1.5 font-medium transition-colors ${
+                      !noteIsPaid
+                        ? 'bg-white text-[#0B1220] shadow-xs'
+                        : 'text-[#475569]'
+                    }`}
+                  >
+                    Free (ফ্রি)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setNoteIsPaid(true)}
+                    className={`rounded py-1.5 font-medium transition-colors inline-flex items-center justify-center gap-1 ${
+                      noteIsPaid
+                        ? 'bg-white text-[#92600A] shadow-xs'
+                        : 'text-[#475569]'
+                    }`}
+                  >
+                    <Lock className="h-3 w-3" />
+                    Paid (মূল্য নির্ধারণ)
+                  </button>
+                </div>
+                {noteIsPaid && (
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium text-[#475569]">
+                      Price in BDT (৳) *
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      step={1}
+                      value={notePrice}
+                      onChange={(e) => setNotePrice(e.target.value)}
+                      placeholder="e.g. 120"
+                      className="w-full rounded-md border border-[#CBD5E1] bg-white px-3 py-1.5 font-mono-num text-sm focus:border-[#0B1220] focus:outline-none"
+                    />
+                  </div>
+                )}
+              </div>
+
               <button
                 type="submit"
                 disabled={savingNote}
@@ -1911,25 +2512,64 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
             </form>
 
             <div className="lg:col-span-7 rounded-xl border border-[#E2E6EC] bg-white overflow-hidden">
-              <div className="border-b border-[#E2E6EC] px-5 py-4">
-                <h3 className="font-semibold text-[#0B1220]">
-                  Saved Notes &amp; Suggestions ({notes.length})
-                </h3>
+              <div className="border-b border-[#E2E6EC] px-5 py-4 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="font-semibold text-[#0B1220]">
+                    All Notes &amp; Suggestions ({mergedNotes.length})
+                  </h3>
+                  <p className="font-bn text-[11px] text-[#64748B]">
+                    ডিফল্ট এবং নতুন — সবগুলোই এখান থেকে Edit বা Delete করা যাবে।
+                  </p>
+                </div>
+                {hiddenNoteIds.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleRestoreDefaultNotes}
+                    className="rounded-md border border-[#D99A26]/60 bg-[#FDF6E7] px-2.5 py-1 text-[11px] font-medium text-[#92600A] hover:bg-[#FBEAC6]"
+                  >
+                    Restore hidden defaults ({hiddenNoteIds.length})
+                  </button>
+                )}
               </div>
-              {notes.length === 0 ? (
+              {mergedNotes.length === 0 ? (
                 <div className="p-10 text-center font-bn text-sm text-[#64748B]">
-                  এখনো Firestore-এ কোনো নোট বা সাজেশন যোগ করা হয়নি।
+                  কোনো নোট বা সাজেশন নেই। বাম পাশের ফর্ম দিয়ে নতুন নোট যোগ করুন।
                 </div>
               ) : (
                 <ul className="divide-y divide-[#E2E6EC]">
-                  {notes.map((item) => {
+                  {mergedNotes.map((item) => {
                     const delKey = `note-${item.id}`;
+                    const isDefault = defaultNoteIds.has(item.id);
+                    const hasPdf = Boolean(item.pdfData || item.pdfUrl);
                     return (
                       <li key={item.id} className="p-4 flex items-start justify-between gap-4">
                         <div className="space-y-1 min-w-0">
-                          <p className="text-sm font-semibold text-[#0B1220]">
-                            {item.title}
-                          </p>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <p className="text-sm font-semibold text-[#0B1220]">
+                              {item.title}
+                            </p>
+                            {item.isPaid && item.price ? (
+                              <span className="inline-flex items-center gap-1 rounded border border-[#D99A26]/50 bg-[#FDF6E7] px-1.5 py-0.5 font-mono-num text-[10px] font-semibold text-[#92600A]">
+                                <Lock className="h-2.5 w-2.5" />
+                                ৳{item.price}
+                              </span>
+                            ) : (
+                              <span className="rounded border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800">
+                                Free
+                              </span>
+                            )}
+                            {hasPdf && (
+                              <span className="inline-flex items-center gap-1 rounded border border-[#CBD5E1] bg-white px-1.5 py-0.5 text-[10px] font-semibold text-[#0B1220]">
+                                <FileText className="h-2.5 w-2.5 text-[#A66E12]" />
+                                PDF
+                              </span>
+                            )}
+                            {isDefault && (
+                              <span className="rounded bg-[#F1F5F9] px-1.5 py-0.5 text-[10px] font-medium text-[#64748B]">
+                                {remoteNoteIds.has(item.id) ? 'Default (Edited)' : 'Default'}
+                              </span>
+                            )}
+                          </div>
                           <p className="text-[11px] text-[#64748B]">
                             <span className="font-semibold text-[#A66E12] uppercase">
                               {item.kind}
@@ -1944,6 +2584,8 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
                           <button
                             type="button"
                             onClick={() => handleEditNote(item)}
+                            title="Edit item"
+                            aria-label="Edit item"
                             className="rounded-md border border-[#E2E6EC] p-1.5 text-[#475569] hover:bg-[#F1F5F9]"
                           >
                             <Pencil className="h-3.5 w-3.5" />
@@ -1960,6 +2602,8 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
                             <button
                               type="button"
                               onClick={() => setConfirmDeleteKey(delKey)}
+                              title="Delete item"
+                              aria-label="Delete item"
                               className="rounded-md border border-[#E2E6EC] p-1.5 text-[#64748B] hover:border-red-200 hover:bg-red-50 hover:text-red-700"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
