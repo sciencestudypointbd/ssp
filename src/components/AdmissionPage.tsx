@@ -90,7 +90,7 @@ export function AdmissionSection({
     const cleaned = regInput.trim().toUpperCase();
     if (!cleaned) {
       setVerifyError(
-        'অনুগ্রহ করে আপনার রেজিস্ট্রেশন নম্বর (যেমন: SSP-REG-2026-0001) লিখুন।'
+        'অনুগ্রহ করে আপনার রেজিস্ট্রেশন নম্বর (যেমন: REG-2034567) লিখুন।'
       );
       return;
     }
@@ -162,12 +162,6 @@ export function AdmissionSection({
   const handleCourseContinue = () => {
     if (!verifiedReg) {
       setStep('verify');
-      return;
-    }
-    if (selectedSubjects.length === 0) {
-      setFormError(
-        'অনুগ্রহ করে অন্তত একটি বিষয় (Course/Subject) নির্বাচন করুন।'
-      );
       return;
     }
     setFormError(null);
@@ -343,7 +337,7 @@ export function AdmissionSection({
                 <p className="mt-1 font-bn text-sm text-[#475569]">
                   আপনার রেজিস্ট্রেশন নম্বর (যেমন:{' '}
                   <span className="font-mono-num text-[#0B1220]">
-                    SSP-REG-2026-0001
+                    REG-2034567
                   </span>
                   ) লিখে যাচাই করুন। তথ্য মিললেই ভর্তি ফর্ম চালু হবে।
                 </p>
@@ -365,7 +359,7 @@ export function AdmissionSection({
                     setVerifyError(null);
                     setExistingAdmissionInfo(null);
                   }}
-                  placeholder="e.g. SSP-REG-2026-0001"
+                  placeholder="e.g. REG-2034567"
                   className="w-full rounded-md border border-[#CBD5E1] bg-white pl-10 pr-4 py-2.5 font-mono-num text-base uppercase text-[#0B1220] focus:border-[#0B1220] focus:outline-none focus:ring-2 focus:ring-[#D99A26]/30 disabled:opacity-60"
                 />
               </div>
@@ -489,7 +483,7 @@ export function AdmissionSection({
 
             <div>
               <p className="mb-2 text-sm font-medium text-[#0B1220]">
-                Choose Program
+                Choose Program <span className="text-red-600">*</span>
               </p>
               <div className="grid grid-cols-3 gap-2 rounded-lg bg-[#F1F5F9] p-1">
                 {PROGRAMS.map((p) => (
@@ -511,43 +505,9 @@ export function AdmissionSection({
                   </button>
                 ))}
               </div>
-            </div>
-
-            <div>
-              <p className="mb-2 text-sm font-medium text-[#0B1220]">
-                Select Subject(s) <span className="text-red-600">*</span>
+              <p className="mt-2 font-bn text-xs text-[#64748B]">
+                প্রোগ্রাম সিলেক্ট করে সরাসরি পরবর্তী ধাপে যান — আলাদাভাবে বিষয় নির্বাচন বাধ্যতামূলক নয়।
               </p>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                {activeProgram.courses.map((course) => {
-                  const checked = selectedSubjects.includes(course.title);
-                  return (
-                    <button
-                      key={course.id}
-                      type="button"
-                      onClick={() => {
-                        toggleSubject(course.title);
-                        setFormError(null);
-                      }}
-                      className={`rounded-lg border p-4 text-left transition-colors ${
-                        checked
-                          ? 'border-[#0B1220] bg-[#0B1220] text-white'
-                          : 'border-[#CBD5E1] bg-white text-[#0F172A] hover:border-[#0B1220]'
-                      }`}
-                    >
-                      <span className="block text-sm font-semibold">
-                        {course.title}
-                      </span>
-                      <span
-                        className={`block font-bn text-xs mt-1 ${
-                          checked ? 'text-[#CBD5E1]' : 'text-[#64748B]'
-                        }`}
-                      >
-                        {course.bnTitle}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
             </div>
 
             {formError && (
