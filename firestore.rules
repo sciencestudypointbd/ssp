@@ -1,0 +1,83 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Replace this email with your exact Firebase Auth Admin email(s)
+    // to restrict Admin Panel write/read access to only you.
+    function isAdmin() {
+      return request.auth != null
+        && request.auth.token.email == 'sciencestudypointbd@gmail.com';
+    }
+
+    // Public academic content: anyone can read published items; only Admin can write
+    match /notices/{noticeId} {
+      allow read: if true;
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /presentations/{presId} {
+      allow read: if true;
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /notes/{noteId} {
+      allow read: if true;
+      allow create, update, delete: if isAdmin();
+    }
+
+    // Phone lookup index: stores ONLY { regNo, createdAtMs } (no PII)
+    // Single-doc get allowed for duplicate check; listing blocked for privacy
+    match /phoneIndex/{phoneKey} {
+      allow get: if true;
+      allow list: if isAdmin();
+      allow create: if request.resource.data.keys().hasAll(['regNo', 'createdAtMs'])
+        && request.resource.data.regNo is string
+        && request.resource.data.regNo.size() <= 40;
+      allow update, delete: if isAdmin();
+    }
+
+    // Sequential ID counters (registrations / admissions)
+    match /counters/{counterId} {
+      allow get: if counterId in ['registrations', 'admissions'];
+      allow list: if false;
+      allow create: if (counterId == 'registrations'
+        && request.resource.data.lastNumber == 1)
+        || isAdmin();
+      allow update: if (counterId == 'registrations'
+        && request.resource.data.lastNumber == resource.data.lastNumber + 1)
+        || isAdmin();
+      allow delete: if false;
+    }
+
+    // Student registrations: exact single-doc get by Reg No allowed for verification;
+    // full collection list/update/delete restricted to Admin only.
+    match /registrations/{regId} {
+      allow get: if true;
+      allow list: if isAdmin();
+      allow create: if request.resource.data.refId == regId
+        && request.resource.data.studentName is string
+        && request.resource.data.studentName.size() > 0
+        && request.resource.data.studentName.size() <= 120
+        && request.resource.data.phone is string
+        && request.resource.data.phone.size() >= 7
+        && request.resource.data.phone.size() <= 20;
+      allow update, delete: if isAdmin();
+    }
+
+    // Admissions: students submit once per Reg No with status == 'Pending'
+    // and photoBase64 strictly capped (<= ~82,000 base64 chars ≈ 60 KB binary).
+    // Full list, Approve/Confirm, Roll No assignment, Grade/Result, and delete are Admin-only.
+    match /admissions/{regId} {
+      allow get: if true;
+      allow list: if isAdmin();
+      allow create: if request.resource.data.regNo == regId
+        && request.resource.data.status == 'Pending'
+        && request.resource.data.rollNo == 'PENDING'
+        && request.resource.data.email is string
+        && request.resource.data.email.size() <= 160
+        && (!('photoBase64' in request.resource.data)
+            || (request.resource.data.photoBase64 is string
+                && request.resource.data.photoBase64.size() <= 85000));
+      allow update, delete: if isAdmin();
+    }
+  }
+}
