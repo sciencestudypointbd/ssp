@@ -3,11 +3,13 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { onAuthStateChanged, User } from 'firebase/auth';
 import { ArrowRight, ArrowUpRight, Bell, FileText, MessageCircle, Pin } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AboutPage } from './components/AboutPage';
 import { AdminPanel } from './components/AdminPanel';
 import { CoursesPage } from './components/CoursesPage';
+import { ExamHubPage } from './components/ExamHubPage';
 import { Footer } from './components/Footer';
 import {
   CourseDetailModal,
@@ -22,23 +24,28 @@ import { NoticesPage } from './components/NoticesPage';
 import { PresentationPage } from './components/PresentationPage';
 import { ProjectileLab } from './components/ProjectileLab';
 import { ProjectPage } from './components/ProjectPage';
+import { UserPanel } from './components/UserPanel';
 import {
   AdmissionRecord,
   CourseItem,
   NoticeItem,
   PageView,
+  PaymentRequest,
   PresentationItem,
   ProgramId,
   PROGRAMS,
   SavedRegistration,
   SITE_INFO,
   StudyResource,
+  UserEntitlement,
+  UserProfile,
 } from './data/siteData';
 import {
   getInitialContentSnapshot,
   getLatestNotices,
   mergeNotesWithDefaults,
 } from './lib/contentStore';
+import { auth } from './lib/firebase';
 import {
   fetchNotesFromFirestore,
   fetchNoticesFromFirestore,
@@ -51,6 +58,11 @@ import {
   sendAdmissionToSheet,
   sendRegistrationToSheet,
 } from './lib/googleSheets';
+import {
+  fetchUserEntitlements,
+  fetchUserPayments,
+  verifySessionMatchesDevice,
+} from './lib/platformService';
 
 type ProgramFilter = 'all' | ProgramId;
 
@@ -61,6 +73,8 @@ const PAGE_PATHS: Record<PageView, string> = {
   about: '/about',
   presentations: '/presentation',
   notes: '/notes',
+  exams: '/exams',
+  portal: '/portal',
   notices: '/notices',
   admin: '/admin',
 };
@@ -98,6 +112,47 @@ export default function App() {
     initialContent.notesAndSuggestions
   );
   const [pinnedPresentationIds, setPinnedPresentationIds] = useState<string[]>([]);
+
+  // Student User Panel session & unlocks (shared across Notes, Exam Hub & User Panel)
+  const [studentUser, setStudentUser] = useState<User | null>(null);
+  const [studentProfile, setStudentProfile] = useState<UserProfile | null>(null);
+  const [studentEntitlements, setStudentEntitlements] = useState<UserEntitlement[]>([]);
+  const [studentPayments, setStudentPayments] = useState<PaymentRequest[]>([]);
+
+  const syncStudentState = useCallback(async (u: User | null) => {
+    if (!u) {
+      setStudentUser(null);
+      setStudentProfile(null);
+      setStudentEntitlements([]);
+      setStudentPayments([]);
+      return;
+    }
+    const check = await verifySessionMatchesDevice(u);
+    if (!check.valid) {
+      setStudentUser(null);
+      setStudentProfile(null);
+      setStudentEntitlements([]);
+      setStudentPayments([]);
+      return;
+    }
+    setStudentUser(u);
+    setStudentProfile(check.profile);
+    if (u.emailVerified) {
+      const [ents, pays] = await Promise.all([
+        fetchUserEntitlements(u.uid),
+        fetchUserPayments(u.uid),
+      ]);
+      setStudentEntitlements(ents);
+      setStudentPayments(pays);
+    }
+  }, []);
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (u) => {
+      syncStudentState(u);
+    });
+    return () => unsub();
+  }, [syncStudentState]);
 
   const syncPublicContent = useCallback(async () => {
     const [remoteNotices, remotePresentations, remoteNotes, siteConfig] =
@@ -672,7 +727,41 @@ export default function App() {
           />
         )}
 
-        {currentPage === 'notes' && <NotesPage items={notesAndSuggestions} />}
+        {currentPage === 'notes' && (
+          <NotesPage
+            items={notesAndSuggestions}
+            user={studentUser}
+            profile={studentProfile}
+            entitlements={studentEntitlements}
+            payments={studentPayments}
+            onNavigate={handleNavigate}
+            onPaymentSubmitted={(payment) =>
+              setStudentPayments((prev) => [payment, ...prev])
+            }
+          />
+        )}
+
+        {currentPage === 'exams' && (
+          <ExamHubPage
+            user={studentUser}
+            profile={studentProfile}
+            entitlements={studentEntitlements}
+            payments={studentPayments}
+            onNavigate={handleNavigate}
+            onPaymentSubmitted={(payment) =>
+              setStudentPayments((prev) => [payment, ...prev])
+            }
+          />
+        )}
+
+        {currentPage === 'portal' && (
+          <UserPanel
+            notes={notesAndSuggestions}
+            onNavigate={handleNavigate}
+            onOpenRegister={() => openRegister('hsc')}
+            onAuthChanged={() => syncStudentState(auth.currentUser)}
+          />
+        )}
 
         {currentPage === 'notices' && (
           <NoticesPage
