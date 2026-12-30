@@ -1,0 +1,950 @@
+import {
+  createUserWithEmailAndPassword,
+  reload,
+  sendEmailVerification,
+  signInWithEmailAndPassword,
+  signOut,
+  User,
+} from 'firebase/auth';
+import {
+  addDoc,
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  orderBy,
+  query,
+  runTransaction,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+} from 'firebase/firestore';
+import {
+  DEFAULT_DEMO_EXAM,
+  DEFAULT_EXAM_CATEGORIES,
+} from '../data/examDefaults';
+import {
+  ExamCategory,
+  ExamItem,
+  ExamSubmission,
+  PaymentMethod,
+  PaymentRequest,
+  PaymentTargetType,
+  ProtectedNoteAsset,
+  UserEntitlement,
+  UserProfile,
+} from '../data/siteData';
+import { auth, db, formatFirestoreError, OperationType } from './firebase';
+import {
+  exportRowsToCsv,
+  isSafeHttpUrl,
+  isSafePdfDataUrl,
+  normalizePhone,
+  verifyRegistrationFromFirestore,
+} from './firebaseService';
+
+export const ADMIN_EMAIL = 'sciencestudypointbd@gmail.com';
+const SESSION_STORAGE_KEY = 'ssp_active_session_id';
+
+export const PLATFORM_COLLECTIONS = {
+  users: 'users',
+  regUserIndex: 'regUserIndex',
+  payments: 'payments',
+  txIndex: 'txIndex',
+  entitlements: 'entitlements',
+  protectedNotes: 'protectedNotes',
+  examCategories: 'examCategories',
+  exams: 'exams',
+  examSubmissions: 'examSubmissions',
+} as const;
+
+export function isAdminUser(user: User | null): boolean {
+  return Boolean(user?.email && user.email.toLowerCase() === ADMIN_EMAIL);
+}
+
+export function getLocalSessionId(): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    return window.sessionStorage.getItem(SESSION_STORAGE_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+export function setLocalSessionId(sessionId: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (sessionId) {
+      window.sessionStorage.setItem(SESSION_STORAGE_KEY, sessionId);
+    } else {
+      window.sessionStorage.removeItem(SESSION_STORAGE_KEY);
+    }
+  } catch {
+    // ignore storage restrictions
+  }
+}
+
+function generateSessionId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `sess-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
+}
+
+function getDeviceLabel(): string {
+  if (typeof navigator === 'undefined') return 'Browser Device';
+  const ua = navigator.userAgent;
+  const device = /Android/i.test(ua)
+    ? 'Android'
+    : /iPhone|iPad|iPod/i.test(ua)
+    ? 'iOS'
+    : /Windows/i.test(ua)
+    ? 'Windows'
+    : /Mac/i.test(ua)
+    ? 'Mac'
+    : 'Device';
+  const browser = /Edg/i.test(ua)
+    ? 'Edge'
+    : /Chrome/i.test(ua)
+    ? 'Chrome'
+    : /Firefox/i.test(ua)
+    ? 'Firefox'
+    : /Safari/i.test(ua)
+    ? 'Safari'
+    : 'Browser';
+  return `${device} · ${browser}`;
+}
+
+export function makeEntitlementId(
+  uid: string,
+  targetType: PaymentTargetType,
+  targetId: string
+): string {
+  return `${uid}__${targetType}__${targetId}`;
+}
+
+export function normalizeTxId(raw: string): string {
+  return raw.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+}
+
+function formatNowDisplay(): string {
+  return new Date().toLocaleDateString('en-GB', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
+/* ==================== USER ACCOUNT, EMAIL VERIFICATION & SINGLE-DEVICE LOGIN ==================== */
+
+export async function fetchUserProfile(uid: string): Promise<UserProfile | null> {
+  try {
+    const snap = await getDoc(doc(db, PLATFORM_COLLECTIONS.users, uid));
+    if (!snap.exists()) return null;
+    return snap.data() as UserProfile;
+  } catch {
+    return null;
+  }
+}
+
+export async function registerStudentAccount(params: {
+  regNo: string;
+  studentName: string;
+  email: string;
+  password: string;
+  phone?: string;
+}): Promise<{ user: User; profile: UserProfile }> {
+  const cleanedRegNo = params.regNo.trim().toUpperCase();
+  const cleanedEmail = params.email.trim().toLowerCase();
+  const cleanedName = params.studentName.trim();
+
+  if (!cleanedRegNo) {
+    throw new Error('অ্যাকাউন্ট খুলতে অবশ্যই আপনার রেজিস্ট্রেশন নম্বর (SSP-REG-...) দিতে হবে।');
+  }
+  if (!cleanedName) {
+    throw new Error('আপনার পূর্ণ নাম লিখুন।');
+  }
+  if (!cleanedEmail || !cleanedEmail.includes('@')) {
+    throw new Error('সঠিক ইমেইল ঠিকানা লিখুন।');
+  }
+  if (params.password.length < 6) {
+    throw new Error('পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।');
+  }
+
+  // 1. Verify Registration Number exists in Firestore
+  const regCheck = await verifyRegistrationFromFirestore(cleanedRegNo);
+  if (!regCheck.found || !regCheck.registration) {
+    throw new Error(
+      `রেজিস্ট্রেশন নম্বর "${cleanedRegNo}" পাওয়া যায়নি। আগে হোম পেজ থেকে Register Now করে রেজিস্ট্রেশন সম্পন্ন করুন।`
+    );
+  }
+
+  // 2. Create Firebase Auth user
+  let cred;
+  try {
+    cred = await createUserWithEmailAndPassword(auth, cleanedEmail, params.password);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg.includes('email-already-in-use')) {
+      throw new Error('এই ইমেইল দিয়ে আগেই অ্যাকাউন্ট খোলা হয়েছে। অনুগ্রহ করে Login করুন।');
+    }
+    if (msg.includes('weak-password')) {
+      throw new Error('আরও শক্তিশালী পাসওয়ার্ড দিন (কমপক্ষে ৬ অক্ষর)।');
+    }
+    throw new Error(msg);
+  }
+
+  const user = cred.user;
+  const sessionId = generateSessionId();
+
+  // Check if this student already has a Confirmed Admission Roll
+  let admissionRoll = '';
+  if (regCheck.existingAdmission?.status === 'Confirmed') {
+    admissionRoll = regCheck.existingAdmission.rollNo;
+  }
+
+  const profile: UserProfile = {
+    uid: user.uid,
+    email: cleanedEmail,
+    studentName: cleanedName || regCheck.registration.studentName,
+    regNo: cleanedRegNo,
+    phone: normalizePhone(params.phone || regCheck.registration.phone || ''),
+    admissionRoll,
+    activeSessionId: sessionId,
+    activeDeviceInfo: getDeviceLabel(),
+    activeAtMs: Date.now(),
+    createdAtMs: Date.now(),
+  };
+
+  try {
+    await runTransaction(db, async (tx) => {
+      const regIndexRef = doc(db, PLATFORM_COLLECTIONS.regUserIndex, cleanedRegNo);
+      const regIndexSnap = await tx.get(regIndexRef);
+      if (regIndexSnap.exists() && regIndexSnap.data().uid !== user.uid) {
+        throw new Error(
+          `এই রেজিস্ট্রেশন নম্বর (${cleanedRegNo}) দিয়ে ইতিমধ্যেই একটি শিক্ষার্থী অ্যাকাউন্ট তৈরি করা হয়েছে।`
+        );
+      }
+      tx.set(regIndexRef, {
+        uid: user.uid,
+        regNo: cleanedRegNo,
+        createdAtMs: Date.now(),
+      });
+      tx.set(doc(db, PLATFORM_COLLECTIONS.users, user.uid), profile);
+    });
+  } catch (err) {
+    // Cleanup freshly created auth user if regNo was already claimed
+    try {
+      await user.delete();
+    } catch {
+      await signOut(auth).catch(() => {});
+    }
+    throw err instanceof Error
+      ? err
+      : new Error('প্রোফাইল তৈরি করা যায়নি। আবার চেষ্টা করুন।');
+  }
+
+  setLocalSessionId(sessionId);
+
+  try {
+    await sendEmailVerification(user);
+  } catch {
+    // Non-fatal: user can press Resend Verification Email inside User Panel
+  }
+
+  return { user, profile };
+}
+
+export async function loginStudentSingleDevice(params: {
+  email: string;
+  password: string;
+}): Promise<{ user: User; profile: UserProfile | null; deviceBlocked?: boolean }> {
+  const cleanedEmail = params.email.trim().toLowerCase();
+  if (!cleanedEmail || !params.password) {
+    throw new Error('ইমেইল এবং পাসওয়ার্ড লিখুন।');
+  }
+
+  let cred;
+  try {
+    cred = await signInWithEmailAndPassword(auth, cleanedEmail, params.password);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg.includes('invalid-credential') || msg.includes('wrong-password')) {
+      throw new Error('ইমেইল অথবা পাসওয়ার্ড সঠিক নয়।');
+    }
+    if (msg.includes('user-not-found')) {
+      throw new Error('এই ইমেইলে কোনো অ্যাকাউন্ট পাওয়া যায়নি। আগে Sign Up করুন।');
+    }
+    if (msg.includes('too-many-requests')) {
+      throw new Error('অতিরিক্ত ভুল চেষ্টার কারণে সাময়িকভাবে লগইন বন্ধ আছে। কিছুক্ষণ পর চেষ্টা করুন।');
+    }
+    throw new Error('লগইন করা যায়নি। ইন্টারনেট সংযোগ ও তথ্য যাচাই করুন।');
+  }
+
+  const user = cred.user;
+  const userDocRef = doc(db, PLATFORM_COLLECTIONS.users, user.uid);
+  const snap = await getDoc(userDocRef);
+
+  if (!snap.exists()) {
+    // Admin account or account without student profile
+    const newSession = generateSessionId();
+    setLocalSessionId(newSession);
+    return { user, profile: null };
+  }
+
+  const profile = snap.data() as UserProfile;
+  const localSess = getLocalSessionId();
+
+  // Single-Device Login Enforcement
+  if (
+    profile.activeSessionId &&
+    profile.activeSessionId.trim() !== '' &&
+    profile.activeSessionId !== localSess
+  ) {
+    await signOut(auth);
+    throw new Error(
+      `এই অ্যাকাউন্টটি অন্য একটি ডিভাইসে (${
+        profile.activeDeviceInfo || 'অন্য ব্রাউজার'
+      }) লগইন করা আছে। এখানে লগইন করতে হলে আগের ডিভাইস থেকে লগআউট করুন অথবা অ্যাডমিনের সাথে যোগাযোগ করুন।`
+    );
+  }
+
+  const nextSession = localSess && localSess === profile.activeSessionId
+    ? localSess
+    : generateSessionId();
+
+  const updatedFields = {
+    activeSessionId: nextSession,
+    activeDeviceInfo: getDeviceLabel(),
+    activeAtMs: Date.now(),
+  };
+
+  await updateDoc(userDocRef, updatedFields);
+  setLocalSessionId(nextSession);
+
+  return {
+    user,
+    profile: { ...profile, ...updatedFields },
+  };
+}
+
+export async function logoutStudentReleaseDevice(uid?: string): Promise<void> {
+  try {
+    if (uid) {
+      const userRef = doc(db, PLATFORM_COLLECTIONS.users, uid);
+      const snap = await getDoc(userRef);
+      if (snap.exists()) {
+        await updateDoc(userRef, {
+          activeSessionId: '',
+          activeDeviceInfo: '',
+          activeAtMs: Date.now(),
+        });
+      }
+    }
+  } catch {
+    // Proceed with sign-out even if network hiccups
+  } finally {
+    setLocalSessionId('');
+    await signOut(auth);
+  }
+}
+
+export async function resendStudentVerificationEmail(): Promise<void> {
+  if (!auth.currentUser) {
+    throw new Error('প্রথমে লগইন করুন।');
+  }
+  await sendEmailVerification(auth.currentUser);
+}
+
+export async function refreshEmailVerificationStatus(): Promise<boolean> {
+  if (!auth.currentUser) return false;
+  await reload(auth.currentUser);
+  await auth.currentUser.getIdToken(true);
+  return auth.currentUser.emailVerified;
+}
+
+export async function verifySessionMatchesDevice(user: User): Promise<{
+  valid: boolean;
+  profile: UserProfile | null;
+}> {
+  if (isAdminUser(user)) {
+    return { valid: true, profile: await fetchUserProfile(user.uid) };
+  }
+  const profile = await fetchUserProfile(user.uid);
+  if (!profile) return { valid: true, profile: null };
+  const localSess = getLocalSessionId();
+  if (!profile.activeSessionId || profile.activeSessionId !== localSess) {
+    return { valid: false, profile };
+  }
+  return { valid: true, profile };
+}
+
+export async function fetchAllUsersForAdmin(): Promise<UserProfile[]> {
+  try {
+    const q = query(
+      collection(db, PLATFORM_COLLECTIONS.users),
+      orderBy('createdAtMs', 'desc'),
+      limit(500)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => d.data() as UserProfile);
+  } catch (err) {
+    throw new Error(
+      formatFirestoreError(err, OperationType.LIST, PLATFORM_COLLECTIONS.users)
+    );
+  }
+}
+
+export async function adminResetUserDeviceLock(uid: string): Promise<void> {
+  try {
+    await updateDoc(doc(db, PLATFORM_COLLECTIONS.users, uid), {
+      activeSessionId: '',
+      activeDeviceInfo: '',
+      activeAtMs: Date.now(),
+    });
+  } catch (err) {
+    throw new Error(
+      formatFirestoreError(
+        err,
+        OperationType.UPDATE,
+        `${PLATFORM_COLLECTIONS.users}/${uid}`
+      )
+    );
+  }
+}
+
+/* ==================== MANUAL PAYMENTS, DUPLICATE TxID CHECK & ENTITLEMENTS ==================== */
+
+export async function submitManualPayment(params: {
+  user: User;
+  profile: UserProfile;
+  targetType: PaymentTargetType;
+  targetId: string;
+  targetTitle: string;
+  studentClass?: 'SSC' | 'HSC' | 'All';
+  subject?: string;
+  amount: number;
+  method: PaymentMethod;
+  senderPhone: string;
+  txId: string;
+}): Promise<PaymentRequest> {
+  if (!params.user.emailVerified) {
+    throw new Error('পেমেন্ট সাবমিট করার আগে ইমেইল ভেরিফিকেশন সম্পন্ন করুন।');
+  }
+  const cleanPhone = normalizePhone(params.senderPhone);
+  const cleanTxId = normalizeTxId(params.txId);
+
+  if (cleanPhone.length < 8) {
+    throw new Error('সঠিক প্রেরক মোবাইল নম্বর (Sender Phone) লিখুন।');
+  }
+  if (cleanTxId.length < 4) {
+    throw new Error('সঠিক Transaction ID (TxID) লিখুন।');
+  }
+
+  const txRef = doc(db, PLATFORM_COLLECTIONS.txIndex, cleanTxId);
+  const paymentRef = doc(collection(db, PLATFORM_COLLECTIONS.payments));
+  const nowMs = Date.now();
+  const payload: PaymentRequest = {
+    id: paymentRef.id,
+    userId: params.user.uid,
+    userEmail: params.user.email || params.profile.email,
+    studentName: params.profile.studentName,
+    regNo: params.profile.regNo,
+    targetType: params.targetType,
+    targetId: params.targetId,
+    targetTitle: params.targetTitle,
+    studentClass: params.studentClass || 'All',
+    subject: params.subject || '',
+    amount: Math.max(0, Number(params.amount || 0)),
+    method: params.method,
+    senderPhone: cleanPhone,
+    txId: cleanTxId,
+    status: 'pending',
+    submittedAt: formatNowDisplay(),
+    createdAtMs: nowMs,
+  };
+
+  try {
+    await runTransaction(db, async (tx) => {
+      const existingTx = await tx.get(txRef);
+      if (existingTx.exists()) {
+        throw new Error(
+          `এই Transaction ID (${cleanTxId}) ইতিমধ্যেই ব্যবহার করা হয়েছে। একই TxID একাধিকবার সাবমিট করা যাবে না।`
+        );
+      }
+      tx.set(txRef, {
+        txId: cleanTxId,
+        userId: params.user.uid,
+        paymentId: paymentRef.id,
+        createdAtMs: nowMs,
+      });
+      tx.set(paymentRef, {
+        ...payload,
+        createdAt: serverTimestamp(),
+      });
+    });
+    return payload;
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg.includes('ইতিমধ্যেই ব্যবহার')) throw err;
+    throw new Error(
+      formatFirestoreError(err, OperationType.CREATE, PLATFORM_COLLECTIONS.payments)
+    );
+  }
+}
+
+export async function fetchUserPayments(uid: string): Promise<PaymentRequest[]> {
+  try {
+    const q = query(
+      collection(db, PLATFORM_COLLECTIONS.payments),
+      where('userId', '==', uid),
+      limit(100)
+    );
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => ({ ...(d.data() as PaymentRequest), id: d.id }))
+      .sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchUserEntitlements(uid: string): Promise<UserEntitlement[]> {
+  try {
+    const q = query(
+      collection(db, PLATFORM_COLLECTIONS.entitlements),
+      where('userId', '==', uid),
+      limit(150)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => ({ ...(d.data() as UserEntitlement), id: d.id }));
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchProtectedNoteAsset(
+  noteId: string
+): Promise<ProtectedNoteAsset | null> {
+  try {
+    const snap = await getDoc(doc(db, PLATFORM_COLLECTIONS.protectedNotes, noteId));
+    if (!snap.exists()) return null;
+    return snap.data() as ProtectedNoteAsset;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchAllPaymentsForAdmin(): Promise<PaymentRequest[]> {
+  try {
+    const q = query(
+      collection(db, PLATFORM_COLLECTIONS.payments),
+      orderBy('createdAtMs', 'desc'),
+      limit(500)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => ({ ...(d.data() as PaymentRequest), id: d.id }));
+  } catch (err) {
+    throw new Error(
+      formatFirestoreError(err, OperationType.LIST, PLATFORM_COLLECTIONS.payments)
+    );
+  }
+}
+
+export async function approvePaymentByAdmin(payment: PaymentRequest): Promise<void> {
+  const entitlementId = makeEntitlementId(
+    payment.userId,
+    payment.targetType,
+    payment.targetId
+  );
+  const reviewedAt = formatNowDisplay();
+
+  try {
+    await runTransaction(db, async (tx) => {
+      tx.update(doc(db, PLATFORM_COLLECTIONS.payments, payment.id), {
+        status: 'approved',
+        rejectReason: '',
+        reviewedAt,
+        updatedAt: serverTimestamp(),
+      });
+      tx.set(doc(db, PLATFORM_COLLECTIONS.entitlements, entitlementId), {
+        id: entitlementId,
+        userId: payment.userId,
+        targetType: payment.targetType,
+        targetId: payment.targetId,
+        targetTitle: payment.targetTitle,
+        studentClass: payment.studentClass || 'All',
+        subject: payment.subject || '',
+        paymentId: payment.id,
+        unlockedAtMs: Date.now(),
+      });
+    });
+  } catch (err) {
+    throw new Error(
+      formatFirestoreError(
+        err,
+        OperationType.UPDATE,
+        `${PLATFORM_COLLECTIONS.payments}/${payment.id}`
+      )
+    );
+  }
+}
+
+export async function rejectPaymentByAdmin(
+  paymentId: string,
+  reason: string
+): Promise<void> {
+  try {
+    await updateDoc(doc(db, PLATFORM_COLLECTIONS.payments, paymentId), {
+      status: 'rejected',
+      rejectReason: reason.trim() || 'TxID যাচাইয়ে মেলেনি।',
+      reviewedAt: formatNowDisplay(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    throw new Error(
+      formatFirestoreError(
+        err,
+        OperationType.UPDATE,
+        `${PLATFORM_COLLECTIONS.payments}/${paymentId}`
+      )
+    );
+  }
+}
+
+export async function saveProtectedNoteAssetByAdmin(params: {
+  noteId: string;
+  pdfUrl?: string;
+  pdfData?: string;
+  pdfName?: string;
+}): Promise<void> {
+  if (params.pdfUrl && !isSafeHttpUrl(params.pdfUrl)) {
+    throw new Error('PDF লিংকের জন্য সঠিক https:// বা http:// URL দিন।');
+  }
+  if (params.pdfData && !isSafePdfDataUrl(params.pdfData)) {
+    throw new Error('সঠিক PDF ফাইল নির্বাচন করুন।');
+  }
+  await setDoc(doc(db, PLATFORM_COLLECTIONS.protectedNotes, params.noteId), {
+    noteId: params.noteId,
+    pdfUrl: params.pdfData ? '' : (params.pdfUrl || '').trim(),
+    pdfData: params.pdfData || '',
+    pdfName: (params.pdfName || '').trim(),
+    updatedAtMs: Date.now(),
+  });
+}
+
+/* ==================== EXAM HUB: CATEGORIES, EXAMS, SUBMISSIONS & GRADING ==================== */
+
+export async function fetchExamCategoriesWithDefaults(): Promise<ExamCategory[]> {
+  try {
+    const q = query(
+      collection(db, PLATFORM_COLLECTIONS.examCategories),
+      orderBy('createdAtMs', 'asc'),
+      limit(100)
+    );
+    const snap = await getDocs(q);
+    const remote = snap.docs.map((d) => ({
+      ...(d.data() as Omit<ExamCategory, 'id'>),
+      id: d.id,
+    }));
+    const remoteIds = new Set(remote.map((c) => c.id));
+    return [
+      ...DEFAULT_EXAM_CATEGORIES.filter((d) => !remoteIds.has(d.id)),
+      ...remote,
+    ];
+  } catch {
+    return DEFAULT_EXAM_CATEGORIES;
+  }
+}
+
+export async function saveExamCategory(
+  cat: Omit<ExamCategory, 'id'>,
+  existingId?: string
+): Promise<ExamCategory> {
+  const payload = {
+    name: cat.name.trim(),
+    bnName: (cat.bnName || cat.name).trim(),
+    studentClass: cat.studentClass,
+    subject: cat.subject.trim(),
+    isPaid: Boolean(cat.isPaid),
+    price: cat.isPaid ? Math.max(0, Number(cat.price || 0)) : 0,
+    description: cat.description.trim(),
+    createdAtMs: cat.createdAtMs || Date.now(),
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    if (existingId) {
+      await setDoc(doc(db, PLATFORM_COLLECTIONS.examCategories, existingId), payload, {
+        merge: true,
+      });
+      return { ...payload, id: existingId };
+    }
+    const ref = await addDoc(collection(db, PLATFORM_COLLECTIONS.examCategories), payload);
+    return { ...payload, id: ref.id };
+  } catch (err) {
+    throw new Error(
+      formatFirestoreError(
+        err,
+        existingId ? OperationType.UPDATE : OperationType.CREATE,
+        PLATFORM_COLLECTIONS.examCategories
+      )
+    );
+  }
+}
+
+export async function deleteExamCategory(catId: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, PLATFORM_COLLECTIONS.examCategories, catId));
+  } catch (err) {
+    throw new Error(
+      formatFirestoreError(
+        err,
+        OperationType.DELETE,
+        `${PLATFORM_COLLECTIONS.examCategories}/${catId}`
+      )
+    );
+  }
+}
+
+export async function fetchExamsWithDemo(): Promise<ExamItem[]> {
+  try {
+    const q = query(
+      collection(db, PLATFORM_COLLECTIONS.exams),
+      orderBy('createdAtMs', 'desc'),
+      limit(150)
+    );
+    const snap = await getDocs(q);
+    const remote = snap.docs.map((d) => ({
+      ...(d.data() as Omit<ExamItem, 'id'>),
+      id: d.id,
+    }));
+    const hasDemo = remote.some((e) => e.id === DEFAULT_DEMO_EXAM.id);
+    return hasDemo ? remote : [...remote, DEFAULT_DEMO_EXAM];
+  } catch {
+    return [DEFAULT_DEMO_EXAM];
+  }
+}
+
+export async function saveExamByAdmin(
+  exam: Omit<ExamItem, 'id'>,
+  existingId?: string
+): Promise<ExamItem> {
+  const payload = {
+    title: exam.title.trim(),
+    bnTitle: (exam.bnTitle || exam.title).trim(),
+    categoryId: exam.categoryId,
+    categoryName: exam.categoryName,
+    studentClass: exam.studentClass,
+    subject: exam.subject.trim(),
+    type: exam.type,
+    isPaid: Boolean(exam.isPaid),
+    price: exam.isPaid ? Math.max(0, Number(exam.price || 0)) : 0,
+    durationMinutes: Math.max(1, Number(exam.durationMinutes || 20)),
+    totalMarks: Math.max(1, Number(exam.totalMarks || 20)),
+    published: exam.published !== false,
+    isDemo: Boolean(exam.isDemo),
+    mcqQuestions: exam.type === 'MCQ' ? exam.mcqQuestions || [] : [],
+    cqQuestions: exam.type === 'CQ' ? exam.cqQuestions || [] : [],
+    createdAtMs: exam.createdAtMs || Date.now(),
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    if (existingId) {
+      await setDoc(doc(db, PLATFORM_COLLECTIONS.exams, existingId), payload, {
+        merge: true,
+      });
+      return { ...payload, id: existingId };
+    }
+    const ref = await addDoc(collection(db, PLATFORM_COLLECTIONS.exams), payload);
+    return { ...payload, id: ref.id };
+  } catch (err) {
+    throw new Error(
+      formatFirestoreError(
+        err,
+        existingId ? OperationType.UPDATE : OperationType.CREATE,
+        PLATFORM_COLLECTIONS.exams
+      )
+    );
+  }
+}
+
+export async function deleteExamByAdmin(examId: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, PLATFORM_COLLECTIONS.exams, examId));
+  } catch (err) {
+    throw new Error(
+      formatFirestoreError(
+        err,
+        OperationType.DELETE,
+        `${PLATFORM_COLLECTIONS.exams}/${examId}`
+      )
+    );
+  }
+}
+
+export async function verifyAdmissionRollForPaidExam(params: {
+  regNo: string;
+  rollNo: string;
+}): Promise<{ valid: boolean; studentName?: string; message?: string }> {
+  const cleanReg = params.regNo.trim().toUpperCase();
+  const cleanRoll = params.rollNo.trim().toUpperCase();
+  if (!cleanReg || !cleanRoll) {
+    return { valid: false, message: 'Registration No এবং Admission Roll উভয়ই লিখুন।' };
+  }
+  try {
+    const snap = await getDoc(doc(db, 'admissions', cleanReg));
+    if (!snap.exists()) {
+      return {
+        valid: false,
+        message: 'এই রেজিস্ট্রেশন নম্বরে কোনো Admission রেকর্ড পাওয়া যায়নি।',
+      };
+    }
+    const data = snap.data();
+    if (data.status !== 'Confirmed') {
+      return {
+        valid: false,
+        message: 'আপনার Admission এখনো Pending অবস্থায় আছে। Admin Approve করলে Roll সক্রিয় হবে।',
+      };
+    }
+    if (String(data.rollNo || '').trim().toUpperCase() !== cleanRoll) {
+      return {
+        valid: false,
+        message: 'Admission Roll নম্বরটি আপনার রেজিস্ট্রেশনের সাথে মেলেনি।',
+      };
+    }
+    return { valid: true, studentName: String(data.studentName || '') };
+  } catch {
+    return { valid: false, message: 'Admission Roll যাচাই করা যায়নি। আবার চেষ্টা করুন।' };
+  }
+}
+
+export async function submitExamAttempt(
+  submission: Omit<ExamSubmission, 'id' | 'submittedAt' | 'createdAtMs'>
+): Promise<ExamSubmission> {
+  const nowMs = Date.now();
+  const submittedAt = formatNowDisplay();
+  const ref = doc(collection(db, PLATFORM_COLLECTIONS.examSubmissions));
+  const fullRecord: ExamSubmission = {
+    ...submission,
+    id: ref.id,
+    submittedAt,
+    createdAtMs: nowMs,
+  };
+
+  try {
+    await setDoc(ref, {
+      ...fullRecord,
+      createdAt: serverTimestamp(),
+    });
+    return fullRecord;
+  } catch (err) {
+    throw new Error(
+      formatFirestoreError(
+        err,
+        OperationType.CREATE,
+        PLATFORM_COLLECTIONS.examSubmissions
+      )
+    );
+  }
+}
+
+export async function fetchUserExamSubmissions(uid: string): Promise<ExamSubmission[]> {
+  try {
+    const q = query(
+      collection(db, PLATFORM_COLLECTIONS.examSubmissions),
+      where('userId', '==', uid),
+      limit(150)
+    );
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => ({ ...(d.data() as ExamSubmission), id: d.id }))
+      .sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchAllExamSubmissionsForAdmin(): Promise<ExamSubmission[]> {
+  try {
+    const q = query(
+      collection(db, PLATFORM_COLLECTIONS.examSubmissions),
+      orderBy('createdAtMs', 'desc'),
+      limit(500)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => ({ ...(d.data() as ExamSubmission), id: d.id }));
+  } catch (err) {
+    throw new Error(
+      formatFirestoreError(
+        err,
+        OperationType.LIST,
+        PLATFORM_COLLECTIONS.examSubmissions
+      )
+    );
+  }
+}
+
+export async function gradeCqSubmissionByAdmin(params: {
+  submissionId: string;
+  obtainedMarks: number;
+  feedback: string;
+}): Promise<void> {
+  try {
+    await updateDoc(doc(db, PLATFORM_COLLECTIONS.examSubmissions, params.submissionId), {
+      obtainedMarks: Math.max(0, Number(params.obtainedMarks || 0)),
+      feedback: params.feedback.trim(),
+      status: 'graded',
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    throw new Error(
+      formatFirestoreError(
+        err,
+        OperationType.UPDATE,
+        `${PLATFORM_COLLECTIONS.examSubmissions}/${params.submissionId}`
+      )
+    );
+  }
+}
+
+export function exportExamResultsCsv(
+  label: 'Free' | 'Paid',
+  rows: ExamSubmission[]
+): void {
+  exportRowsToCsv(
+    `SSP_${label}_Exam_Results_${new Date().toISOString().slice(0, 10)}.csv`,
+    [
+      'Exam Title',
+      'Type',
+      'Class',
+      'Subject',
+      'Reg No',
+      'Admission Roll',
+      'Student Name',
+      'Obtained Marks',
+      'Total Marks',
+      'Status',
+      'Feedback',
+      'Submitted At',
+    ],
+    rows.map((r) => [
+      r.examTitle,
+      r.examType,
+      r.studentClass,
+      r.subject,
+      r.regNo,
+      r.admissionRoll || '',
+      r.studentName,
+      r.obtainedMarks,
+      r.totalMarks,
+      r.status === 'graded' ? 'Graded' : 'Pending Review',
+      r.feedback || '',
+      r.submittedAt,
+    ])
+  );
+}
