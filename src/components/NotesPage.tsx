@@ -1,20 +1,30 @@
+import { User } from 'firebase/auth';
 import {
   ArrowUpRight,
   BookOpen,
+  Clock,
   FileText,
   Lightbulb,
+  Loader2,
   Lock,
-  Mail,
   MessageCircle,
   Printer,
+  Unlock,
   X,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   NoteCategory,
   NoteOrSuggestionItem,
+  PageView,
+  PaymentRequest,
+  ProtectedNoteAsset,
   SITE_INFO,
+  UserEntitlement,
+  UserProfile,
 } from '../data/siteData';
+import { fetchProtectedNoteAsset } from '../lib/platformService';
+import { PaymentModal } from './PaymentModal';
 import { PdfViewerBlock } from './PdfViewerBlock';
 
 const NOTE_CATEGORIES: Array<'All' | NoteCategory> = [
@@ -28,10 +38,30 @@ const NOTE_CATEGORIES: Array<'All' | NoteCategory> = [
 
 interface NotesPageProps {
   items: NoteOrSuggestionItem[];
+  user: User | null;
+  profile: UserProfile | null;
+  entitlements: UserEntitlement[];
+  payments: PaymentRequest[];
+  onNavigate: (page: PageView) => void;
+  onPaymentSubmitted: (payment: PaymentRequest) => void;
 }
 
-function PriceTag({ item }: { item: NoteOrSuggestionItem }) {
+function PriceTag({
+  item,
+  isUnlocked,
+}: {
+  item: NoteOrSuggestionItem;
+  isUnlocked: boolean;
+}) {
   if (item.isPaid && (item.price || 0) > 0) {
+    if (isUnlocked) {
+      return (
+        <span className="inline-flex items-center gap-1 rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
+          <Unlock className="h-3 w-3" />
+          Unlocked
+        </span>
+      );
+    }
     return (
       <span className="inline-flex items-center gap-1 rounded border border-[#D99A26]/50 bg-[#FDF6E7] px-2 py-0.5 font-mono-num text-[11px] font-semibold text-[#A66E12]">
         <Lock className="h-3 w-3" />৳{item.price}
@@ -45,10 +75,56 @@ function PriceTag({ item }: { item: NoteOrSuggestionItem }) {
   );
 }
 
-export function NotesPage({ items }: NotesPageProps) {
+export function NotesPage({
+  items,
+  user,
+  profile,
+  entitlements,
+  payments,
+  onNavigate,
+  onPaymentSubmitted,
+}: NotesPageProps) {
   const [category, setCategory] = useState<'All' | NoteCategory>('All');
   const [selectedItem, setSelectedItem] =
     useState<NoteOrSuggestionItem | null>(null);
+  const [payItem, setPayItem] = useState<NoteOrSuggestionItem | null>(null);
+  const [protectedAsset, setProtectedAsset] =
+    useState<ProtectedNoteAsset | null>(null);
+  const [loadingAsset, setLoadingAsset] = useState(false);
+
+  const unlockedNoteIds = useMemo(
+    () =>
+      new Set(
+        entitlements
+          .filter((e) => e.targetType === 'note')
+          .map((e) => e.targetId)
+      ),
+    [entitlements]
+  );
+
+  const pendingNoteIds = useMemo(
+    () =>
+      new Set(
+        payments
+          .filter((p) => p.targetType === 'note' && p.status === 'pending')
+          .map((p) => p.targetId)
+      ),
+    [payments]
+  );
+
+  const handleOpenItem = async (item: NoteOrSuggestionItem) => {
+    setSelectedItem(item);
+    setProtectedAsset(null);
+    if (item.isPaid && (item.price || 0) > 0 && unlockedNoteIds.has(item.id)) {
+      setLoadingAsset(true);
+      try {
+        const asset = await fetchProtectedNoteAsset(item.id);
+        setProtectedAsset(asset);
+      } finally {
+        setLoadingAsset(false);
+      }
+    }
+  };
 
   const filtered =
     category === 'All'
@@ -59,12 +135,16 @@ export function NotesPage({ items }: NotesPageProps) {
   const suggestions = filtered.filter((item) => item.kind === 'suggestion');
 
   const renderCard = (item: NoteOrSuggestionItem, actionLabel: string) => {
-    const hasPdf = Boolean(item.pdfData || item.pdfUrl);
+    const hasPdf = Boolean(item.hasPdf || item.pdfData || item.pdfUrl);
+    const isPaidItem = Boolean(item.isPaid && (item.price || 0) > 0);
+    const isUnlocked = !isPaidItem || unlockedNoteIds.has(item.id);
+    const isPending = isPaidItem && pendingNoteIds.has(item.id);
+
     return (
       <button
         key={item.id}
         type="button"
-        onClick={() => setSelectedItem(item)}
+        onClick={() => handleOpenItem(item)}
         className="group rounded-xl border border-[#E2E6EC] bg-white p-6 text-left transition-all hover:border-[#0B1220]/30 hover:-translate-y-0.5 flex flex-col justify-between gap-4"
       >
         <div className="space-y-2">
@@ -79,7 +159,7 @@ export function NotesPage({ items }: NotesPageProps) {
                   PDF
                 </span>
               )}
-              <PriceTag item={item} />
+              <PriceTag item={item} isUnlocked={isUnlocked} />
             </div>
           </div>
           <h3 className="font-display text-xl font-semibold text-[#0B1220] group-hover:text-[#A66E12] transition-colors leading-snug">
@@ -95,13 +175,29 @@ export function NotesPage({ items }: NotesPageProps) {
         <div className="flex items-center justify-between border-t border-[#E2E6EC] pt-3.5 text-xs font-medium text-[#0B1220]">
           <span className="font-mono-num text-[#64748B]">{item.date}</span>
           <span className="inline-flex items-center gap-1 group-hover:text-[#A66E12]">
-            {item.isPaid && (item.price || 0) > 0 ? 'Buy / Details' : actionLabel}
+            {isPaidItem
+              ? isUnlocked
+                ? 'Open PDF'
+                : isPending
+                ? 'Pending'
+                : 'Buy / Unlock'
+              : actionLabel}
             <ArrowUpRight className="h-3.5 w-3.5" />
           </span>
         </div>
       </button>
     );
   };
+
+  const selectedIsPaid = Boolean(
+    selectedItem?.isPaid && (selectedItem.price || 0) > 0
+  );
+  const selectedIsUnlocked = Boolean(
+    selectedItem && (!selectedIsPaid || unlockedNoteIds.has(selectedItem.id))
+  );
+  const selectedIsPending = Boolean(
+    selectedItem && selectedIsPaid && pendingNoteIds.has(selectedItem.id)
+  );
 
   return (
     <div className="pb-16">
@@ -115,7 +211,7 @@ export function NotesPage({ items }: NotesPageProps) {
             Notes &amp; Suggestion
           </h1>
           <p className="mt-3 font-bn text-base leading-relaxed text-[#475569] max-w-2xl">
-            ক্যাটাগরি নির্বাচন করে অধ্যায়ভিত্তিক সংক্ষিপ্ত নোটস, PDF এবং বোর্ড/সেমিস্টার পরীক্ষার সাজেশন আলাদা সারিতে দেখুন।
+            ক্যাটাগরি নির্বাচন করে অধ্যায়ভিত্তিক সংক্ষিপ্ত নোটস, PDF এবং বোর্ড/সেমিস্টার পরীক্ষার সাজেশন দেখুন। পেইড PDF User Panel থেকে bKash/Nagad/Rocket পেমেন্টে আনলক করা যাবে।
           </p>
         </div>
       </section>
@@ -209,7 +305,11 @@ export function NotesPage({ items }: NotesPageProps) {
         >
           <div
             className={`w-full ${
-              !selectedItem.isPaid && (selectedItem.pdfData || selectedItem.pdfUrl)
+              selectedIsUnlocked &&
+              (selectedItem.pdfData ||
+                selectedItem.pdfUrl ||
+                protectedAsset?.pdfData ||
+                protectedAsset?.pdfUrl)
                 ? 'max-w-4xl'
                 : 'max-w-2xl'
             } max-h-[90vh] flex flex-col rounded-xl bg-white shadow-2xl border border-[#E2E6EC] overflow-hidden`}
@@ -221,7 +321,7 @@ export function NotesPage({ items }: NotesPageProps) {
                     {selectedItem.kind === 'note' ? 'Note' : 'Suggestion'} ·{' '}
                     {selectedItem.category} · {selectedItem.level}
                   </span>
-                  <PriceTag item={selectedItem} />
+                  <PriceTag item={selectedItem} isUnlocked={selectedIsUnlocked} />
                 </div>
                 <h2 className="font-display text-2xl font-semibold text-[#0B1220]">
                   {selectedItem.title}
@@ -247,58 +347,91 @@ export function NotesPage({ items }: NotesPageProps) {
                 </p>
               </div>
 
-              {selectedItem.isPaid && (selectedItem.price || 0) > 0 ? (
+              {selectedIsPaid && !selectedIsUnlocked ? (
                 <div className="rounded-xl border border-[#D99A26]/50 bg-[#FDF6E7] p-5 space-y-4">
                   <div className="flex items-start gap-3">
-                    <Lock className="h-5 w-5 text-[#A66E12] shrink-0 mt-0.5" />
+                    {selectedIsPending ? (
+                      <Clock className="h-5 w-5 text-amber-700 shrink-0 mt-0.5" />
+                    ) : (
+                      <Lock className="h-5 w-5 text-[#A66E12] shrink-0 mt-0.5" />
+                    )}
                     <div className="space-y-1">
                       <p className="text-sm font-semibold text-[#0B1220]">
-                        Premium PDF — Price:{' '}
-                        <span className="font-mono-num text-[#A66E12]">
-                          ৳{selectedItem.price}
-                        </span>
+                        {selectedIsPending
+                          ? 'Pending (যাচাই চলছে)'
+                          : `Premium PDF — Price: ৳${selectedItem.price}`}
                       </p>
                       <p className="font-bn text-sm text-[#334155] leading-relaxed">
-                        এই সম্পূর্ণ নোট/সাজেশন PDF টি সংগ্রহ করতে নিচের WhatsApp অথবা Email বাটনে ক্লিক করে অর্ডার করুন। পেমেন্ট নিশ্চিত হলে সম্পূর্ণ PDF লিংক পাঠানো হবে।
+                        {selectedIsPending
+                          ? 'আপনার পেমেন্ট রিকোয়েস্ট জমা আছে। অ্যাডমিন Approve করলেই এই PDF স্বয়ংক্রিয়ভাবে আনলক হয়ে যাবে।'
+                          : 'এই PDF এর আসল লিংক সুরক্ষিত রাখা হয়েছে। bKash / Nagad / Rocket-এ পেমেন্ট করে অ্যাপ্রুভ হলেই সরাসরি আনলক হবে।'}
                       </p>
                     </div>
                   </div>
                   <div className="flex flex-wrap gap-2.5">
+                    {!selectedIsPending && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!user || !user.emailVerified || !profile) {
+                            setSelectedItem(null);
+                            onNavigate('portal');
+                            return;
+                          }
+                          setPayItem(selectedItem);
+                        }}
+                        className="inline-flex items-center gap-2 rounded-md bg-[#0B1220] px-4 py-2 text-xs sm:text-sm font-semibold text-white hover:bg-[#1E293B]"
+                      >
+                        {user && user.emailVerified
+                          ? `Pay Now (৳${selectedItem.price})`
+                          : 'Login to User Panel & Buy'}
+                      </button>
+                    )}
                     <a
                       href={`https://wa.me/${SITE_INFO.whatsappIntl}?text=${encodeURIComponent(
-                        `Hello, I want to purchase "${selectedItem.title}" (${selectedItem.category}) — Price: ৳${selectedItem.price}.`
+                        `Hello, I need help regarding "${selectedItem.title}" (৳${selectedItem.price}).`
                       )}`}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="inline-flex items-center gap-2 rounded-md bg-[#16A34A] px-4 py-2 text-xs sm:text-sm font-medium text-white hover:bg-[#15803D]"
                     >
                       <MessageCircle className="h-4 w-4" />
-                      Order via WhatsApp (৳{selectedItem.price})
-                    </a>
-                    <a
-                      href={`mailto:${SITE_INFO.email}?subject=${encodeURIComponent(
-                        `Purchase Request: ${selectedItem.title} (৳${selectedItem.price})`
-                      )}&body=${encodeURIComponent(
-                        `I would like to buy "${selectedItem.title}" (${selectedItem.level}). Price: ৳${selectedItem.price}.`
-                      )}`}
-                      target="_top"
-                      className="inline-flex items-center gap-2 rounded-md border border-[#CBD5E1] bg-white px-4 py-2 text-xs sm:text-sm font-medium text-[#0B1220] hover:bg-[#F8F9FB]"
-                    >
-                      <Mail className="h-4 w-4 text-[#A66E12]" />
-                      Request via Email
+                      WhatsApp Support
                     </a>
                   </div>
                 </div>
               ) : (
                 <>
-                  {(selectedItem.pdfData || selectedItem.pdfUrl) && (
-                    <PdfViewerBlock
-                      pdfUrl={selectedItem.pdfUrl}
-                      pdfData={selectedItem.pdfData}
-                      pdfName={selectedItem.pdfName || `${selectedItem.title}.pdf`}
-                      title={selectedItem.title}
-                    />
+                  {loadingAsset && (
+                    <div className="flex items-center gap-2 text-sm text-[#64748B]">
+                      <Loader2 className="h-4 w-4 animate-spin text-[#A66E12]" />
+                      Loading unlocked PDF...
+                    </div>
                   )}
+
+                  {selectedIsPaid &&
+                    (protectedAsset?.pdfData || protectedAsset?.pdfUrl) && (
+                      <PdfViewerBlock
+                        pdfUrl={protectedAsset.pdfUrl}
+                        pdfData={protectedAsset.pdfData}
+                        pdfName={
+                          protectedAsset.pdfName || `${selectedItem.title}.pdf`
+                        }
+                        title={selectedItem.title}
+                      />
+                    )}
+
+                  {!selectedIsPaid &&
+                    (selectedItem.pdfData || selectedItem.pdfUrl) && (
+                      <PdfViewerBlock
+                        pdfUrl={selectedItem.pdfUrl}
+                        pdfData={selectedItem.pdfData}
+                        pdfName={
+                          selectedItem.pdfName || `${selectedItem.title}.pdf`
+                        }
+                        title={selectedItem.title}
+                      />
+                    )}
 
                   {selectedItem.points.length > 0 && (
                     <div className="divide-y divide-[#E2E6EC] rounded-lg border border-[#E2E6EC]">
@@ -330,7 +463,7 @@ export function NotesPage({ items }: NotesPageProps) {
               )}
 
               <div className="flex justify-end gap-2.5 border-t border-[#E2E6EC] pt-4 print-hidden">
-                {!(selectedItem.isPaid && (selectedItem.price || 0) > 0) && (
+                {selectedIsUnlocked && (
                   <button
                     type="button"
                     onClick={() => window.print()}
@@ -352,6 +485,23 @@ export function NotesPage({ items }: NotesPageProps) {
           </div>
         </div>
       )}
+
+      {/* Manual Payment Modal for Paid PDF Note */}
+      {payItem && user && profile && (
+        <PaymentModal
+          user={user}
+          profile={profile}
+          targetType="note"
+          targetId={payItem.id}
+          targetTitle={payItem.title}
+          amount={payItem.price || 0}
+          onClose={() => setPayItem(null)}
+          onSubmitted={(payment) => {
+            onPaymentSubmitted(payment);
+          }}
+        />
+      )}
     </div>
   );
 }
+
