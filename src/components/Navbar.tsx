@@ -1,9 +1,11 @@
-import { ChevronDown, Menu, Search, X } from 'lucide-react';
+import { ChevronDown, Menu, Search, User, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { MORE_MENU_ITEMS, PageView, SITE_INFO } from '../data/siteData';
 
 interface NavbarProps {
   currentPage: PageView;
+  isSignedIn?: boolean;
+  userLabel?: string;
   onNavigate: (page: PageView, sectionId?: string) => void;
   onOpenSearch: () => void;
   onOpenRegister: () => void;
@@ -11,6 +13,8 @@ interface NavbarProps {
 
 export function Navbar({
   currentPage,
+  isSignedIn = false,
+  userLabel,
   onNavigate,
   onOpenSearch,
   onOpenRegister,
@@ -183,7 +187,7 @@ export function Navbar({
           </button>
         </nav>
 
-        {/* Zone 3: Primary action */}
+        {/* Zone 3: Primary action + Profile icon (/portal) */}
         <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
@@ -199,6 +203,27 @@ export function Navbar({
             className="hidden sm:inline-flex whitespace-nowrap shrink-0 items-center justify-center rounded-md bg-[#0B1220] px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[#1E293B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D99A26] focus-visible:ring-offset-2"
           >
             Register Now
+          </button>
+          <button
+            type="button"
+            onClick={() => handleNav('portal')}
+            aria-label={isSignedIn ? `User Panel (${userLabel || 'Signed in'})` : 'Sign In / Sign Up — User Panel'}
+            title={isSignedIn ? `User Panel · ${userLabel || 'Signed in'}` : 'Sign In / Sign Up'}
+            className={`relative flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-full border transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D99A26] ${
+              currentPage === 'portal'
+                ? 'border-[#D99A26] bg-[#FDF6E7] text-[#A66E12]'
+                : isSignedIn
+                ? 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                : 'border-[#CBD5E1] bg-white text-[#0B1220] hover:border-[#D99A26] hover:bg-[#FDF6E7] hover:text-[#A66E12]'
+            }`}
+          >
+            <User className="h-4.5 w-4.5" />
+            {isSignedIn && (
+              <span
+                aria-hidden="true"
+                className="absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-emerald-500 ring-2 ring-white"
+              />
+            )}
           </button>
           <button
             type="button"
@@ -296,16 +321,24 @@ export function Navbar({
               )}
             </div>
 
-            <div className="pt-3">
+            <div className="pt-3 flex gap-2">
               <button
                 type="button"
                 onClick={() => {
                   setMobileOpen(false);
                   onOpenRegister();
                 }}
-                className="w-full rounded-md bg-[#0B1220] px-4 py-2.5 text-sm font-medium text-white hover:bg-[#1E293B]"
+                className="flex-1 rounded-md bg-[#0B1220] px-4 py-2.5 text-sm font-medium text-white hover:bg-[#1E293B]"
               >
                 Register Now
+              </button>
+              <button
+                type="button"
+                onClick={() => handleNav('portal')}
+                className="inline-flex items-center justify-center gap-1.5 rounded-md border border-[#CBD5E1] bg-white px-4 py-2.5 text-sm font-medium text-[#0B1220] hover:bg-[#F8F9FB]"
+              >
+                <User className="h-4 w-4 text-[#A66E12]" />
+                {isSignedIn ? 'Account' : 'Sign In'}
               </button>
             </div>
           </div>
