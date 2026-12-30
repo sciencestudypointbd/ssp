@@ -55,10 +55,6 @@ import {
   savePendingAdmissionInFirestore,
 } from './lib/firebaseService';
 import {
-  sendAdmissionToSheet,
-  sendRegistrationToSheet,
-} from './lib/googleSheets';
-import {
   fetchUserEntitlements,
   fetchUserPayments,
   verifySessionMatchesDevice,
@@ -202,12 +198,10 @@ export default function App() {
     subject?: string;
   }>({ open: false, programId: 'hsc' });
 
-  // Duplicate check + sequential SSP-REG-YYYY-XXXX transaction + existing Google Sheets POST
+  // Duplicate check + sequential SSP-REG-YYYY-XXXX transaction (Firestore-only)
   const handleSaveRegistration = async (
     record: SavedRegistration
   ): Promise<{
-    syncedToSheet: boolean;
-    sheetError?: string;
     duplicate?: boolean;
     existingRegNo?: string;
     regNo?: string;
@@ -227,29 +221,15 @@ export default function App() {
 
       if (txResult.duplicate && txResult.existingRegNo) {
         return {
-          syncedToSheet: false,
           duplicate: true,
           existingRegNo: txResult.existingRegNo,
         };
       }
 
       const finalRecord: SavedRegistration = txResult.record!;
-      try {
-        await sendRegistrationToSheet(finalRecord);
-        return { syncedToSheet: true, regNo: finalRecord.refId };
-      } catch (sheetErr) {
-        return {
-          syncedToSheet: false,
-          regNo: finalRecord.refId,
-          sheetError:
-            sheetErr instanceof Error
-              ? sheetErr.message
-              : 'Could not reach Google Sheets right now.',
-        };
-      }
+      return { regNo: finalRecord.refId };
     } catch (err) {
       return {
-        syncedToSheet: false,
         firestoreError:
           err instanceof Error
             ? err.message
@@ -258,39 +238,23 @@ export default function App() {
     }
   };
 
-  // Saves Pending admission (+ <=60KB photo Base64) to Firestore and preserves Sheets POST
+  // Saves Pending admission (+ <=60KB photo Base64) directly to Firestore
   const handleSubmitAdmission = async (
     record: AdmissionRecord
   ): Promise<{
-    syncedToSheet: boolean;
-    sheetError?: string;
     savedToFirestore?: boolean;
     firestoreError?: string;
   }> => {
     try {
       await savePendingAdmissionInFirestore(record);
+      return { savedToFirestore: true };
     } catch (err) {
       return {
-        syncedToSheet: false,
         savedToFirestore: false,
         firestoreError:
           err instanceof Error
             ? err.message
             : 'Firestore-এ ভর্তির আবেদন সেভ করা যায়নি।',
-      };
-    }
-
-    try {
-      await sendAdmissionToSheet(record);
-      return { syncedToSheet: true, savedToFirestore: true };
-    } catch (err) {
-      return {
-        syncedToSheet: false,
-        savedToFirestore: true,
-        sheetError:
-          err instanceof Error
-            ? err.message
-            : 'Could not reach Google Sheets right now.',
       };
     }
   };
@@ -350,6 +314,8 @@ export default function App() {
     <div className="min-h-screen flex flex-col bg-[#F8F9FB] text-[#0F172A]">
       <Navbar
         currentPage={currentPage}
+        isSignedIn={Boolean(studentUser)}
+        userLabel={studentProfile?.studentName || studentUser?.email || ''}
         onNavigate={handleNavigate}
         onOpenSearch={() => setSearchOpen(true)}
         onOpenRegister={() => openRegister('hsc')}
