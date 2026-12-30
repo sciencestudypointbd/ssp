@@ -723,11 +723,13 @@ export function ResourceModal({
 
 /* ---------- 5. Global Search Modal ---------- */
 export function SearchModal({
+  courses = ALL_COURSES,
   onClose,
   onSelectCourse,
   onSelectResource,
   onNavigate,
 }: {
+  courses?: CourseItem[];
   onClose: () => void;
   onSelectCourse: (course: CourseItem) => void;
   onSelectResource: (res: StudyResource) => void;
@@ -751,7 +753,7 @@ export function SearchModal({
 
   const matchedCourses = useMemo(
     () =>
-      ALL_COURSES.filter(
+      courses.filter(
         (c) =>
           !q ||
           c.title.toLowerCase().includes(q) ||
@@ -759,7 +761,7 @@ export function SearchModal({
           c.programTitle.toLowerCase().includes(q) ||
           c.topics.some((t) => t.toLowerCase().includes(q))
       ).slice(0, 6),
-    [q]
+    [courses, q]
   );
 
   const matchedResources = useMemo(
