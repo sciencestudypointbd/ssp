@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { ArrowRight, ArrowUpRight, Bell, MessageCircle } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, Bell, FileText, MessageCircle, Pin } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AboutPage } from './components/AboutPage';
 import { AdminPanel } from './components/AdminPanel';
@@ -37,11 +37,13 @@ import {
 import {
   getInitialContentSnapshot,
   getLatestNotices,
+  mergeNotesWithDefaults,
 } from './lib/contentStore';
 import {
   fetchNotesFromFirestore,
   fetchNoticesFromFirestore,
   fetchPresentationsFromFirestore,
+  fetchSiteConfigFromFirestore,
   registerStudentWithTransaction,
   savePendingAdmissionInFirestore,
 } from './lib/firebaseService';
@@ -95,13 +97,18 @@ export default function App() {
   const [notesAndSuggestions, setNotesAndSuggestions] = useState(
     initialContent.notesAndSuggestions
   );
+  const [pinnedPresentationIds, setPinnedPresentationIds] = useState<string[]>([]);
 
   const syncPublicContent = useCallback(async () => {
-    const [remoteNotices, remotePresentations, remoteNotes] = await Promise.all([
-      fetchNoticesFromFirestore(),
-      fetchPresentationsFromFirestore(),
-      fetchNotesFromFirestore(),
-    ]);
+    const [remoteNotices, remotePresentations, remoteNotes, siteConfig] =
+      await Promise.all([
+        fetchNoticesFromFirestore(),
+        fetchPresentationsFromFirestore(),
+        fetchNotesFromFirestore(),
+        fetchSiteConfigFromFirestore(),
+      ]);
+
+    setPinnedPresentationIds(siteConfig.pinnedPresentationIds);
 
     if (remoteNotices.length > 0) {
       setNotices(remoteNotices.filter((item) => item.published !== false));
@@ -115,14 +122,13 @@ export default function App() {
       setPresentations(initialContent.presentations);
     }
 
-    if (remoteNotes.length > 0) {
-      setNotesAndSuggestions([
-        ...remoteNotes,
-        ...initialContent.notesAndSuggestions,
-      ]);
-    } else {
-      setNotesAndSuggestions(initialContent.notesAndSuggestions);
-    }
+    setNotesAndSuggestions(
+      mergeNotesWithDefaults(
+        remoteNotes,
+        initialContent.notesAndSuggestions,
+        siteConfig.hiddenNoteIds
+      )
+    );
   }, [initialContent]);
 
   useEffect(() => {
@@ -479,29 +485,36 @@ export default function App() {
                         className="group flex w-full flex-col gap-1.5 px-6 py-4 text-left transition-colors hover:bg-[#F8F9FB] sm:flex-row sm:items-center sm:justify-between"
                       >
                         <div className="min-w-0 space-y-0.5">
-                          <p className="font-bn text-[15px] font-semibold text-[#0B1220] group-hover:text-[#A66E12] transition-colors truncate">
-                            {notice.bnTitle}
+                          <p className="font-bn text-[15px] font-semibold text-[#0B1220] group-hover:text-[#A66E12] transition-colors truncate flex items-center gap-2">
+                            {notice.pinned && (
+                              <Pin className="h-3.5 w-3.5 shrink-0 fill-[#D99A26] text-[#A66E12]" />
+                            )}
+                            <span className="truncate">{notice.bnTitle}</span>
                           </p>
-                          <p className="text-xs text-[#64748B]">
+                          <p className="text-xs text-[#64748B] flex flex-wrap items-center gap-x-1.5">
+                            {notice.pinned && (
+                              <span className="text-[#A66E12] font-semibold">
+                                Pinned ·
+                              </span>
+                            )}
                             <span>{notice.category}</span>
-                            <span className="mx-1.5" aria-hidden="true">
-                              ·
-                            </span>
+                            <span aria-hidden="true">·</span>
                             <span className="font-mono-num">{notice.date}</span>
+                            {(notice.pdfData || notice.pdfUrl) && (
+                              <span className="inline-flex items-center gap-1 rounded bg-[#FDF6E7] px-1.5 py-0.5 text-[10px] font-semibold text-[#A66E12] border border-[#D99A26]/30">
+                                <FileText className="h-3 w-3" />
+                                PDF
+                              </span>
+                            )}
                             {notice.isIntro && (
-                              <>
-                                <span className="mx-1.5" aria-hidden="true">
-                                  ·
-                                </span>
-                                <span className="text-[#A66E12] font-medium">
-                                  Introductory
-                                </span>
-                              </>
+                              <span className="text-[#A66E12] font-medium">
+                                · Introductory
+                              </span>
                             )}
                           </p>
                         </div>
                         <span className="inline-flex items-center gap-1 text-xs font-medium text-[#0B1220] shrink-0 group-hover:text-[#A66E12]">
-                          Read
+                          {notice.pdfData || notice.pdfUrl ? 'Open PDF' : 'Read'}
                           <ArrowUpRight className="h-3.5 w-3.5" />
                         </span>
                       </button>
@@ -653,7 +666,10 @@ export default function App() {
         )}
 
         {currentPage === 'presentations' && (
-          <PresentationPage presentations={presentations} />
+          <PresentationPage
+            presentations={presentations}
+            pinnedIds={pinnedPresentationIds}
+          />
         )}
 
         {currentPage === 'notes' && <NotesPage items={notesAndSuggestions} />}
