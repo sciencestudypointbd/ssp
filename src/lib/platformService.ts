@@ -526,6 +526,89 @@ export async function submitManualPayment(params: {
   }
 }
 
+export async function resubmitRejectedPayment(params: {
+  user: User;
+  existingPayment: PaymentRequest;
+  method: PaymentMethod;
+  senderPhone: string;
+  txId: string;
+}): Promise<PaymentRequest> {
+  if (!params.user.emailVerified) {
+    throw new Error('পেমেন্ট পুনরায় সাবমিট করার আগে ইমেইল ভেরিফিকেশন সম্পন্ন করুন।');
+  }
+  const cleanPhone = normalizePhone(params.senderPhone);
+  const cleanTxId = normalizeTxId(params.txId);
+
+  if (cleanPhone.length < 8) {
+    throw new Error('সঠিক প্রেরক মোবাইল নম্বর (Sender Phone) লিখুন।');
+  }
+  if (cleanTxId.length < 4) {
+    throw new Error('সঠিক Transaction ID (TxID) লিখুন।');
+  }
+
+  const oldTxId = normalizeTxId(params.existingPayment.txId);
+  const paymentRef = doc(db, PLATFORM_COLLECTIONS.payments, params.existingPayment.id);
+  const newTxRef = doc(db, PLATFORM_COLLECTIONS.txIndex, cleanTxId);
+  const nowMs = Date.now();
+  const submittedAt = formatNowDisplay();
+
+  const updatedPayment: PaymentRequest = {
+    ...params.existingPayment,
+    method: params.method,
+    senderPhone: cleanPhone,
+    txId: cleanTxId,
+    status: 'pending',
+    rejectReason: '',
+    submittedAt,
+    createdAtMs: nowMs,
+  };
+
+  try {
+    await runTransaction(db, async (tx) => {
+      if (cleanTxId !== oldTxId) {
+        const existingTx = await tx.get(newTxRef);
+        if (
+          existingTx.exists() &&
+          existingTx.data()?.paymentId !== params.existingPayment.id
+        ) {
+          throw new Error(
+            `এই Transaction ID (${cleanTxId}) ইতিমধ্যেই অন্য পেমেন্টে ব্যবহার করা হয়েছে।`
+          );
+        }
+        tx.set(newTxRef, {
+          txId: cleanTxId,
+          userId: params.user.uid,
+          paymentId: params.existingPayment.id,
+          createdAtMs: nowMs,
+        });
+      }
+
+      tx.update(paymentRef, {
+        method: params.method,
+        senderPhone: cleanPhone,
+        txId: cleanTxId,
+        status: 'pending',
+        rejectReason: '',
+        submittedAt,
+        createdAtMs: nowMs,
+        updatedAt: serverTimestamp(),
+      });
+    });
+
+    return updatedPayment;
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg.includes('ইতিমধ্যেই')) throw err;
+    throw new Error(
+      formatFirestoreError(
+        err,
+        OperationType.UPDATE,
+        `${PLATFORM_COLLECTIONS.payments}/${params.existingPayment.id}`
+      )
+    );
+  }
+}
+
 export async function fetchUserPayments(uid: string): Promise<PaymentRequest[]> {
   try {
     const q = query(
