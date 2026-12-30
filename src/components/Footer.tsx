@@ -168,9 +168,18 @@ export function Footer({ onNavigate }: FooterProps) {
             © {new Date().getFullYear()} {SITE_INFO.brandName}. All rights
             reserved.
           </p>
-          <p>
-            Founded by {SITE_INFO.instructorName} · {SITE_INFO.instructorDegree}
-          </p>
+          <div className="flex items-center gap-4">
+            <p>
+              Founded by {SITE_INFO.instructorName} · {SITE_INFO.instructorDegree}
+            </p>
+            <button
+              type="button"
+              onClick={() => onNavigate('admin')}
+              className="text-[11px] text-[#64748B] hover:text-[#D99A26] transition-colors underline-offset-4 hover:underline"
+            >
+              Admin
+            </button>
+          </div>
         </div>
       </div>
     </footer>
