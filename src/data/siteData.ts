@@ -5,6 +5,8 @@ export type PageView =
   | 'projects'
   | 'presentations'
   | 'notes'
+  | 'exams'
+  | 'portal'
   | 'about'
   | 'notices'
   | 'admin';
@@ -28,6 +30,18 @@ export const MORE_MENU_ITEMS: MoreMenuItem[] = [
     label: 'Notes & Suggestion',
     bnLabel: 'নোটস ও সাজেশন',
     description: 'ক্যাটাগরি অনুযায়ী অধ্যায়ভিত্তিক নোট ও পরীক্ষার সাজেশন',
+  },
+  {
+    id: 'exams',
+    label: 'Exam Hub',
+    bnLabel: 'পরীক্ষা কেন্দ্র',
+    description: 'ফ্রি ও পেইড MCQ/CQ মডেল টেস্ট, সময়সূচি ও ফলাফল',
+  },
+  {
+    id: 'portal',
+    label: 'User Panel',
+    bnLabel: 'শিক্ষার্থী প্যানেল',
+    description: 'লগইন, পেমেন্ট স্ট্যাটাস, আনলক করা PDF ও পরীক্ষার রেজাল্ট',
   },
 ];
 
@@ -151,9 +165,145 @@ export interface NoteOrSuggestionItem {
   pdfUrl?: string;
   pdfData?: string;
   pdfName?: string;
+  hasPdf?: boolean;
   isPaid?: boolean;
   price?: number;
   createdAtMs?: number;
+}
+
+export type PaymentMethod = 'bKash' | 'Nagad' | 'Rocket';
+export type PaymentTargetType = 'note' | 'exam';
+export type PaymentStatus = 'pending' | 'approved' | 'rejected';
+
+export interface UserProfile {
+  uid: string;
+  email: string;
+  studentName: string;
+  regNo: string;
+  phone: string;
+  admissionRoll?: string;
+  activeSessionId: string;
+  activeDeviceInfo?: string;
+  activeAtMs?: number;
+  createdAtMs: number;
+}
+
+export interface PaymentRequest {
+  id: string;
+  userId: string;
+  userEmail: string;
+  studentName: string;
+  regNo: string;
+  targetType: PaymentTargetType;
+  targetId: string;
+  targetTitle: string;
+  studentClass?: 'SSC' | 'HSC' | 'All';
+  subject?: string;
+  amount: number;
+  method: PaymentMethod;
+  senderPhone: string;
+  txId: string;
+  status: PaymentStatus;
+  rejectReason?: string;
+  submittedAt: string;
+  reviewedAt?: string;
+  createdAtMs: number;
+}
+
+export interface UserEntitlement {
+  id: string; // `${uid}__${targetType}__${targetId}`
+  userId: string;
+  targetType: PaymentTargetType;
+  targetId: string;
+  targetTitle: string;
+  studentClass?: 'SSC' | 'HSC' | 'All';
+  subject?: string;
+  paymentId: string;
+  unlockedAtMs: number;
+}
+
+export interface ProtectedNoteAsset {
+  noteId: string;
+  pdfUrl?: string;
+  pdfData?: string;
+  pdfName?: string;
+  updatedAtMs: number;
+}
+
+export interface ExamCategory {
+  id: string;
+  name: string;
+  bnName: string;
+  studentClass: 'SSC' | 'HSC' | 'All';
+  subject: string;
+  isPaid: boolean;
+  price: number;
+  description: string;
+  createdAtMs?: number;
+}
+
+export interface McqQuestion {
+  id: string;
+  question: string;
+  options: [string, string, string, string];
+  correctIndex: number; // 0..3
+  marks: number;
+  explanation?: string;
+}
+
+export interface CqQuestion {
+  id: string;
+  prompt: string;
+  marks: number;
+  subQuestions?: string;
+}
+
+export type ExamType = 'MCQ' | 'CQ';
+
+export interface ExamItem {
+  id: string;
+  title: string;
+  bnTitle: string;
+  categoryId: string;
+  categoryName: string;
+  studentClass: 'SSC' | 'HSC' | 'All';
+  subject: string;
+  type: ExamType;
+  isPaid: boolean;
+  price: number;
+  durationMinutes: number;
+  totalMarks: number;
+  published: boolean;
+  isDemo?: boolean;
+  mcqQuestions?: McqQuestion[];
+  cqQuestions?: CqQuestion[];
+  createdAtMs: number;
+}
+
+export interface ExamSubmission {
+  id: string;
+  examId: string;
+  examTitle: string;
+  examType: ExamType;
+  categoryId: string;
+  studentClass: 'SSC' | 'HSC' | 'All';
+  subject: string;
+  isPaid: boolean;
+  userId?: string;
+  regNo: string;
+  admissionRoll?: string;
+  studentName: string;
+  mcqAnswers?: Record<string, number>;
+  cqAnswers?: Record<string, string>;
+  cqPhotoBase64?: string;
+  obtainedMarks: number;
+  totalMarks: number;
+  correctCount?: number;
+  wrongCount?: number;
+  status: 'graded' | 'pending-review';
+  feedback?: string;
+  submittedAt: string;
+  createdAtMs: number;
 }
 
 export interface SavedRegistration {
