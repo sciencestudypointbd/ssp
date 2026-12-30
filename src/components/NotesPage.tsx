@@ -36,7 +36,7 @@ export function NotesPage({ items }: NotesPageProps) {
     <div className="pb-16">
       {/* Header */}
       <section className="border-b border-[#E2E6EC] bg-white physics-grid">
-        <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6 lg:px-8 lg:py-16">
+        <div className="mx-auto max-w-[1440px] px-4 py-12 sm:px-6 lg:px-8 lg:py-16">
           <p className="text-xs font-medium tracking-wide text-[#A66E12]">
             More · Study Archive · {SITE_INFO.shortName}
           </p>
@@ -49,7 +49,7 @@ export function NotesPage({ items }: NotesPageProps) {
         </div>
       </section>
 
-      <section className="mx-auto max-w-6xl px-4 pt-10 sm:px-6 lg:px-8 space-y-12">
+      <section className="mx-auto max-w-[1440px] px-4 pt-10 sm:px-6 lg:px-8 space-y-12">
         {/* Category Filter */}
         <div className="inline-flex flex-wrap gap-1 rounded-lg bg-[#E2E6EC]/60 p-1">
           {NOTE_CATEGORIES.map((cat) => (
