@@ -1,0 +1,799 @@
+import {
+  addDoc,
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  orderBy,
+  query,
+  runTransaction,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+} from 'firebase/firestore';
+import {
+  AdmissionRecord,
+  NoteOrSuggestionItem,
+  NoticeItem,
+  PresentationItem,
+  ProgramId,
+  SavedRegistration,
+} from '../data/siteData';
+import { db, formatFirestoreError, OperationType } from './firebase';
+import { APPS_SCRIPT_URL } from './googleSheets';
+
+export const MAX_PHOTO_BYTES = 60 * 1024; // 60 KB strict limit
+
+export const COLLECTIONS = {
+  notices: 'notices',
+  presentations: 'presentations',
+  notes: 'notes',
+  registrations: 'registrations',
+  admissions: 'admissions',
+  phoneIndex: 'phoneIndex',
+  counters: 'counters',
+} as const;
+
+export function normalizePhone(raw: string): string {
+  const digits = raw.replace(/\D/g, '');
+  if (digits.startsWith('880') && digits.length === 13) {
+    return digits.slice(2); // 01XXXXXXXXX
+  }
+  if (digits.startsWith('88') && digits.length === 12) {
+    return digits.slice(2);
+  }
+  return digits;
+}
+
+export function isSafeHttpUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url.trim());
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+export function getBase64ByteSize(dataUrl: string): number {
+  const base64Part = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
+  const padding = base64Part.endsWith('==')
+    ? 2
+    : base64Part.endsWith('=')
+    ? 1
+    : 0;
+  return Math.max(0, Math.floor((base64Part.length * 3) / 4) - padding);
+}
+
+/**
+ * Validates and compresses any uploaded student photo to strictly <= 60 KB Base64 JPEG.
+ * Automatically resizes large photos and reports whether compression occurred.
+ */
+export async function compressImageToMax60KB(file: File): Promise<{
+  dataUrl: string;
+  sizeBytes: number;
+  originalBytes: number;
+  wasResized: boolean;
+}> {
+  const allowed = ['image/jpeg', 'image/png', 'image/webp'];
+  if (!allowed.includes(file.type)) {
+    throw new Error('শুধুমাত্র JPG, PNG অথবা WEBP ছবি আপলোড করা যাবে।');
+  }
+
+  const originalBytes = file.size;
+
+  // Read original file as Data URL
+  const originalDataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error('ছবি পড়া যায়নি। আবার চেষ্টা করুন।'));
+    reader.readAsDataURL(file);
+  });
+
+  if (originalBytes <= MAX_PHOTO_BYTES) {
+    const actualBytes = getBase64ByteSize(originalDataUrl);
+    if (actualBytes <= MAX_PHOTO_BYTES) {
+      return {
+        dataUrl: originalDataUrl,
+        sizeBytes: actualBytes,
+        originalBytes,
+        wasResized: false,
+      };
+    }
+  }
+
+  // Load image into canvas for auto-resize & iterative compression
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const element = new Image();
+    element.onload = () => resolve(element);
+    element.onerror = () => reject(new Error('সঠিক ইমেজ ফাইল নির্বাচন করুন।'));
+    element.src = originalDataUrl;
+  });
+
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('ব্রাউজার ইমেজ রিসাইজ সমর্থন করছে না।');
+  }
+
+  const maxDims = [600, 480, 400, 320, 260, 220];
+  const qualities = [0.82, 0.72, 0.62, 0.52, 0.42, 0.34];
+
+  for (const maxDim of maxDims) {
+    const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+    const width = Math.max(1, Math.round(img.width * scale));
+    const height = Math.max(1, Math.round(img.height * scale));
+    canvas.width = width;
+    canvas.height = height;
+
+    // White background so transparent PNGs convert cleanly to JPEG
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, width, height);
+    ctx.drawImage(img, 0, 0, width, height);
+
+    for (const q of qualities) {
+      const candidate = canvas.toDataURL('image/jpeg', q);
+      const bytes = getBase64ByteSize(candidate);
+      if (bytes <= MAX_PHOTO_BYTES) {
+        return {
+          dataUrl: candidate,
+          sizeBytes: bytes,
+          originalBytes,
+          wasResized: true,
+        };
+      }
+    }
+  }
+
+  throw new Error(
+    'ছবিটি ৬০ কেবির নিচে আনা সম্ভব হয়নি। অনুগ্রহ করে আরও ছোট একটি পাসপোর্ট সাইজ ছবি নির্বাচন করুন।'
+  );
+}
+
+/* ==================== PUBLIC READERS ==================== */
+
+export async function fetchNoticesFromFirestore(): Promise<NoticeItem[]> {
+  try {
+    const q = query(
+      collection(db, COLLECTIONS.notices),
+      orderBy('createdAtMs', 'desc'),
+      limit(100)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => ({
+      ...(d.data() as Omit<NoticeItem, 'id'>),
+      id: d.id,
+    }));
+  } catch (err) {
+    console.warn(formatFirestoreError(err, OperationType.LIST, COLLECTIONS.notices));
+    return [];
+  }
+}
+
+export async function fetchPresentationsFromFirestore(): Promise<PresentationItem[]> {
+  try {
+    const q = query(
+      collection(db, COLLECTIONS.presentations),
+      orderBy('createdAtMs', 'desc'),
+      limit(100)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => ({
+      ...(d.data() as Omit<PresentationItem, 'id'>),
+      id: d.id,
+    }));
+  } catch (err) {
+    console.warn(
+      formatFirestoreError(err, OperationType.LIST, COLLECTIONS.presentations)
+    );
+    return [];
+  }
+}
+
+export async function fetchNotesFromFirestore(): Promise<NoteOrSuggestionItem[]> {
+  try {
+    const q = query(
+      collection(db, COLLECTIONS.notes),
+      orderBy('createdAtMs', 'desc'),
+      limit(150)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => ({
+      ...(d.data() as Omit<NoteOrSuggestionItem, 'id'>),
+      id: d.id,
+    }));
+  } catch (err) {
+    console.warn(formatFirestoreError(err, OperationType.LIST, COLLECTIONS.notes));
+    return [];
+  }
+}
+
+/* ==================== ADMIN CRUD: NOTICES ==================== */
+
+export async function saveNoticeInFirestore(
+  notice: Omit<NoticeItem, 'id'>,
+  existingId?: string
+): Promise<NoticeItem> {
+  const payload = {
+    title: notice.title.trim(),
+    bnTitle: notice.bnTitle.trim(),
+    category: notice.category,
+    date: notice.date.trim(),
+    contentBn: notice.contentBn.trim(),
+    author: notice.author.trim() || 'Md. Nazmul Huda',
+    isIntro: Boolean(notice.isIntro),
+    published: notice.published !== false,
+    createdAtMs: notice.createdAtMs || Date.now(),
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    if (existingId) {
+      await updateDoc(doc(db, COLLECTIONS.notices, existingId), payload);
+      return { ...notice, ...payload, id: existingId };
+    }
+    const docRef = await addDoc(collection(db, COLLECTIONS.notices), {
+      ...payload,
+      createdAt: serverTimestamp(),
+    });
+    return { ...notice, ...payload, id: docRef.id };
+  } catch (err) {
+    throw new Error(
+      formatFirestoreError(
+        err,
+        existingId ? OperationType.UPDATE : OperationType.CREATE,
+        `${COLLECTIONS.notices}/${existingId || ''}`
+      )
+    );
+  }
+}
+
+export async function deleteNoticeInFirestore(id: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, COLLECTIONS.notices, id));
+  } catch (err) {
+    throw new Error(
+      formatFirestoreError(err, OperationType.DELETE, `${COLLECTIONS.notices}/${id}`)
+    );
+  }
+}
+
+/* ==================== ADMIN CRUD: PRESENTATIONS ==================== */
+
+export async function savePresentationInFirestore(
+  item: Omit<PresentationItem, 'id'>,
+  existingId?: string
+): Promise<PresentationItem> {
+  if (item.source === 'link' && item.externalUrl && !isSafeHttpUrl(item.externalUrl)) {
+    throw new Error('শুধুমাত্র সঠিক http:// বা https:// লিংক যুক্ত করুন।');
+  }
+
+  const payload = {
+    title: item.title.trim(),
+    bnTitle: (item.bnTitle || item.title).trim(),
+    topic: item.topic,
+    topicBn: item.topicBn,
+    level: item.level.trim() || 'SSC & HSC',
+    summary: item.summary.trim(),
+    date: item.date.trim(),
+    source: item.source,
+    htmlContent: item.source === 'html-upload' ? item.htmlContent || '' : '',
+    externalUrl: item.source === 'link' ? (item.externalUrl || '').trim() : '',
+    createdAtMs: item.createdAtMs || Date.now(),
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    if (existingId) {
+      await updateDoc(doc(db, COLLECTIONS.presentations, existingId), payload);
+      return { ...item, ...payload, id: existingId };
+    }
+    const docRef = await addDoc(collection(db, COLLECTIONS.presentations), {
+      ...payload,
+      createdAt: serverTimestamp(),
+    });
+    return { ...item, ...payload, id: docRef.id };
+  } catch (err) {
+    throw new Error(
+      formatFirestoreError(
+        err,
+        existingId ? OperationType.UPDATE : OperationType.CREATE,
+        `${COLLECTIONS.presentations}/${existingId || ''}`
+      )
+    );
+  }
+}
+
+export async function deletePresentationInFirestore(id: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, COLLECTIONS.presentations, id));
+  } catch (err) {
+    throw new Error(
+      formatFirestoreError(
+        err,
+        OperationType.DELETE,
+        `${COLLECTIONS.presentations}/${id}`
+      )
+    );
+  }
+}
+
+/* ==================== ADMIN CRUD: NOTES & SUGGESTIONS ==================== */
+
+export async function saveNoteInFirestore(
+  item: Omit<NoteOrSuggestionItem, 'id'>,
+  existingId?: string
+): Promise<NoteOrSuggestionItem> {
+  const payload = {
+    kind: item.kind,
+    category: item.category,
+    title: item.title.trim(),
+    bnTitle: (item.bnTitle || item.title).trim(),
+    level: item.level.trim(),
+    date: item.date.trim(),
+    summary: item.summary.trim(),
+    points: item.points.map((p) => p.trim()).filter(Boolean),
+    tipBn: item.tipBn.trim(),
+    createdAtMs: item.createdAtMs || Date.now(),
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    if (existingId) {
+      await updateDoc(doc(db, COLLECTIONS.notes, existingId), payload);
+      return { ...item, ...payload, id: existingId };
+    }
+    const docRef = await addDoc(collection(db, COLLECTIONS.notes), {
+      ...payload,
+      createdAt: serverTimestamp(),
+    });
+    return { ...item, ...payload, id: docRef.id };
+  } catch (err) {
+    throw new Error(
+      formatFirestoreError(
+        err,
+        existingId ? OperationType.UPDATE : OperationType.CREATE,
+        `${COLLECTIONS.notes}/${existingId || ''}`
+      )
+    );
+  }
+}
+
+export async function deleteNoteInFirestore(id: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, COLLECTIONS.notes, id));
+  } catch (err) {
+    throw new Error(
+      formatFirestoreError(err, OperationType.DELETE, `${COLLECTIONS.notes}/${id}`)
+    );
+  }
+}
+
+/* ==================== REGISTRATION TRANSACTION (Duplicate Check + Auto ID) ==================== */
+
+export interface RegistrationTransactionResult {
+  duplicate: boolean;
+  existingRegNo?: string;
+  record?: SavedRegistration;
+}
+
+/**
+ * Checks if the normalized phone number already exists in Firestore `phoneIndex`.
+ * If it exists, returns the old Registration Number without creating a duplicate.
+ * Otherwise, atomically increments `counters/registrations` and generates `SSP-REG-YYYY-XXXX`.
+ */
+export async function registerStudentWithTransaction(
+  input: Omit<SavedRegistration, 'refId' | 'docId' | 'createdAtMs'>
+): Promise<RegistrationTransactionResult> {
+  const phoneKey = normalizePhone(input.phone);
+  if (!phoneKey || phoneKey.length < 7) {
+    throw new Error('সঠিক মোবাইল বা WhatsApp নম্বর দিন।');
+  }
+
+  const year = new Date().getFullYear();
+  const phoneIndexRef = doc(db, COLLECTIONS.phoneIndex, phoneKey);
+  const counterRef = doc(db, COLLECTIONS.counters, 'registrations');
+
+  try {
+    return await runTransaction(db, async (tx) => {
+      const existingPhoneSnap = await tx.get(phoneIndexRef);
+      if (existingPhoneSnap.exists()) {
+        const existingData = existingPhoneSnap.data();
+        return {
+          duplicate: true,
+          existingRegNo: String(existingData.regNo || ''),
+        };
+      }
+
+      const counterSnap = await tx.get(counterRef);
+      const lastNumber = counterSnap.exists()
+        ? Number(counterSnap.data().lastNumber || 0)
+        : 0;
+      const nextNumber = lastNumber + 1;
+      const regNo = `SSP-REG-${year}-${String(nextNumber).padStart(4, '0')}`;
+      const nowMs = Date.now();
+
+      const regDocRef = doc(db, COLLECTIONS.registrations, regNo);
+      const savedRecord: SavedRegistration = {
+        ...input,
+        refId: regNo,
+        docId: regNo,
+        phone: phoneKey,
+        createdAtMs: nowMs,
+      };
+
+      tx.set(counterRef, {
+        lastNumber: nextNumber,
+        updatedAt: serverTimestamp(),
+      });
+      tx.set(phoneIndexRef, {
+        regNo,
+        createdAtMs: nowMs,
+      });
+      tx.set(regDocRef, {
+        ...savedRecord,
+        createdAt: serverTimestamp(),
+      });
+
+      return {
+        duplicate: false,
+        record: savedRecord,
+      };
+    });
+  } catch (err) {
+    throw new Error(
+      formatFirestoreError(err, OperationType.WRITE, COLLECTIONS.registrations)
+    );
+  }
+}
+
+/**
+ * Single-document lookup by exact Registration No inside Firestore
+ * (used as fallback when a newly registered `SSP-REG-...` ID isn't yet in Google Sheets).
+ */
+export async function verifyRegistrationFromFirestore(regNo: string): Promise<{
+  found: boolean;
+  registration?: SavedRegistration;
+  existingAdmission?: { status: 'Pending' | 'Confirmed'; rollNo: string };
+}> {
+  const cleaned = regNo.trim().toUpperCase();
+  if (!cleaned) return { found: false };
+
+  try {
+    const regSnap = await getDoc(doc(db, COLLECTIONS.registrations, cleaned));
+    if (!regSnap.exists()) {
+      return { found: false };
+    }
+    const data = regSnap.data() as SavedRegistration;
+    const registration: SavedRegistration = {
+      ...data,
+      refId: data.refId || cleaned,
+      docId: regSnap.id,
+      programId: (data.programId || 'hsc') as ProgramId,
+      subjects: Array.isArray(data.subjects) ? data.subjects : [],
+    };
+
+    let existingAdmission: { status: 'Pending' | 'Confirmed'; rollNo: string } | undefined;
+    try {
+      const admSnap = await getDoc(doc(db, COLLECTIONS.admissions, cleaned));
+      if (admSnap.exists()) {
+        const admData = admSnap.data();
+        existingAdmission = {
+          status: admData.status === 'Confirmed' ? 'Confirmed' : 'Pending',
+          rollNo: String(admData.rollNo || 'PENDING'),
+        };
+      }
+    } catch {
+      // Ignore if admission doc is restricted from public read
+    }
+
+    return { found: true, registration, existingAdmission };
+  } catch {
+    return { found: false };
+  }
+}
+
+/* ==================== ADMISSIONS: PENDING SUBMIT & ADMIN APPROVE ==================== */
+
+export async function savePendingAdmissionInFirestore(
+  record: AdmissionRecord
+): Promise<AdmissionRecord> {
+  const regKey = record.regNo.trim().toUpperCase();
+  if (record.photoBase64) {
+    const photoBytes = getBase64ByteSize(record.photoBase64);
+    if (photoBytes > MAX_PHOTO_BYTES) {
+      throw new Error('ছবির আকার অবশ্যই ৬০ কেবির মধ্যে হতে হবে।');
+    }
+  }
+
+  const nowMs = Date.now();
+  const payload: AdmissionRecord = {
+    ...record,
+    regNo: regKey,
+    docId: regKey,
+    rollNo: 'PENDING',
+    status: 'Pending',
+    createdAtMs: nowMs,
+  };
+
+  try {
+    await setDoc(doc(db, COLLECTIONS.admissions, regKey), {
+      ...payload,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return payload;
+  } catch (err) {
+    throw new Error(
+      formatFirestoreError(
+        err,
+        OperationType.CREATE,
+        `${COLLECTIONS.admissions}/${regKey}`
+      )
+    );
+  }
+}
+
+/**
+ * Sends a confirmation email trigger to the user's Google Apps Script Web App URL.
+ * Payload: { type: "ConfirmEmail", email, name, regNo, rollNo, program }
+ */
+export async function sendConfirmEmailToAppsScript(params: {
+  email: string;
+  name: string;
+  regNo: string;
+  rollNo: string;
+  program: string;
+}): Promise<void> {
+  const payload = {
+    type: 'ConfirmEmail',
+    email: params.email,
+    name: params.name,
+    regNo: params.regNo,
+    rollNo: params.rollNo,
+    program: params.program,
+  };
+
+  await fetch(APPS_SCRIPT_URL, {
+    method: 'POST',
+    mode: 'no-cors',
+    body: JSON.stringify(payload),
+  });
+}
+
+/**
+ * Atomically confirms a Pending admission in Firestore, generates a sequential Roll No
+ * (`SSP-YYYY-XXXX`), and triggers the Google Apps Script `ConfirmEmail` webhook.
+ */
+export async function confirmAdmissionWithTransaction(
+  docId: string
+): Promise<{
+  record: AdmissionRecord;
+  emailTriggered: boolean;
+  emailError?: string;
+}> {
+  const year = new Date().getFullYear();
+  const admissionRef = doc(db, COLLECTIONS.admissions, docId);
+  const counterRef = doc(db, COLLECTIONS.counters, 'admissions');
+
+  let updatedRecord: AdmissionRecord;
+  try {
+    updatedRecord = await runTransaction(db, async (tx) => {
+      const admSnap = await tx.get(admissionRef);
+      if (!admSnap.exists()) {
+        throw new Error('ভর্তির আবেদনটি পাওয়া যায়নি।');
+      }
+
+      const current = admSnap.data() as AdmissionRecord;
+      if (
+        current.status === 'Confirmed' &&
+        current.rollNo &&
+        current.rollNo !== 'PENDING'
+      ) {
+        return { ...current, docId: admSnap.id };
+      }
+
+      const counterSnap = await tx.get(counterRef);
+      const lastNumber = counterSnap.exists()
+        ? Number(counterSnap.data().lastNumber || 0)
+        : 0;
+      const nextNumber = lastNumber + 1;
+      const rollNo = `SSP-${year}-${String(nextNumber).padStart(4, '0')}`;
+      const confirmedAt = new Date().toLocaleDateString('en-GB', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+      });
+
+      tx.set(counterRef, {
+        lastNumber: nextNumber,
+        updatedAt: serverTimestamp(),
+      });
+      tx.update(admissionRef, {
+        status: 'Confirmed',
+        rollNo,
+        confirmedAt,
+        updatedAt: serverTimestamp(),
+      });
+
+      return {
+        ...current,
+        docId: admSnap.id,
+        status: 'Confirmed',
+        rollNo,
+        confirmedAt,
+      };
+    });
+  } catch (err) {
+    throw new Error(
+      formatFirestoreError(
+        err,
+        OperationType.UPDATE,
+        `${COLLECTIONS.admissions}/${docId}`
+      )
+    );
+  }
+
+  // Trigger Apps Script ConfirmEmail after transaction succeeds
+  try {
+    await sendConfirmEmailToAppsScript({
+      email: updatedRecord.email,
+      name: updatedRecord.studentName,
+      regNo: updatedRecord.regNo,
+      rollNo: updatedRecord.rollNo,
+      program: updatedRecord.programTitle,
+    });
+    return { record: updatedRecord, emailTriggered: true };
+  } catch (err) {
+    return {
+      record: updatedRecord,
+      emailTriggered: false,
+      emailError:
+        err instanceof Error
+          ? err.message
+          : 'Apps Script-এ ইমেইল অনুরোধ পাঠানো যায়নি।',
+    };
+  }
+}
+
+export async function updateAdmissionResultInFirestore(
+  docId: string,
+  grade: string,
+  resultNote: string
+): Promise<{ grade: string; resultNote: string; certificateIssuedAt: string }> {
+  const certificateIssuedAt = new Date().toLocaleDateString('en-GB', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+  try {
+    await updateDoc(doc(db, COLLECTIONS.admissions, docId), {
+      grade: grade.trim(),
+      resultNote: resultNote.trim(),
+      certificateIssuedAt,
+      updatedAt: serverTimestamp(),
+    });
+    return {
+      grade: grade.trim(),
+      resultNote: resultNote.trim(),
+      certificateIssuedAt,
+    };
+  } catch (err) {
+    throw new Error(
+      formatFirestoreError(
+        err,
+        OperationType.UPDATE,
+        `${COLLECTIONS.admissions}/${docId}`
+      )
+    );
+  }
+}
+
+export async function fetchAllRegistrationsForAdmin(): Promise<SavedRegistration[]> {
+  try {
+    const q = query(
+      collection(db, COLLECTIONS.registrations),
+      orderBy('createdAtMs', 'desc'),
+      limit(500)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => ({
+      ...(d.data() as SavedRegistration),
+      docId: d.id,
+      refId: (d.data() as SavedRegistration).refId || d.id,
+    }));
+  } catch (err) {
+    throw new Error(
+      formatFirestoreError(err, OperationType.LIST, COLLECTIONS.registrations)
+    );
+  }
+}
+
+export async function fetchAllAdmissionsForAdmin(): Promise<AdmissionRecord[]> {
+  try {
+    const q = query(
+      collection(db, COLLECTIONS.admissions),
+      orderBy('createdAtMs', 'desc'),
+      limit(500)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => ({
+      ...(d.data() as AdmissionRecord),
+      docId: d.id,
+    }));
+  } catch (err) {
+    throw new Error(
+      formatFirestoreError(err, OperationType.LIST, COLLECTIONS.admissions)
+    );
+  }
+}
+
+export async function deleteRegistrationInFirestore(
+  docId: string,
+  phone?: string
+): Promise<void> {
+  try {
+    await deleteDoc(doc(db, COLLECTIONS.registrations, docId));
+    if (phone) {
+      const key = normalizePhone(phone);
+      if (key) {
+        await deleteDoc(doc(db, COLLECTIONS.phoneIndex, key));
+      }
+    }
+  } catch (err) {
+    throw new Error(
+      formatFirestoreError(
+        err,
+        OperationType.DELETE,
+        `${COLLECTIONS.registrations}/${docId}`
+      )
+    );
+  }
+}
+
+export async function deleteAdmissionInFirestore(docId: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, COLLECTIONS.admissions, docId));
+  } catch (err) {
+    throw new Error(
+      formatFirestoreError(
+        err,
+        OperationType.DELETE,
+        `${COLLECTIONS.admissions}/${docId}`
+      )
+    );
+  }
+}
+
+/* ==================== CSV / EXCEL EXPORT (UTF-8 BOM + Formula-Safe) ==================== */
+
+function sanitizeCsvCell(value: unknown): string {
+  const str = String(value ?? '');
+  const neutralized = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+  const escaped = neutralized.replace(/"/g, '""');
+  return `"${escaped}"`;
+}
+
+export function exportRowsToCsv(
+  filename: string,
+  headers: string[],
+  rows: Array<Array<unknown>>
+): void {
+  const csvLines = [
+    headers.map(sanitizeCsvCell).join(','),
+    ...rows.map((row) => row.map(sanitizeCsvCell).join(',')),
+  ];
+  // UTF-8 BOM ensures Bengali text renders cleanly when opened in Microsoft Excel
+  const blob = new Blob(['\uFEFF' + csvLines.join('\r\n')], {
+    type: 'text/csv;charset=utf-8;',
+  });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.setAttribute('download', filename);
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
