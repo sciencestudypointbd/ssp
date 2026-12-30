@@ -37,12 +37,6 @@ export const MORE_MENU_ITEMS: MoreMenuItem[] = [
     bnLabel: 'পরীক্ষা কেন্দ্র',
     description: 'ফ্রি ও পেইড MCQ/CQ মডেল টেস্ট, সময়সূচি ও ফলাফল',
   },
-  {
-    id: 'portal',
-    label: 'User Panel',
-    bnLabel: 'শিক্ষার্থী প্যানেল',
-    description: 'লগইন, পেমেন্ট স্ট্যাটাস, আনলক করা PDF ও পরীক্ষার রেজাল্ট',
-  },
 ];
 
 export interface CourseItem {
@@ -1341,18 +1335,18 @@ export const ADMISSION_STEPS = [
     number: '01',
     title: 'Complete Online Registration',
     description:
-      'Submit the Registration form first so your Registration Number (SSP-xxxxxx) is saved in Google Sheets.',
+      'Submit the Registration form first so your Registration Number (SSP-REG-YYYY-XXXX) is saved securely in Firebase.',
   },
   {
     number: '02',
     title: 'Verify Your Registration No',
     description:
-      'Enter your Registration Number in the Admission section below Courses to verify directly from Google Sheets.',
+      'Enter your Registration Number in the Admission section below Courses to verify directly from our Firebase database.',
   },
   {
     number: '03',
     title: 'Submit Admission & Get Roll',
     description:
-      'Select your course, complete Email, Date of Birth & Address, and receive your Admission Roll confirmation slip.',
+      'Select your course, complete Email, Date of Birth & Address, and receive your Admission Roll confirmation after approval.',
   },
 ];
