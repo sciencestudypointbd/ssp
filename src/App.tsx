@@ -25,6 +25,7 @@ import { NoticesPage } from './components/NoticesPage';
 import { PresentationPage } from './components/PresentationPage';
 import { ProjectileLab } from './components/ProjectileLab';
 import { ProjectPage } from './components/ProjectPage';
+import { StudyTipsSection } from './components/StudyTipsSection';
 import { UserPanel } from './components/UserPanel';
 import {
   AdmissionRecord,
@@ -34,7 +35,6 @@ import {
   PaymentRequest,
   PresentationItem,
   ProgramId,
-  PROGRAMS,
   SavedRegistration,
   SITE_INFO,
   StudyResource,
@@ -420,51 +420,6 @@ export default function App() {
                     </div>
                   </div>
                 </div>
-
-                {/* 4-column program index strip */}
-                <div className="mt-10 grid grid-cols-2 gap-6 border-t border-[#E2E6EC] pt-7 md:grid-cols-4">
-                  <button
-                    type="button"
-                    onClick={() => openCoursesWithFilter('ssc')}
-                    className="text-left group"
-                  >
-                    <p className="text-xs text-[#64748B]">SSC Program</p>
-                    <p className="mt-1 text-sm font-semibold text-[#0B1220] group-hover:text-[#A66E12] transition-colors">
-                      Physics · Chemistry · Math
-                    </p>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => openCoursesWithFilter('hsc')}
-                    className="text-left group"
-                  >
-                    <p className="text-xs text-[#64748B]">HSC Program</p>
-                    <p className="mt-1 text-sm font-semibold text-[#0B1220] group-hover:text-[#A66E12] transition-colors">
-                      Physics 1st, 2nd · ICT
-                    </p>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => openCoursesWithFilter('undergraduate')}
-                    className="text-left group"
-                  >
-                    <p className="text-xs text-[#64748B]">Undergraduate</p>
-                    <p className="mt-1 text-sm font-semibold text-[#0B1220] group-hover:text-[#A66E12] transition-colors">
-                      Major · Non-Major · ICT
-                    </p>
-                  </button>
-                  <a
-                    href={`https://wa.me/${SITE_INFO.whatsappIntl}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-left group"
-                  >
-                    <p className="text-xs text-[#64748B]">Direct WhatsApp</p>
-                    <p className="mt-1 font-mono-num text-sm font-semibold text-[#0B1220] group-hover:text-[#16A34A] transition-colors">
-                      {SITE_INFO.whatsappDisplay}
-                    </p>
-                  </a>
-                </div>
               </div>
             </section>
 
@@ -560,68 +515,16 @@ export default function App() {
               </div>
             </section>
 
-            {/* COURSES OVERVIEW (Compact links into standalone Courses page) */}
-            <section className="mx-auto max-w-[1440px] px-4 py-14 sm:px-6 lg:px-8">
-              <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between mb-8">
-                <div>
-                  <p className="text-xs font-medium tracking-wide text-[#A66E12]">
-                    Academic Curriculum
-                  </p>
-                  <h2 className="mt-1 font-display text-3xl sm:text-4xl font-semibold tracking-tight text-[#0B1220]">
-                    Courses &amp; Programs
-                  </h2>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => openCoursesWithFilter('all')}
-                  className="inline-flex items-center gap-1.5 self-start sm:self-auto text-sm font-semibold text-[#0B1220] hover:text-[#A66E12] transition-colors"
-                >
-                  View All Courses
-                  <ArrowRight className="h-4 w-4" />
-                </button>
-              </div>
+            {/* QUICK START GUIDE (Account, Admission & Exams) */}
+            <div className="mt-14">
+              <HowToGuide
+                onNavigate={handleNavigate}
+                onOpenRegister={() => openRegister('hsc')}
+              />
+            </div>
 
-              <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-                {PROGRAMS.map((program, idx) => (
-                  <button
-                    key={program.id}
-                    type="button"
-                    onClick={() => openCoursesWithFilter(program.id)}
-                    className="group rounded-xl border border-[#E2E6EC] bg-white p-6 text-left transition-all hover:border-[#0B1220]/30 hover:-translate-y-0.5 flex flex-col justify-between gap-4"
-                  >
-                    <div>
-                      <div className="flex items-baseline justify-between gap-2">
-                        <span className="font-mono-num text-xs font-semibold text-[#A66E12]">
-                          {String(idx + 1).padStart(2, '0')}.
-                        </span>
-                        <span className="text-xs text-[#64748B]">
-                          {program.levelLabel}
-                        </span>
-                      </div>
-                      <h3 className="mt-2 font-display text-2xl font-semibold text-[#0B1220] group-hover:text-[#A66E12] transition-colors">
-                        {program.title}
-                      </h3>
-                      <p className="mt-1 font-bn text-xs text-[#64748B]">
-                        {program.bnTitle}
-                      </p>
-                      <p className="mt-3 text-sm text-[#475569]">
-                        {program.courses.map((c) => c.title).join(' · ')}
-                      </p>
-                    </div>
-                    <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#0B1220] group-hover:text-[#A66E12]">
-                      Open Program
-                      <ArrowRight className="h-3.5 w-3.5" />
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </section>
-
-            {/* ANIMATED HOW-TO GUIDE (Account, Admission & Exams) */}
-            <HowToGuide
-              onNavigate={handleNavigate}
-              onOpenRegister={() => openRegister('hsc')}
-            />
+            {/* STUDY INSPIRATION & MOTIVATIONAL ADVICE */}
+            <StudyTipsSection />
 
             {/* INTERACTIVE PHYSICS CONCEPT LAB */}
             <div className="border-t border-[#E2E6EC] bg-[#FFFFFF]/60">
