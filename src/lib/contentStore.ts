@@ -36,8 +36,33 @@ export function getInitialContentSnapshot(): ContentStoreSnapshot {
   };
 }
 
+export function sortNoticesPinnedFirst(notices: NoticeItem[]): NoticeItem[] {
+  return [...notices].sort((a, b) => {
+    const aPin = a.pinned ? 1 : 0;
+    const bPin = b.pinned ? 1 : 0;
+    if (aPin !== bPin) return bPin - aPin;
+    return (b.createdAtMs || 0) - (a.createdAtMs || 0);
+  });
+}
+
 export function getLatestNotices(notices: NoticeItem[], limit = 6): NoticeItem[] {
-  return notices.filter((item) => item.published !== false).slice(0, limit);
+  return sortNoticesPinnedFirst(
+    notices.filter((item) => item.published !== false)
+  ).slice(0, limit);
+}
+
+export function mergeNotesWithDefaults(
+  remoteNotes: NoteOrSuggestionItem[],
+  defaultNotes: NoteOrSuggestionItem[],
+  hiddenNoteIds: string[] = []
+): NoteOrSuggestionItem[] {
+  const hiddenSet = new Set(hiddenNoteIds);
+  const remoteIds = new Set(remoteNotes.map((n) => n.id));
+  const customOrOverridden = remoteNotes.filter((n) => !hiddenSet.has(n.id));
+  const visibleDefaults = defaultNotes.filter(
+    (d) => !hiddenSet.has(d.id) && !remoteIds.has(d.id)
+  );
+  return [...customOrOverridden, ...visibleDefaults];
 }
 
 export function createNoticeRecord(
