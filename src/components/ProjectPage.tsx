@@ -47,7 +47,7 @@ export function ProjectPage({
     <div className="pb-16">
       {/* Header */}
       <section className="border-b border-[#E2E6EC] bg-white physics-grid">
-        <div className="mx-auto max-w-6xl px-4 py-14 sm:px-6 lg:px-8 lg:py-20">
+        <div className="mx-auto max-w-[1440px] px-4 py-14 sm:px-6 lg:px-8 lg:py-20">
           <p className="text-xs font-medium tracking-wide text-[#A66E12]">
             Project Page · Science Facts, Study Tools &amp; Formula Archive
           </p>
@@ -61,7 +61,7 @@ export function ProjectPage({
       </section>
 
       {/* Formula sheets grid */}
-      <section className="mx-auto max-w-6xl px-4 pt-14 sm:px-6 lg:px-8">
+      <section className="mx-auto max-w-[1440px] px-4 pt-14 sm:px-6 lg:px-8">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between mb-8">
           <div>
             <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[#0B1220]">
@@ -126,7 +126,7 @@ export function ProjectPage({
       </section>
 
       {/* Essential Physical Constants Ledger */}
-      <section className="mx-auto max-w-6xl px-4 pt-16 sm:px-6 lg:px-8">
+      <section className="mx-auto max-w-[1440px] px-4 pt-16 sm:px-6 lg:px-8">
         <div className="mb-6">
           <p className="text-xs font-medium tracking-wide text-[#A66E12]">
             Reference Data
@@ -176,7 +176,7 @@ export function ProjectPage({
       </section>
 
       {/* Science Facts & Core Insights */}
-      <section className="mx-auto max-w-6xl px-4 pt-16 sm:px-6 lg:px-8">
+      <section className="mx-auto max-w-[1440px] px-4 pt-16 sm:px-6 lg:px-8">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between mb-8">
           <div>
             <p className="text-xs font-medium tracking-wide text-[#A66E12]">
@@ -236,7 +236,7 @@ export function ProjectPage({
       </section>
 
       {/* ICT Number System Converter */}
-      <section className="mx-auto max-w-6xl px-4 pt-16 sm:px-6 lg:px-8">
+      <section className="mx-auto max-w-[1440px] px-4 pt-16 sm:px-6 lg:px-8">
         <NumberConverter />
       </section>
 
@@ -244,7 +244,7 @@ export function ProjectPage({
       <ProjectileLab />
 
       {/* Bottom prompt */}
-      <section className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+      <section className="mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-8">
         <div className="rounded-xl bg-[#0B1220] p-8 sm:p-10 text-white flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
           <div className="max-w-xl">
             <h2 className="font-display text-2xl sm:text-3xl font-semibold">
