@@ -238,8 +238,6 @@ export function RegisterModal({
   initialProgramId?: ProgramId;
   initialSubject?: string;
   onSaveRegistration: (record: SavedRegistration) => Promise<{
-    syncedToSheet: boolean;
-    sheetError?: string;
     duplicate?: boolean;
     existingRegNo?: string;
     regNo?: string;
@@ -249,8 +247,6 @@ export function RegisterModal({
 }) {
   const [submitting, setSubmitting] = useState(false);
   const [syncResult, setSyncResult] = useState<{
-    syncedToSheet: boolean;
-    sheetError?: string;
     duplicate?: boolean;
     existingRegNo?: string;
     firestoreError?: string;
@@ -449,17 +445,9 @@ export function RegisterModal({
                 </span>
                 . Save this number safely—you will need it to verify inside the Courses page.
               </p>
-              {syncResult?.syncedToSheet ? (
-                <p className="text-xs font-medium text-emerald-800">
-                  Saved in Firestore &amp; sent to Google Sheets (Registration).
-                </p>
-              ) : (
-                <p className="text-xs text-[#475569]">
-                  {syncResult?.sheetError
-                    ? `Saved in Firestore. Note: ${syncResult.sheetError}`
-                    : 'Please copy or send your summary via WhatsApp.'}
-                </p>
-              )}
+              <p className="text-xs font-medium text-emerald-800">
+                Saved securely in Firebase Firestore.
+              </p>
             </div>
           </div>
 
