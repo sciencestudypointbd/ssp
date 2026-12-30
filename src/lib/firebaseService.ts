@@ -22,7 +22,6 @@ import {
   SavedRegistration,
 } from '../data/siteData';
 import { db, formatFirestoreError, OperationType } from './firebase';
-import { APPS_SCRIPT_URL } from './googleSheets';
 
 export const MAX_PHOTO_BYTES = 60 * 1024; // 60 KB strict limit
 export const MAX_PDF_BYTES = 700 * 1024; // 700 KB raw (~933 KB Base64, fits inside 1MB Firestore doc)
@@ -684,8 +683,7 @@ export async function registerStudentWithTransaction(
 }
 
 /**
- * Single-document lookup by exact Registration No inside Firestore
- * (used as fallback when a newly registered `SSP-REG-...` ID isn't yet in Google Sheets).
+ * Single-document lookup by exact Registration No inside Firestore.
  */
 export async function verifyRegistrationFromFirestore(regNo: string): Promise<{
   found: boolean;
@@ -771,42 +769,13 @@ export async function savePendingAdmissionInFirestore(
 }
 
 /**
- * Sends a confirmation email trigger to the user's Google Apps Script Web App URL.
- * Payload: { type: "ConfirmEmail", email, name, regNo, rollNo, program }
- */
-export async function sendConfirmEmailToAppsScript(params: {
-  email: string;
-  name: string;
-  regNo: string;
-  rollNo: string;
-  program: string;
-}): Promise<void> {
-  const payload = {
-    type: 'ConfirmEmail',
-    email: params.email,
-    name: params.name,
-    regNo: params.regNo,
-    rollNo: params.rollNo,
-    program: params.program,
-  };
-
-  await fetch(APPS_SCRIPT_URL, {
-    method: 'POST',
-    mode: 'no-cors',
-    body: JSON.stringify(payload),
-  });
-}
-
-/**
- * Atomically confirms a Pending admission in Firestore, generates a sequential Roll No
- * (`SSP-YYYY-XXXX`), and triggers the Google Apps Script `ConfirmEmail` webhook.
+ * Atomically confirms a Pending admission in Firestore and generates a sequential Roll No
+ * (`SSP-YYYY-XXXX`).
  */
 export async function confirmAdmissionWithTransaction(
   docId: string
 ): Promise<{
   record: AdmissionRecord;
-  emailTriggered: boolean;
-  emailError?: string;
 }> {
   const year = new Date().getFullYear();
   const admissionRef = doc(db, COLLECTIONS.admissions, docId);
@@ -860,6 +829,7 @@ export async function confirmAdmissionWithTransaction(
         confirmedAt,
       };
     });
+    return { record: updatedRecord };
   } catch (err) {
     throw new Error(
       formatFirestoreError(
@@ -868,27 +838,6 @@ export async function confirmAdmissionWithTransaction(
         `${COLLECTIONS.admissions}/${docId}`
       )
     );
-  }
-
-  // Trigger Apps Script ConfirmEmail after transaction succeeds
-  try {
-    await sendConfirmEmailToAppsScript({
-      email: updatedRecord.email,
-      name: updatedRecord.studentName,
-      regNo: updatedRecord.regNo,
-      rollNo: updatedRecord.rollNo,
-      program: updatedRecord.programTitle,
-    });
-    return { record: updatedRecord, emailTriggered: true };
-  } catch (err) {
-    return {
-      record: updatedRecord,
-      emailTriggered: false,
-      emailError:
-        err instanceof Error
-          ? err.message
-          : 'Apps Script-এ ইমেইল অনুরোধ পাঠানো যায়নি।',
-    };
   }
 }
 
