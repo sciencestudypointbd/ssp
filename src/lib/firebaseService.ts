@@ -521,8 +521,14 @@ export async function saveNoteInFirestore(
 
   const isPaid = Boolean(item.isPaid);
   const price = isPaid ? Math.max(0, Number(item.price || 0)) : 0;
+  const cleanPdfUrl = (item.pdfUrl || '').trim();
+  const cleanPdfData = item.pdfData || '';
+  const cleanPdfName = (item.pdfName || '').trim();
+  const suppliedPdf = Boolean(cleanPdfUrl || cleanPdfData);
+  const hasPdf = suppliedPdf || Boolean(item.hasPdf);
 
-  const payload = {
+  // SECURITY: Never store real PDF URL/data for Paid notes in the public `notes` collection
+  const publicPayload = {
     kind: item.kind,
     category: item.category,
     title: item.title.trim(),
@@ -532,9 +538,10 @@ export async function saveNoteInFirestore(
     summary: item.summary.trim(),
     points: item.points.map((p) => p.trim()).filter(Boolean),
     tipBn: item.tipBn.trim(),
-    pdfUrl: (item.pdfUrl || '').trim(),
-    pdfData: item.pdfData || '',
-    pdfName: (item.pdfName || '').trim(),
+    pdfUrl: isPaid ? '' : cleanPdfUrl,
+    pdfData: isPaid ? '' : cleanPdfData,
+    pdfName: isPaid ? '' : cleanPdfName,
+    hasPdf,
     isPaid,
     price,
     createdAtMs: item.createdAtMs || Date.now(),
@@ -542,18 +549,40 @@ export async function saveNoteInFirestore(
   };
 
   try {
-    if (existingId) {
-      // setDoc with merge allows editing both Firestore items and built-in default notes cleanly
-      await setDoc(doc(db, COLLECTIONS.notes, existingId), payload, {
+    let targetId = existingId;
+    if (targetId) {
+      await setDoc(doc(db, COLLECTIONS.notes, targetId), publicPayload, {
         merge: true,
       });
-      return { ...item, ...payload, id: existingId };
+    } else {
+      const docRef = await addDoc(collection(db, COLLECTIONS.notes), {
+        ...publicPayload,
+        createdAt: serverTimestamp(),
+      });
+      targetId = docRef.id;
     }
-    const docRef = await addDoc(collection(db, COLLECTIONS.notes), {
-      ...payload,
-      createdAt: serverTimestamp(),
-    });
-    return { ...item, ...payload, id: docRef.id };
+
+    if (isPaid && suppliedPdf) {
+      await setDoc(doc(db, 'protectedNotes', targetId), {
+        noteId: targetId,
+        pdfUrl: cleanPdfData ? '' : cleanPdfUrl,
+        pdfData: cleanPdfData,
+        pdfName: cleanPdfName,
+        updatedAtMs: Date.now(),
+      });
+    } else if (!isPaid) {
+      // Remove any stale protected asset if switched back to Free
+      await deleteDoc(doc(db, 'protectedNotes', targetId)).catch(() => {});
+    }
+
+    return {
+      ...item,
+      ...publicPayload,
+      pdfUrl: isPaid ? cleanPdfUrl : publicPayload.pdfUrl,
+      pdfData: isPaid ? cleanPdfData : publicPayload.pdfData,
+      pdfName: isPaid ? cleanPdfName : publicPayload.pdfName,
+      id: targetId,
+    };
   } catch (err) {
     throw new Error(
       formatFirestoreError(
@@ -568,6 +597,7 @@ export async function saveNoteInFirestore(
 export async function deleteNoteInFirestore(id: string): Promise<void> {
   try {
     await deleteDoc(doc(db, COLLECTIONS.notes, id));
+    await deleteDoc(doc(db, 'protectedNotes', id)).catch(() => {});
   } catch (err) {
     throw new Error(
       formatFirestoreError(err, OperationType.DELETE, `${COLLECTIONS.notes}/${id}`)
