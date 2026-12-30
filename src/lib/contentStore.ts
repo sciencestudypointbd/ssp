@@ -1,10 +1,13 @@
 import {
+  CourseItem,
   INITIAL_NOTICES,
   INITIAL_NOTES_AND_SUGGESTIONS,
   INITIAL_PRESENTATIONS,
   NoteOrSuggestionItem,
   NoticeItem,
   PresentationItem,
+  ProgramGroup,
+  PROGRAMS,
 } from '../data/siteData';
 
 /**
@@ -63,6 +66,41 @@ export function mergeNotesWithDefaults(
     (d) => !hiddenSet.has(d.id) && !remoteIds.has(d.id)
   );
   return [...customOrOverridden, ...visibleDefaults];
+}
+
+export function mergeCoursesWithDefaults(
+  remoteCourses: CourseItem[],
+  hiddenCourseIds: string[] = [],
+  basePrograms: ProgramGroup[] = PROGRAMS
+): ProgramGroup[] {
+  const hiddenSet = new Set(hiddenCourseIds);
+  const remoteById = new Map(remoteCourses.map((c) => [c.id, c]));
+
+  return basePrograms.map((program) => {
+    const defaultIds = new Set(program.courses.map((c) => c.id));
+    const visibleDefaults = program.courses
+      .filter((c) => !hiddenSet.has(c.id))
+      .map((c) => {
+        const override = remoteById.get(c.id);
+        return override ? { ...c, ...override, id: c.id } : c;
+      });
+
+    // Also include overridden defaults that were moved into this programId
+    const movedInDefaults = remoteCourses.filter(
+      (rc) =>
+        !hiddenSet.has(rc.id) &&
+        rc.programId === program.id &&
+        !defaultIds.has(rc.id)
+    );
+
+    // Keep only courses whose effective programId matches this program
+    const keptDefaults = visibleDefaults.filter((c) => c.programId === program.id);
+
+    return {
+      ...program,
+      courses: [...keptDefaults, ...movedInDefaults],
+    };
+  });
 }
 
 export function createNoticeRecord(
