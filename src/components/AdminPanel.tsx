@@ -1529,7 +1529,7 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
                                   type="button"
                                   onClick={async () => {
                                     try {
-                                      await deleteAdmissionInFirestore(docId);
+                                      await deleteAdmissionInFirestore(docId, adm.rollNo);
                                       setConfirmDeleteKey(null);
                                       await loadAllData();
                                       flash('success', 'আবেদন ডিলিট হয়েছে।');
@@ -1658,7 +1658,8 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
                                   try {
                                     await deleteRegistrationInFirestore(
                                       docId,
-                                      reg.phone
+                                      reg.phone,
+                                      reg.programId
                                     );
                                     setConfirmDeleteKey(null);
                                     await loadAllData();
