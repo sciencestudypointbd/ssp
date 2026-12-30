@@ -2,6 +2,7 @@ import {
   createUserWithEmailAndPassword,
   reload,
   sendEmailVerification,
+  sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signOut,
   User,
@@ -152,20 +153,17 @@ export async function fetchUserProfile(uid: string): Promise<UserProfile | null>
 
 export async function registerStudentAccount(params: {
   regNo: string;
-  studentName: string;
+  studentName?: string;
   email: string;
   password: string;
   phone?: string;
 }): Promise<{ user: User; profile: UserProfile }> {
   const cleanedRegNo = params.regNo.trim().toUpperCase();
   const cleanedEmail = params.email.trim().toLowerCase();
-  const cleanedName = params.studentName.trim();
+  const cleanedName = (params.studentName || '').trim();
 
   if (!cleanedRegNo) {
     throw new Error('অ্যাকাউন্ট খুলতে অবশ্যই আপনার রেজিস্ট্রেশন নম্বর (SSP-REG-...) দিতে হবে।');
-  }
-  if (!cleanedName) {
-    throw new Error('আপনার পূর্ণ নাম লিখুন।');
   }
   if (!cleanedEmail || !cleanedEmail.includes('@')) {
     throw new Error('সঠিক ইমেইল ঠিকানা লিখুন।');
@@ -219,6 +217,9 @@ export async function registerStudentAccount(params: {
     createdAtMs: Date.now(),
   };
 
+  // Store session ID BEFORE transaction so onAuthStateChanged never sees a mismatch
+  setLocalSessionId(sessionId);
+
   try {
     await runTransaction(db, async (tx) => {
       const regIndexRef = doc(db, PLATFORM_COLLECTIONS.regUserIndex, cleanedRegNo);
@@ -236,6 +237,7 @@ export async function registerStudentAccount(params: {
       tx.set(doc(db, PLATFORM_COLLECTIONS.users, user.uid), profile);
     });
   } catch (err) {
+    setLocalSessionId('');
     // Cleanup freshly created auth user if regNo was already claimed
     try {
       await user.delete();
@@ -246,8 +248,6 @@ export async function registerStudentAccount(params: {
       ? err
       : new Error('প্রোফাইল তৈরি করা যায়নি। আবার চেষ্টা করুন।');
   }
-
-  setLocalSessionId(sessionId);
 
   try {
     await sendEmailVerification(user);
@@ -322,8 +322,15 @@ export async function loginStudentSingleDevice(params: {
     activeAtMs: Date.now(),
   };
 
-  await updateDoc(userDocRef, updatedFields);
+  // Set sessionStorage BEFORE updating Firestore so onAuthStateChanged / onSnapshot match immediately
   setLocalSessionId(nextSession);
+
+  try {
+    await updateDoc(userDocRef, updatedFields);
+  } catch (err) {
+    setLocalSessionId(localSess || '');
+    throw err;
+  }
 
   return {
     user,
@@ -349,6 +356,28 @@ export async function logoutStudentReleaseDevice(uid?: string): Promise<void> {
   } finally {
     setLocalSessionId('');
     await signOut(auth);
+  }
+}
+
+export async function sendStudentPasswordResetEmail(email: string): Promise<void> {
+  const cleanedEmail = email.trim().toLowerCase();
+  if (!cleanedEmail || !cleanedEmail.includes('@')) {
+    throw new Error('পাসওয়ার্ড রিসেট করতে সঠিক ইমেইল ঠিকানা লিখুন।');
+  }
+  try {
+    await sendPasswordResetEmail(auth, cleanedEmail);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg.includes('user-not-found')) {
+      throw new Error('এই ইমেইলে কোনো অ্যাকাউন্ট পাওয়া যায়নি।');
+    }
+    if (msg.includes('invalid-email')) {
+      throw new Error('ইমেইল ঠিকানাটি সঠিক নয়।');
+    }
+    if (msg.includes('too-many-requests')) {
+      throw new Error('অনেকবার চেষ্টা করা হয়েছে। কিছুক্ষণ পর আবার চেষ্টা করুন।');
+    }
+    throw new Error('পাসওয়ার্ড রিসেট ইমেইল পাঠানো যায়নি। আবার চেষ্টা করুন।');
   }
 }
 
