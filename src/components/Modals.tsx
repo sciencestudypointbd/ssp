@@ -202,7 +202,7 @@ export function NoticeDetailModal({
   );
 }
 
-/* ---------- 3. Register Now Modal (No device storage of registrations) ---------- */
+/* ---------- 3. Register Now Modal (Firestore duplicate check + sequential auto-ID) ---------- */
 export function RegisterModal({
   initialProgramId = 'hsc',
   initialSubject,
@@ -214,6 +214,10 @@ export function RegisterModal({
   onSaveRegistration: (record: SavedRegistration) => Promise<{
     syncedToSheet: boolean;
     sheetError?: string;
+    duplicate?: boolean;
+    existingRegNo?: string;
+    regNo?: string;
+    firestoreError?: string;
   }>;
   onClose: () => void;
 }) {
@@ -221,7 +225,11 @@ export function RegisterModal({
   const [syncResult, setSyncResult] = useState<{
     syncedToSheet: boolean;
     sheetError?: string;
+    duplicate?: boolean;
+    existingRegNo?: string;
+    firestoreError?: string;
   } | null>(null);
+  const [duplicateRegNo, setDuplicateRegNo] = useState<string | null>(null);
   const [studentName, setStudentName] = useState('');
   const [phone, setPhone] = useState('');
   const [institution, setInstitution] = useState('');
@@ -286,10 +294,11 @@ export function RegisterModal({
     }
 
     setError(null);
+    setDuplicateRegNo(null);
     setSubmitting(true);
-    const refId = `SSP-${Date.now().toString().slice(-6)}`;
-    const record: SavedRegistration = {
-      refId,
+
+    const draftRecord: SavedRegistration = {
+      refId: '',
       studentName: studentName.trim(),
       phone: phone.trim(),
       institution: institution.trim(),
@@ -305,9 +314,21 @@ export function RegisterModal({
     };
 
     try {
-      const result = await onSaveRegistration(record);
+      const result = await onSaveRegistration(draftRecord);
+      if (result.duplicate && result.existingRegNo) {
+        setDuplicateRegNo(result.existingRegNo);
+        return;
+      }
+      if (result.firestoreError && !result.regNo) {
+        setError(result.firestoreError);
+        return;
+      }
+      const finalRecord: SavedRegistration = {
+        ...draftRecord,
+        refId: result.regNo || `SSP-REG-${Date.now().toString().slice(-6)}`,
+      };
       setSyncResult(result);
-      setSubmittedRecord(record);
+      setSubmittedRecord(finalRecord);
     } finally {
       setSubmitting(false);
     }
@@ -329,7 +350,65 @@ export function RegisterModal({
       subtitle="Science Study Point.bd · অনলাইন রেজিস্ট্রেশন"
       onClose={onClose}
     >
-      {submittedRecord ? (
+      {duplicateRegNo ? (
+        <div className="space-y-6">
+          <div className="rounded-lg border border-amber-200 bg-amber-50 p-5 space-y-2">
+            <h3 className="text-base font-semibold text-[#0B1220]">
+              Already Registered (এই ফোন নম্বরটি আগেই নিবন্ধিত)
+            </h3>
+            <p className="font-bn text-sm text-[#334155] leading-relaxed">
+              এই মোবাইল/WhatsApp নম্বর দিয়ে ইতিমধ্যেই একটি রেজিস্ট্রেশন সম্পন্ন করা আছে। নতুন ডুপ্লিকেট রেজিস্ট্রেশন তৈরি করা হয়নি।
+            </p>
+            <div className="mt-3 rounded-md border border-[#D99A26]/40 bg-white px-4 py-3 flex items-center justify-between gap-3">
+              <div>
+                <p className="text-[11px] uppercase tracking-wider text-[#64748B]">
+                  Your Existing Registration No
+                </p>
+                <p className="font-mono-num text-xl font-semibold text-[#0B1220]">
+                  {duplicateRegNo}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(duplicateRegNo);
+                    setCopied(true);
+                    setTimeout(() => setCopied(false), 2000);
+                  } catch {
+                    // ignore
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 rounded-md border border-[#CBD5E1] px-3 py-1.5 text-xs font-medium text-[#0B1220] hover:bg-[#F8F9FB]"
+              >
+                {copied ? (
+                  <Check className="h-3.5 w-3.5 text-emerald-700" />
+                ) : (
+                  <Copy className="h-3.5 w-3.5" />
+                )}
+                {copied ? 'Copied' : 'Copy'}
+              </button>
+            </div>
+          </div>
+
+          <div className="flex justify-end gap-2.5 border-t border-[#E2E6EC] pt-4">
+            <button
+              type="button"
+              onClick={() => setDuplicateRegNo(null)}
+              className="rounded-md border border-[#E2E6EC] px-4 py-2 text-sm font-medium text-[#334155] hover:bg-[#F8F9FB]"
+            >
+              Try Another Number
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-md bg-[#0B1220] px-4 py-2 text-sm font-medium text-white hover:bg-[#1E293B]"
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      ) : submittedRecord ? (
         <div className="space-y-6">
           <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-5 flex items-start gap-3">
             <CheckCircle2 className="h-5 w-5 text-emerald-700 shrink-0 mt-0.5" />
@@ -346,12 +425,12 @@ export function RegisterModal({
               </p>
               {syncResult?.syncedToSheet ? (
                 <p className="text-xs font-medium text-emerald-800">
-                  Sent to Google Sheets (Registration).
+                  Saved in Firestore &amp; sent to Google Sheets (Registration).
                 </p>
               ) : (
                 <p className="text-xs text-[#475569]">
                   {syncResult?.sheetError
-                    ? `Note: ${syncResult.sheetError}`
+                    ? `Saved in Firestore. Note: ${syncResult.sheetError}`
                     : 'Please copy or send your summary via WhatsApp.'}
                 </p>
               )}
