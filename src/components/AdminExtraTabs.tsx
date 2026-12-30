@@ -336,6 +336,7 @@ export function AdminExamsTab({
 }: AdminExamsTabProps) {
   const [subTab, setSubTab] = useState<'exams' | 'categories' | 'results'>('exams');
   const [resultFilter, setResultFilter] = useState<'free' | 'paid'>('free');
+  const [resultSubjectFilter, setResultSubjectFilter] = useState<string>('All');
 
   // Category Form State
   const [catName, setCatName] = useState('');
@@ -551,7 +552,29 @@ export function AdminExamsTab({
 
   const freeResults = submissions.filter((s) => !s.isPaid);
   const paidResults = submissions.filter((s) => s.isPaid);
-  const displayedResults = resultFilter === 'free' ? freeResults : paidResults;
+  const tierResults = resultFilter === 'free' ? freeResults : paidResults;
+
+  // Dynamic subject list for the currently selected Free/Paid tier
+  const availableSubjects = Array.from(
+    new Set([
+      ...categories
+        .filter((c) => (resultFilter === 'paid' ? c.isPaid : !c.isPaid))
+        .map((c) => c.subject.trim())
+        .filter(Boolean),
+      ...exams
+        .filter((e) => (resultFilter === 'paid' ? e.isPaid : !e.isPaid))
+        .map((e) => e.subject.trim())
+        .filter(Boolean),
+      ...tierResults.map((r) => (r.subject || 'General').trim()),
+    ])
+  ).sort((a, b) => a.localeCompare(b));
+
+  const displayedResults =
+    resultSubjectFilter === 'All'
+      ? tierResults
+      : tierResults.filter(
+          (r) => (r.subject || 'General').trim().toLowerCase() === resultSubjectFilter.toLowerCase()
+        );
 
   return (
     <div className="space-y-6">
@@ -765,48 +788,90 @@ export function AdminExamsTab({
                         className="w-full rounded-md border border-[#CBD5E1] bg-white px-3 py-1.5 font-bn text-sm"
                       />
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        {q.options.map((opt, oi) => (
-                          <label
-                            key={`${q.id}-opt-${oi}`}
-                            className="flex items-center gap-2 rounded bg-white border border-[#CBD5E1] px-2.5 py-1.5 text-xs"
-                          >
-                            <input
-                              type="radio"
-                              name={`correct-${q.id}`}
-                              checked={q.correctIndex === oi}
-                              onChange={() =>
-                                setMcqList((prev) =>
-                                  prev.map((item) =>
-                                    item.id === q.id
-                                      ? { ...item, correctIndex: oi }
-                                      : item
+                        {q.options.map((opt, oi) => {
+                          const isCorrect = q.correctIndex === oi;
+                          return (
+                            <div
+                              key={`${q.id}-opt-${oi}`}
+                              className={`flex items-center gap-2 rounded-md border px-2.5 py-2 text-xs transition-colors ${
+                                isCorrect
+                                  ? 'border-emerald-500 bg-emerald-50/80 ring-1 ring-emerald-500/30'
+                                  : 'bg-white border-[#CBD5E1]'
+                              }`}
+                            >
+                              <input
+                                type="radio"
+                                name={`correct-${q.id}`}
+                                checked={isCorrect}
+                                aria-label={`Set Option ${oi + 1} as correct answer`}
+                                onChange={() =>
+                                  setMcqList((prev) =>
+                                    prev.map((item) =>
+                                      item.id === q.id
+                                        ? { ...item, correctIndex: oi }
+                                        : item
+                                    )
                                   )
-                                )
-                              }
-                            />
-                            <input
-                              type="text"
-                              value={opt}
-                              onChange={(e) =>
-                                setMcqList((prev) =>
-                                  prev.map((item) => {
-                                    if (item.id !== q.id) return item;
-                                    const nextOpts = [...item.options] as [
-                                      string,
-                                      string,
-                                      string,
-                                      string
-                                    ];
-                                    nextOpts[oi] = e.target.value;
-                                    return { ...item, options: nextOpts };
-                                  })
-                                )
-                              }
-                              placeholder={`Option ${oi + 1}`}
-                              className="w-full font-bn focus:outline-none"
-                            />
-                          </label>
-                        ))}
+                                }
+                                className="accent-emerald-600 h-4 w-4 shrink-0 cursor-pointer"
+                              />
+                              <span className="font-mono-num text-[10px] font-bold text-[#64748B] shrink-0">
+                                {String.fromCharCode(65 + oi)}.
+                              </span>
+                              <input
+                                type="text"
+                                value={opt}
+                                onChange={(e) =>
+                                  setMcqList((prev) =>
+                                    prev.map((item) => {
+                                      if (item.id !== q.id) return item;
+                                      const nextOpts = [...item.options] as [
+                                        string,
+                                        string,
+                                        string,
+                                        string
+                                      ];
+                                      nextOpts[oi] = e.target.value;
+                                      return { ...item, options: nextOpts };
+                                    })
+                                  )
+                                }
+                                placeholder={`Option ${oi + 1}`}
+                                className="w-full bg-transparent font-bn focus:outline-none"
+                              />
+                              {isCorrect && (
+                                <span className="shrink-0 rounded bg-emerald-600 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                                  সঠিক
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-emerald-200 bg-emerald-50/50 px-3 py-1.5">
+                        <span className="font-bn text-[11px] font-semibold text-emerald-900">
+                          সঠিক উত্তর নির্বাচন করুন (Correct Answer):
+                        </span>
+                        <select
+                          value={q.correctIndex}
+                          onChange={(e) =>
+                            setMcqList((prev) =>
+                              prev.map((item) =>
+                                item.id === q.id
+                                  ? { ...item, correctIndex: Number(e.target.value) }
+                                  : item
+                              )
+                            )
+                          }
+                          className="rounded border border-emerald-300 bg-white px-2.5 py-1 text-xs font-semibold text-emerald-900 focus:outline-none"
+                        >
+                          {q.options.map((opt, oi) => (
+                            <option key={`${q.id}-sel-${oi}`} value={oi}>
+                              {String.fromCharCode(65 + oi)} — Option {oi + 1}
+                              {opt.trim() ? ` (${opt.trim().slice(0, 24)})` : ''}
+                            </option>
+                          ))}
+                        </select>
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
                         <input
@@ -1146,44 +1211,92 @@ export function AdminExamsTab({
         </div>
       )}
 
-      {/* SUBTAB 3: SEPARATE FREE & PAID RESULT SHEETS + CQ GRADING + CSV EXPORT */}
+      {/* SUBTAB 3: SEPARATE FREE/PAID & SUBJECT-WISE RESULT SHEETS + CQ GRADING + CSV EXPORT */}
       {subTab === 'results' && (
         <div className="rounded-xl border border-[#E2E6EC] bg-white overflow-hidden">
-          <div className="border-b border-[#E2E6EC] p-5 flex flex-wrap items-center justify-between gap-3">
-            <div className="inline-flex rounded-lg bg-[#F1F5F9] p-1 text-xs">
+          <div className="border-b border-[#E2E6EC] p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="inline-flex rounded-lg bg-[#F1F5F9] p-1 text-xs">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setResultFilter('free');
+                    setResultSubjectFilter('All');
+                  }}
+                  className={`rounded-md px-3.5 py-1.5 font-semibold ${
+                    resultFilter === 'free' ? 'bg-white text-[#0B1220] shadow-xs' : 'text-[#475569]'
+                  }`}
+                >
+                  Free Results ({freeResults.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setResultFilter('paid');
+                    setResultSubjectFilter('All');
+                  }}
+                  className={`rounded-md px-3.5 py-1.5 font-semibold ${
+                    resultFilter === 'paid' ? 'bg-white text-[#0B1220] shadow-xs' : 'text-[#475569]'
+                  }`}
+                >
+                  Paid Results ({paidResults.length})
+                </button>
+              </div>
               <button
                 type="button"
-                onClick={() => setResultFilter('free')}
-                className={`rounded-md px-3.5 py-1.5 font-semibold ${
-                  resultFilter === 'free' ? 'bg-white text-[#0B1220] shadow-xs' : 'text-[#475569]'
-                }`}
+                disabled={displayedResults.length === 0}
+                onClick={() =>
+                  exportExamResultsCsv(
+                    resultFilter === 'free' ? 'Free' : 'Paid',
+                    displayedResults,
+                    resultSubjectFilter
+                  )
+                }
+                className="inline-flex items-center gap-1.5 rounded-md border border-[#CBD5E1] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#0B1220] hover:bg-[#F8F9FB] disabled:opacity-50"
               >
-                Free Results ({freeResults.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setResultFilter('paid')}
-                className={`rounded-md px-3.5 py-1.5 font-semibold ${
-                  resultFilter === 'paid' ? 'bg-white text-[#0B1220] shadow-xs' : 'text-[#475569]'
-                }`}
-              >
-                Paid Results ({paidResults.length})
+                <Download className="h-3.5 w-3.5 text-[#A66E12]" />
+                Export {resultFilter === 'free' ? 'Free' : 'Paid'}
+                {resultSubjectFilter !== 'All' ? ` (${resultSubjectFilter})` : ''} CSV
               </button>
             </div>
-            <button
-              type="button"
-              disabled={displayedResults.length === 0}
-              onClick={() =>
-                exportExamResultsCsv(
-                  resultFilter === 'free' ? 'Free' : 'Paid',
-                  displayedResults
-                )
-              }
-              className="inline-flex items-center gap-1.5 rounded-md border border-[#CBD5E1] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#0B1220] hover:bg-[#F8F9FB] disabled:opacity-50"
-            >
-              <Download className="h-3.5 w-3.5 text-[#A66E12]" />
-              Export {resultFilter === 'free' ? 'Free' : 'Paid'} CSV
-            </button>
+
+            {/* Subject-wise filter tabs */}
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-bn text-xs font-semibold text-[#64748B] mr-1">
+                বিষয়ভিত্তিক শিট:
+              </span>
+              <button
+                type="button"
+                onClick={() => setResultSubjectFilter('All')}
+                className={`rounded-md border px-3 py-1 text-xs font-medium transition-colors ${
+                  resultSubjectFilter === 'All'
+                    ? 'border-[#0B1220] bg-[#0B1220] text-white'
+                    : 'border-[#CBD5E1] bg-white text-[#475569] hover:border-[#0B1220]'
+                }`}
+              >
+                All Subjects ({tierResults.length})
+              </button>
+              {availableSubjects.map((subj) => {
+                const count = tierResults.filter(
+                  (r) => (r.subject || 'General').trim().toLowerCase() === subj.toLowerCase()
+                ).length;
+                const active = resultSubjectFilter === subj;
+                return (
+                  <button
+                    key={subj}
+                    type="button"
+                    onClick={() => setResultSubjectFilter(subj)}
+                    className={`rounded-md border px-3 py-1 text-xs font-medium transition-colors ${
+                      active
+                        ? 'border-[#D99A26] bg-[#FDF6E7] text-[#0B1220] font-semibold'
+                        : 'border-[#CBD5E1] bg-white text-[#475569] hover:border-[#D99A26]'
+                    }`}
+                  >
+                    {subj} ({count})
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           {displayedResults.length === 0 ? (
@@ -1287,20 +1400,100 @@ export function AdminExamsTab({
               </button>
             </div>
 
-            <div className="space-y-3">
-              {Object.entries(gradeTarget.cqAnswers || {}).map(([qid, ans], idx) => (
-                <div
-                  key={qid}
-                  className="rounded-lg border border-[#E2E6EC] bg-[#F8F9FB] p-3"
-                >
-                  <p className="text-[11px] font-semibold text-[#A66E12] mb-1">
-                    Answer #{idx + 1}
-                  </p>
-                  <p className="font-bn text-sm whitespace-pre-line text-[#0F172A]">
-                    {ans || '(ফাঁকা)'}
-                  </p>
-                </div>
-              ))}
+            {/* Question followed directly by its uploaded photo & answer text */}
+            <div className="space-y-4">
+              {(() => {
+                const matchedExam = exams.find((ex) => ex.id === gradeTarget.examId);
+                const questionList =
+                  gradeTarget.cqQuestionsSnapshot && gradeTarget.cqQuestionsSnapshot.length > 0
+                    ? gradeTarget.cqQuestionsSnapshot
+                    : matchedExam?.cqQuestions || [];
+
+                if (questionList.length > 0) {
+                  return questionList.map((cq, idx) => {
+                    const textAns = gradeTarget.cqAnswers?.[cq.id] || '';
+                    const qPhoto = gradeTarget.cqPhotos?.[cq.id] || '';
+                    return (
+                      <div
+                        key={cq.id}
+                        className="rounded-xl border border-[#CBD5E1] bg-[#F8F9FB] overflow-hidden"
+                      >
+                        <div className="border-b border-[#E2E6EC] bg-white p-3.5 space-y-1.5">
+                          <div className="flex items-start justify-between gap-2">
+                            <p className="font-bn text-sm font-semibold text-[#0B1220]">
+                              <span className="font-mono-num text-[#A66E12] mr-1.5">
+                                CQ #{idx + 1}:
+                              </span>
+                              {cq.prompt}
+                            </p>
+                            <span className="font-mono-num text-[11px] font-semibold text-[#A66E12] shrink-0">
+                              {cq.marks} marks
+                            </span>
+                          </div>
+                          {cq.subQuestions && (
+                            <p className="font-bn text-xs text-[#475569] whitespace-pre-line">
+                              {cq.subQuestions}
+                            </p>
+                          )}
+                        </div>
+                        <div className="p-3.5 space-y-3">
+                          {textAns && (
+                            <div className="rounded-lg border border-[#E2E6EC] bg-white p-3">
+                              <p className="text-[11px] font-semibold text-[#64748B] mb-1">
+                                Written Text Answer
+                              </p>
+                              <p className="font-bn text-sm whitespace-pre-line text-[#0F172A]">
+                                {textAns}
+                              </p>
+                            </div>
+                          )}
+                          {qPhoto ? (
+                            <div className="space-y-1">
+                              <p className="text-[11px] font-semibold text-[#0B1220]">
+                                Uploaded Answer Sheet (CQ #{idx + 1})
+                              </p>
+                              <a
+                                href={qPhoto}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="block"
+                              >
+                                <img
+                                  src={qPhoto}
+                                  alt={`Student answer for CQ ${idx + 1}`}
+                                  className="max-h-96 w-auto rounded-lg border border-[#CBD5E1] bg-white"
+                                />
+                              </a>
+                            </div>
+                          ) : (
+                            !textAns && (
+                              <p className="font-bn text-xs text-[#64748B] italic">
+                                এই প্রশ্নের জন্য কোনো ছবি বা উত্তর আপলোড করা হয়নি।
+                              </p>
+                            )
+                          )}
+                        </div>
+                      </div>
+                    );
+                  });
+                }
+
+                // Legacy fallback for submissions saved before per-question snapshots
+                return Object.entries(gradeTarget.cqAnswers || {}).map(([qid, ans], idx) => (
+                  <div
+                    key={qid}
+                    className="rounded-lg border border-[#E2E6EC] bg-[#F8F9FB] p-3"
+                  >
+                    <p className="text-[11px] font-semibold text-[#A66E12] mb-1">
+                      Answer #{idx + 1}
+                    </p>
+                    <p className="font-bn text-sm whitespace-pre-line text-[#0F172A]">
+                      {ans || '(ফাঁকা)'}
+                    </p>
+                  </div>
+                ));
+              })()}
+
               {gradeTarget.cqPhotoBase64 && (
                 <div>
                   <p className="text-xs font-semibold text-[#0B1220] mb-1">
