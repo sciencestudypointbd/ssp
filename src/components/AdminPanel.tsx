@@ -39,14 +39,19 @@ import {
 import { ChangeEvent, FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AdmissionRecord,
+  ExamCategory,
+  ExamItem,
+  ExamSubmission,
   INITIAL_NOTES_AND_SUGGESTIONS,
   INITIAL_PRESENTATIONS,
   NoteCategory,
   NoteOrSuggestionItem,
   NoticeItem,
+  PaymentRequest,
   PresentationItem,
   SavedRegistration,
   SITE_INFO,
+  UserProfile,
 } from '../data/siteData';
 import { mergeNotesWithDefaults, sortNoticesPinnedFirst } from '../lib/contentStore';
 import { auth } from '../lib/firebase';
@@ -73,10 +78,26 @@ import {
   updateAdmissionResultInFirestore,
   updateSiteConfigInFirestore,
 } from '../lib/firebaseService';
+import {
+  fetchAllExamSubmissionsForAdmin,
+  fetchAllPaymentsForAdmin,
+  fetchAllUsersForAdmin,
+  fetchExamCategoriesWithDefaults,
+  fetchExamsWithDemo,
+  fetchProtectedNoteAsset,
+} from '../lib/platformService';
+import { AdminExamsTab, AdminPaymentsTab, AdminUsersPanel } from './AdminExtraTabs';
 import { PrintableAdmissionForm, PrintableCertificate } from './AdminPrintViews';
 import { BUILTIN_SIM_META } from './PresentationPage';
 
-type AdminTab = 'notices' | 'presentations' | 'notes' | 'registrations' | 'admissions';
+type AdminTab =
+  | 'admissions'
+  | 'payments'
+  | 'exams'
+  | 'registrations'
+  | 'notices'
+  | 'presentations'
+  | 'notes';
 
 const NOTE_CATEGORIES: NoteCategory[] = [
   'Physics',
@@ -147,6 +168,11 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
   const [notes, setNotes] = useState<NoteOrSuggestionItem[]>([]);
   const [registrations, setRegistrations] = useState<SavedRegistration[]>([]);
   const [admissions, setAdmissions] = useState<AdmissionRecord[]>([]);
+  const [payments, setPayments] = useState<PaymentRequest[]>([]);
+  const [userProfiles, setUserProfiles] = useState<UserProfile[]>([]);
+  const [examCategories, setExamCategories] = useState<ExamCategory[]>([]);
+  const [exams, setExams] = useState<ExamItem[]>([]);
+  const [examSubmissions, setExamSubmissions] = useState<ExamSubmission[]>([]);
   const [pinnedPresentationIds, setPinnedPresentationIds] = useState<string[]>([]);
   const [hiddenNoteIds, setHiddenNoteIds] = useState<string[]>([]);
   const [builtinPresFilter, setBuiltinPresFilter] = useState<
@@ -241,7 +267,19 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
   const loadAllData = useCallback(async () => {
     setLoadingData(true);
     try {
-      const [nList, pList, noteList, siteConfig, regList, admList] = await Promise.all([
+      const [
+        nList,
+        pList,
+        noteList,
+        siteConfig,
+        regList,
+        admList,
+        payList,
+        usrList,
+        catList,
+        exList,
+        subList,
+      ] = await Promise.all([
         fetchNoticesFromFirestore(),
         fetchPresentationsFromFirestore(),
         fetchNotesFromFirestore(),
@@ -254,6 +292,11 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
           flash('error', err instanceof Error ? err.message : String(err));
           return [] as AdmissionRecord[];
         }),
+        fetchAllPaymentsForAdmin().catch(() => [] as PaymentRequest[]),
+        fetchAllUsersForAdmin().catch(() => [] as UserProfile[]),
+        fetchExamCategoriesWithDefaults().catch(() => [] as ExamCategory[]),
+        fetchExamsWithDemo().catch(() => [] as ExamItem[]),
+        fetchAllExamSubmissionsForAdmin().catch(() => [] as ExamSubmission[]),
       ]);
       setNotices(nList);
       setPresentations(pList);
@@ -262,6 +305,11 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
       setHiddenNoteIds(siteConfig.hiddenNoteIds);
       setRegistrations(regList);
       setAdmissions(admList);
+      setPayments(payList);
+      setUserProfiles(usrList);
+      setExamCategories(catList);
+      setExams(exList);
+      setExamSubmissions(subList);
     } finally {
       setLoadingData(false);
     }
@@ -685,6 +733,7 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
           pdfUrl: notePdfData ? '' : notePdfUrl.trim(),
           pdfData: notePdfData,
           pdfName: notePdfName,
+          hasPdf: Boolean(notePdfData || notePdfUrl.trim() || existing?.hasPdf),
           isPaid: noteIsPaid,
           price: noteIsPaid ? Math.round(numericPrice) : 0,
           createdAtMs: existing?.createdAtMs,
@@ -705,7 +754,7 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
     }
   };
 
-  const handleEditNote = (item: NoteOrSuggestionItem) => {
+  const handleEditNote = async (item: NoteOrSuggestionItem) => {
     setEditingNoteId(item.id);
     setNoteKind(item.kind);
     setNoteCategory(item.category);
@@ -720,6 +769,14 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
     setNotePdfName(item.pdfName || '');
     setNoteIsPaid(Boolean(item.isPaid));
     setNotePrice(item.isPaid && item.price ? String(item.price) : '');
+    if (item.isPaid && !item.pdfUrl && !item.pdfData) {
+      const protectedAsset = await fetchProtectedNoteAsset(item.id);
+      if (protectedAsset) {
+        setNotePdfUrl(protectedAsset.pdfUrl || '');
+        setNotePdfData(protectedAsset.pdfData || '');
+        setNotePdfName(protectedAsset.pdfName || '');
+      }
+    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -1103,17 +1160,18 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
 
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 pt-8 space-y-6 print-hidden">
         {/* KPI Overview Strip */}
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-7">
           {[
             { label: 'Pending Adm', value: pendingCount, accent: 'text-amber-700' },
+            {
+              label: 'Pending Pay',
+              value: payments.filter((p) => p.status === 'pending').length,
+              accent: 'text-amber-700',
+            },
             { label: 'Confirmed Adm', value: confirmedCount, accent: 'text-emerald-700' },
+            { label: 'Exams', value: exams.length, accent: 'text-[#0B1220]' },
             { label: 'Registrations', value: registrations.length, accent: 'text-[#0B1220]' },
             { label: 'Notices', value: notices.length, accent: 'text-[#0B1220]' },
-            {
-              label: 'Presentations',
-              value: BUILTIN_SIM_META.length + INITIAL_PRESENTATIONS.length + presentations.length,
-              accent: 'text-[#0B1220]',
-            },
             { label: 'Notes & Sugg.', value: mergedNotes.length, accent: 'text-[#0B1220]' },
           ].map((stat) => (
             <div
@@ -1162,8 +1220,14 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
         <div className="flex flex-wrap gap-1.5 rounded-xl border border-[#E2E6EC] bg-white p-1.5">
           {(
             [
-              { id: 'admissions', label: `Admissions (${pendingCount} pending)`, icon: GraduationCap },
-              { id: 'registrations', label: 'Registrations', icon: ClipboardList },
+              { id: 'admissions', label: `Admissions (${pendingCount})`, icon: GraduationCap },
+              {
+                id: 'payments',
+                label: `Payments (${payments.filter((p) => p.status === 'pending').length})`,
+                icon: Shield,
+              },
+              { id: 'exams', label: 'Exams & Results', icon: FileText },
+              { id: 'registrations', label: 'Registrations & Users', icon: ClipboardList },
               { id: 'notices', label: 'Notices', icon: Bell },
               { id: 'presentations', label: 'Presentations', icon: FileCode2 },
               { id: 'notes', label: 'Notes & Suggestion', icon: BookOpen },
@@ -1537,6 +1601,37 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
                 </table>
               </div>
             )}
+          </div>
+        )}
+
+        {/* ==================== PAYMENTS TAB ==================== */}
+        {activeTab === 'payments' && (
+          <AdminPaymentsTab
+            payments={payments}
+            onRefresh={loadAllData}
+            flash={flash}
+          />
+        )}
+
+        {/* ==================== EXAMS & RESULTS TAB ==================== */}
+        {activeTab === 'exams' && (
+          <AdminExamsTab
+            categories={examCategories}
+            exams={exams}
+            submissions={examSubmissions}
+            onRefresh={loadAllData}
+            flash={flash}
+          />
+        )}
+
+        {/* ==================== USER ACCOUNTS (DEVICE LOCK) IN REGISTRATIONS ==================== */}
+        {activeTab === 'registrations' && (
+          <div className="mt-6">
+            <AdminUsersPanel
+              users={userProfiles}
+              onRefresh={loadAllData}
+              flash={flash}
+            />
           </div>
         )}
 
@@ -2540,7 +2635,7 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
                   {mergedNotes.map((item) => {
                     const delKey = `note-${item.id}`;
                     const isDefault = defaultNoteIds.has(item.id);
-                    const hasPdf = Boolean(item.pdfData || item.pdfUrl);
+                    const hasPdf = Boolean(item.hasPdf || item.pdfData || item.pdfUrl);
                     return (
                       <li key={item.id} className="p-4 flex items-start justify-between gap-4">
                         <div className="space-y-1 min-w-0">
