@@ -6,16 +6,14 @@ import {
   CheckCircle2,
   Clock,
   Copy,
-  ImagePlus,
   Loader2,
   Mail,
   MessageCircle,
   Printer,
   Search,
   ShieldCheck,
-  Trash2,
 } from 'lucide-react';
-import { ChangeEvent, FormEvent, useState } from 'react';
+import { FormEvent, useState } from 'react';
 import {
   ADMISSION_STEPS,
   AdmissionRecord,
@@ -24,11 +22,8 @@ import {
   SavedRegistration,
   SITE_INFO,
 } from '../data/siteData';
-import {
-  compressImageToMax60KB,
-  MAX_PHOTO_BYTES,
-  verifyRegistrationFromFirestore,
-} from '../lib/firebaseService';
+import { verifyRegistrationFromFirestore } from '../lib/firebaseService';
+import PhotoCropper50KB from './PhotoCropper50KB';
 
 interface AdmissionSectionProps {
   onOpenRegister: () => void;
@@ -60,18 +55,11 @@ export function AdmissionSection({
   const [programId, setProgramId] = useState<ProgramId>('hsc');
   const [selectedSubjects, setSelectedSubjects] = useState<string[]>([]);
 
-  // Admission form fields (Email, Date of Birth, Address, Photo <= 60KB, Auto-filled Reg No)
+  // Admission form fields (Email, Date of Birth, Address, Photo <= 50KB 300x350, Auto-filled Reg No)
   const [email, setEmail] = useState('');
   const [dateOfBirth, setDateOfBirth] = useState('');
   const [address, setAddress] = useState('');
   const [photoBase64, setPhotoBase64] = useState<string>('');
-  const [photoInfo, setPhotoInfo] = useState<{
-    sizeBytes: number;
-    wasResized: boolean;
-    originalBytes: number;
-  } | null>(null);
-  const [photoBusy, setPhotoBusy] = useState(false);
-  const [photoError, setPhotoError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
   const [submitting, setSubmitting] = useState(false);
@@ -131,32 +119,6 @@ export function AdmissionSection({
         ? prev.filter((item) => item !== title)
         : [...prev, title]
     );
-  };
-
-  const handlePhotoChange = async (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-
-    setPhotoError(null);
-    setPhotoBusy(true);
-    try {
-      const result = await compressImageToMax60KB(file);
-      setPhotoBase64(result.dataUrl);
-      setPhotoInfo({
-        sizeBytes: result.sizeBytes,
-        wasResized: result.wasResized,
-        originalBytes: result.originalBytes,
-      });
-    } catch (err) {
-      setPhotoError(
-        err instanceof Error
-          ? err.message
-          : 'ছবি প্রক্রিয়াকরণে সমস্যা হয়েছে। অনুগ্রহ করে ৬০ কেবির কম ছবি দিন।'
-      );
-    } finally {
-      setPhotoBusy(false);
-    }
   };
 
   const handleCourseContinue = () => {
@@ -262,8 +224,6 @@ export function AdmissionSection({
     setDateOfBirth('');
     setAddress('');
     setPhotoBase64('');
-    setPhotoInfo(null);
-    setPhotoError(null);
     setSelectedSubjects([]);
     setVerifyError(null);
     setFormError(null);
@@ -653,110 +613,15 @@ export function AdmissionSection({
               />
             </div>
 
-            {/* Student Photo Upload (<= 60 KB auto-resized Base64) */}
-            <div className="rounded-lg border border-[#E2E6EC] bg-[#F8F9FB] p-4 space-y-3">
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div>
-                  <label
-                    htmlFor="adm-photo"
-                    className="block text-sm font-medium text-[#0B1220]"
-                  >
-                    Student Photo{' '}
-                    <span className="font-bn text-xs text-[#64748B]">
-                      (পাসপোর্ট সাইজ ছবি · সর্বোচ্চ ৬০ কেবি)
-                    </span>
-                  </label>
-                  <p className="font-bn text-xs text-[#64748B] mt-0.5">
-                    ছবি ৬০ কেবির বেশি হলে অটোমেটিক রিসাইজ/কমপ্রেস করে Base64 হিসেবে সেভ করা হবে।
-                  </p>
-                </div>
-                <span className="font-mono-num text-[11px] font-medium text-[#A66E12]">
-                  Max {Math.round(MAX_PHOTO_BYTES / 1024)} KB
-                </span>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-4">
-                <div className="h-20 w-16 shrink-0 overflow-hidden rounded-md border border-[#CBD5E1] bg-white flex items-center justify-center">
-                  {photoBase64 ? (
-                    <img
-                      src={photoBase64}
-                      alt="Uploaded student preview"
-                      className="h-full w-full object-cover"
-                    />
-                  ) : (
-                    <ImagePlus className="h-6 w-6 text-[#94A3B8]" />
-                  )}
-                </div>
-
-                <div className="flex-1 min-w-[200px] space-y-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <label
-                      htmlFor="adm-photo"
-                      className="inline-flex cursor-pointer items-center gap-2 rounded-md border border-[#CBD5E1] bg-white px-3.5 py-2 text-xs font-medium text-[#0B1220] hover:bg-[#F1F5F9] transition-colors"
-                    >
-                      {photoBusy ? (
-                        <>
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          Processing...
-                        </>
-                      ) : (
-                        <>
-                          <ImagePlus className="h-3.5 w-3.5 text-[#A66E12]" />
-                          {photoBase64 ? 'Change Photo' : 'Upload Photo'}
-                        </>
-                      )}
-                    </label>
-                    <input
-                      id="adm-photo"
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp"
-                      onChange={handlePhotoChange}
-                      className="sr-only"
-                    />
-                    {photoBase64 && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPhotoBase64('');
-                          setPhotoInfo(null);
-                          setPhotoError(null);
-                        }}
-                        className="inline-flex items-center gap-1 rounded-md px-2.5 py-2 text-xs font-medium text-red-700 hover:bg-red-50"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                        Remove
-                      </button>
-                    )}
-                  </div>
-
-                  {photoInfo && (
-                    <p
-                      className={`font-bn text-xs ${
-                        photoInfo.wasResized
-                          ? 'text-amber-800'
-                          : 'text-emerald-800'
-                      }`}
-                    >
-                      {photoInfo.wasResized
-                        ? `সতর্কবার্তা: মূল ছবিটি বড় (${(
-                            photoInfo.originalBytes / 1024
-                          ).toFixed(1)} KB) ছিল, তাই অটো-রিসাইজ করে ${(
-                            photoInfo.sizeBytes / 1024
-                          ).toFixed(1)} KB করা হয়েছে।`
-                        : `ছবি সফলভাবে যুক্ত হয়েছে (${(
-                            photoInfo.sizeBytes / 1024
-                          ).toFixed(1)} KB)।`}
-                    </p>
-                  )}
-
-                  {photoError && (
-                    <p className="font-bn text-xs font-medium text-red-700">
-                      {photoError}
-                    </p>
-                  )}
-                </div>
-              </div>
-            </div>
+            {/* Student Photo Upload (300x350 manual crop, <= 50 KB JPEG) */}
+            <PhotoCropper50KB
+              label="Student Photo (পাসপোর্ট সাইজ · 300×350, Max 50 KB)"
+              initialPreview={photoBase64}
+              fileNamePrefix={verifiedReg?.refId || 'ssp_student'}
+              onCropped={({ dataUrl }: { dataUrl: string }) => {
+                setPhotoBase64(dataUrl);
+              }}
+            />
 
             {formError && (
               <p className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-800">
@@ -774,7 +639,7 @@ export function AdmissionSection({
               </button>
               <button
                 type="submit"
-                disabled={submitting || photoBusy}
+                disabled={submitting}
                 className="inline-flex items-center gap-2 rounded-md bg-[#0B1220] px-6 py-2.5 text-sm font-medium text-white hover:bg-[#1E293B] disabled:opacity-60"
               >
                 {submitting ? 'Submitting...' : 'Submit Admission Application'}
