@@ -78,8 +78,8 @@ export function ExamHubPage({
   const [secondsLeft, setSecondsLeft] = useState(0);
   const [mcqAnswers, setMcqAnswers] = useState<Record<string, number>>({});
   const [cqAnswers, setCqAnswers] = useState<Record<string, string>>({});
-  const [cqPhotoBase64, setCqPhotoBase64] = useState('');
-  const [cqPhotoInfo, setCqPhotoInfo] = useState('');
+  const [cqPhotos, setCqPhotos] = useState<Record<string, string>>({});
+  const [cqPhotoInfos, setCqPhotoInfos] = useState<Record<string, string>>({});
   const [submittingExam, setSubmittingExam] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [finishedResult, setFinishedResult] = useState<ExamSubmission | null>(null);
@@ -160,7 +160,10 @@ export function ExamHubPage({
         studentName: examinee.studentName,
         mcqAnswers: activeExam.type === 'MCQ' ? mcqAnswers : {},
         cqAnswers: activeExam.type === 'CQ' ? cqAnswers : {},
-        cqPhotoBase64: activeExam.type === 'CQ' ? cqPhotoBase64 : '',
+        cqPhotos: activeExam.type === 'CQ' ? cqPhotos : {},
+        cqQuestionsSnapshot:
+          activeExam.type === 'CQ' ? activeExam.cqQuestions || [] : [],
+        cqPhotoBase64: '',
         obtainedMarks,
         totalMarks: activeExam.totalMarks,
         correctCount,
@@ -175,7 +178,7 @@ export function ExamHubPage({
     } finally {
       setSubmittingExam(false);
     }
-  }, [activeExam, cqAnswers, cqPhotoBase64, examinee, finishedResult, mcqAnswers, submittingExam, user?.uid]);
+  }, [activeExam, cqAnswers, cqPhotos, examinee, finishedResult, mcqAnswers, submittingExam, user?.uid]);
 
   // Countdown timer
   useEffect(() => {
@@ -226,7 +229,7 @@ export function ExamHubPage({
     try {
       const cleanedReg = gateRegNo.trim().toUpperCase();
       if (!cleanedReg) {
-        setGateError('আপনার রেজিস্ট্রেশন নম্বর (SSP-REG-...) লিখুন।');
+        setGateError('আপনার রেজিস্ট্রেশন নম্বর (যেমন: REG-2034567) লিখুন।');
         return;
       }
 
@@ -264,8 +267,8 @@ export function ExamHubPage({
 
       setMcqAnswers({});
       setCqAnswers({});
-      setCqPhotoBase64('');
-      setCqPhotoInfo('');
+      setCqPhotos({});
+      setCqPhotoInfos({});
       setFinishedResult(null);
       setSubmitError(null);
       setSecondsLeft(gateExam.durationMinutes * 60);
@@ -276,18 +279,23 @@ export function ExamHubPage({
     }
   };
 
-  const handleCqPhotoUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+  const handleCqPhotoUploadForQuestion = async (
+    cqId: string,
+    e: ChangeEvent<HTMLInputElement>
+  ) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
+    setSubmitError(null);
     try {
       const compressed = await compressImageToMax60KB(file);
-      setCqPhotoBase64(compressed.dataUrl);
-      setCqPhotoInfo(
-        `${(compressed.sizeBytes / 1024).toFixed(1)} KB${
+      setCqPhotos((prev) => ({ ...prev, [cqId]: compressed.dataUrl }));
+      setCqPhotoInfos((prev) => ({
+        ...prev,
+        [cqId]: `${(compressed.sizeBytes / 1024).toFixed(1)} KB${
           compressed.wasResized ? ' (অটো রিসাইজড)' : ''
-        }`
-      );
+        }`,
+      }));
     } catch (err) {
       setSubmitError(err instanceof Error ? err.message : 'ছবি আপলোড করা যায়নি।');
     }
@@ -490,81 +498,106 @@ export function ExamHubPage({
                 ))
               ) : (
                 <div className="space-y-5">
-                  {(activeExam.cqQuestions || []).map((cq, idx) => (
-                    <div
-                      key={cq.id}
-                      className="rounded-xl border border-[#E2E6EC] bg-white p-5 space-y-3"
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <p className="font-bn text-sm sm:text-base font-semibold text-[#0B1220]">
-                          প্রশ্ন {idx + 1}: {cq.prompt}
-                        </p>
-                        <span className="font-mono-num text-xs font-semibold text-[#A66E12] shrink-0">
-                          {cq.marks} Marks
-                        </span>
-                      </div>
-                      {cq.subQuestions && (
-                        <p className="font-bn text-xs text-[#475569] whitespace-pre-line bg-[#F8F9FB] rounded-lg p-3 border border-[#E2E6EC]">
-                          {cq.subQuestions}
-                        </p>
-                      )}
-                      <textarea
-                        rows={5}
-                        value={cqAnswers[cq.id] || ''}
-                        onChange={(e) =>
-                          setCqAnswers((prev) => ({ ...prev, [cq.id]: e.target.value }))
-                        }
-                        placeholder="এখানে আপনার উত্তর লিখুন..."
-                        className="w-full rounded-md border border-[#CBD5E1] px-3.5 py-2.5 font-bn text-sm focus:border-[#0B1220] focus:outline-none"
-                      />
+                  {/* Mandatory Notice at start of CQ exam */}
+                  <div className="rounded-xl border-2 border-[#D99A26]/60 bg-[#FDF6E7] p-4 sm:p-5 flex items-start gap-3">
+                    <AlertCircle className="h-5 w-5 text-[#A66E12] shrink-0 mt-0.5" />
+                    <div className="space-y-1">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-[#A66E12]">
+                        গুরুত্বপূর্ণ নির্দেশনা (CQ Exam Notice)
+                      </p>
+                      <p className="font-bn text-sm sm:text-[15px] font-semibold text-[#0B1220] leading-relaxed">
+                        প্রতিটি CQ প্রশ্নের উত্তর পৃথক এক পৃষ্ঠায় লিখে প্রতিটি প্রশ্নের বিপরীতে একটি করে পরিষ্কার ছবি আপলোড করতে হবে।
+                      </p>
                     </div>
-                  ))}
+                  </div>
 
-                  {/* Optional CQ Answer Photo (auto-compressed <= 60 KB) */}
-                  <div className="rounded-xl border border-[#E2E6EC] bg-white p-5 space-y-2.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <p className="text-sm font-semibold text-[#0B1220]">
-                          খাতার ছবি সংযুক্ত করুন (ঐচ্ছিক)
-                        </p>
-                        <p className="font-bn text-xs text-[#64748B]">
-                          গাণিতিক সমাধানের ছবি দিতে পারেন (স্বয়ংক্রিয়ভাবে ৬০ কেবির মধ্যে কমপ্রেস হবে)।
-                        </p>
-                      </div>
-                      <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-[#CBD5E1] bg-[#F8F9FB] px-3 py-1.5 text-xs font-medium text-[#0B1220] hover:bg-[#F1F5F9]">
-                        <ImagePlus className="h-4 w-4 text-[#A66E12]" />
-                        Upload Photo
-                        <input
-                          type="file"
-                          accept="image/jpeg,image/png,image/webp"
-                          onChange={handleCqPhotoUpload}
-                          className="sr-only"
+                  {(activeExam.cqQuestions || []).map((cq, idx) => {
+                    const photo = cqPhotos[cq.id];
+                    const info = cqPhotoInfos[cq.id];
+                    return (
+                      <div
+                        key={cq.id}
+                        className="rounded-xl border border-[#E2E6EC] bg-white p-5 space-y-3.5"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <p className="font-bn text-sm sm:text-base font-semibold text-[#0B1220]">
+                            প্রশ্ন {idx + 1}: {cq.prompt}
+                          </p>
+                          <span className="font-mono-num text-xs font-semibold text-[#A66E12] shrink-0">
+                            {cq.marks} Marks
+                          </span>
+                        </div>
+                        {cq.subQuestions && (
+                          <p className="font-bn text-xs text-[#475569] whitespace-pre-line bg-[#F8F9FB] rounded-lg p-3 border border-[#E2E6EC]">
+                            {cq.subQuestions}
+                          </p>
+                        )}
+                        <textarea
+                          rows={3}
+                          value={cqAnswers[cq.id] || ''}
+                          onChange={(e) =>
+                            setCqAnswers((prev) => ({ ...prev, [cq.id]: e.target.value }))
+                          }
+                          placeholder="প্রয়োজনে এখানে সংক্ষিপ্ত লিখিত উত্তর বা নোট লিখুন (ঐচ্ছিক)..."
+                          className="w-full rounded-md border border-[#CBD5E1] px-3.5 py-2.5 font-bn text-sm focus:border-[#0B1220] focus:outline-none"
                         />
-                      </label>
-                    </div>
-                    {cqPhotoBase64 && (
-                      <div className="flex items-center gap-3 pt-1">
-                        <img
-                          src={cqPhotoBase64}
-                          alt="Answer sheet preview"
-                          className="h-20 w-auto rounded border border-[#CBD5E1]"
-                        />
-                        <div className="text-xs space-y-1">
-                          <p className="text-emerald-700 font-medium">{cqPhotoInfo}</p>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setCqPhotoBase64('');
-                              setCqPhotoInfo('');
-                            }}
-                            className="text-red-700 hover:underline"
-                          >
-                            Remove
-                          </button>
+
+                        {/* Dedicated per-question photo upload */}
+                        <div className="rounded-lg border border-dashed border-[#CBD5E1] bg-[#F8F9FB] p-3.5 space-y-2.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                              <p className="font-bn text-xs font-semibold text-[#0B1220]">
+                                প্রশ্ন {idx + 1}-এর উত্তরপত্রের ছবি আপলোড করুন
+                              </p>
+                              <p className="font-bn text-[11px] text-[#64748B]">
+                                স্বয়ংক্রিয়ভাবে ৬০ কেবির মধ্যে কমপ্রেস হবে (JPG/PNG/WEBP)।
+                              </p>
+                            </div>
+                            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md bg-[#0B1220] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#1E293B]">
+                              <ImagePlus className="h-3.5 w-3.5 text-[#D99A26]" />
+                              {photo ? 'Change Photo' : 'Upload Photo'}
+                              <input
+                                type="file"
+                                accept="image/jpeg,image/png,image/webp"
+                                onChange={(e) => handleCqPhotoUploadForQuestion(cq.id, e)}
+                                className="sr-only"
+                              />
+                            </label>
+                          </div>
+                          {photo && (
+                            <div className="flex items-start gap-3 pt-1">
+                              <img
+                                src={photo}
+                                alt={`Question ${idx + 1} answer sheet`}
+                                className="max-h-44 w-auto rounded border border-[#CBD5E1] bg-white"
+                              />
+                              <div className="text-xs space-y-1">
+                                <p className="text-emerald-700 font-medium">{info}</p>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setCqPhotos((prev) => {
+                                      const next = { ...prev };
+                                      delete next[cq.id];
+                                      return next;
+                                    });
+                                    setCqPhotoInfos((prev) => {
+                                      const next = { ...prev };
+                                      delete next[cq.id];
+                                      return next;
+                                    });
+                                  }}
+                                  className="text-red-700 hover:underline font-medium"
+                                >
+                                  Remove
+                                </button>
+                              </div>
+                            </div>
+                          )}
                         </div>
                       </div>
-                    )}
-                  </div>
+                    );
+                  })}
                 </div>
               )}
 
@@ -876,7 +909,7 @@ export function ExamHubPage({
                   required
                   value={gateRegNo}
                   onChange={(e) => setGateRegNo(e.target.value.toUpperCase())}
-                  placeholder="SSP-REG-2026-0001"
+                  placeholder="REG-2034567"
                   className="w-full rounded-md border border-[#CBD5E1] px-3.5 py-2.5 font-mono-num text-sm uppercase focus:border-[#0B1220] focus:outline-none"
                 />
               </div>
@@ -891,7 +924,7 @@ export function ExamHubPage({
                     required
                     value={gateRollNo}
                     onChange={(e) => setGateRollNo(e.target.value.toUpperCase())}
-                    placeholder="SSP-2026-0001"
+                    placeholder="SSP-63245"
                     className="w-full rounded-md border border-[#CBD5E1] px-3.5 py-2.5 font-mono-num text-sm uppercase focus:border-[#0B1220] focus:outline-none"
                   />
                 </div>
