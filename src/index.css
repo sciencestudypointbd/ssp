@@ -63,6 +63,35 @@
   background-size: 32px 32px;
 }
 
+@keyframes guideProgress {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes guideStepEnter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-guide-progress {
+  transform-origin: left center;
+  animation: guideProgress 4.5s linear forwards;
+}
+
+.animate-guide-enter {
+  animation: guideStepEnter 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
