@@ -254,20 +254,20 @@ export function HowToGuide({ onNavigate, onOpenRegister }: HowToGuideProps) {
   return (
     <section
       id="how-to-guide"
-      className="border-t border-[#E2E6EC] bg-white py-14 lg:py-16"
+      className="border-t border-[#E2E6EC] bg-white py-10 lg:py-12"
     >
       <div className="mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-8">
         {/* Section header */}
-        <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between mb-8">
-          <div className="space-y-1.5">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between mb-6">
+          <div className="space-y-1">
             <p className="text-xs font-medium tracking-wide text-[#A66E12]">
-              Student Quick Start Guide
+              Simple 4-Step Walkthrough
             </p>
-            <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-[#0B1220]">
-              How to Get Started
+            <h2 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight text-[#0B1220]">
+              Quick Start Guide
             </h2>
-            <p className="font-bn text-sm sm:text-[15px] text-[#475569] max-w-2xl">
-              সহজ ৪টি ধাপে কীভাবে অ্যাকাউন্ট খুলবেন, অ্যাডমিশন নেবেন এবং MCQ/CQ পরীক্ষায় অংশ নেবেন—নিচের ট্যাবগুলোতে ক্লিক করে দেখুন।
+            <p className="font-bn text-xs sm:text-sm text-[#475569] max-w-xl">
+              অ্যাকাউন্ট খোলা, অ্যাডমিশন নেওয়া ও পরীক্ষায় অংশ নেওয়ার সহজ নিয়ম নিচের ট্যাবগুলোতে ক্লিক করে দেখুন।
             </p>
           </div>
 
