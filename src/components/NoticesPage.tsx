@@ -1,6 +1,7 @@
-import { ArrowLeft, ArrowUpRight, Bell } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, Bell, FileText, Pin } from 'lucide-react';
 import { useState } from 'react';
 import { NoticeItem, SITE_INFO } from '../data/siteData';
+import { sortNoticesPinnedFirst } from '../lib/contentStore';
 
 const NOTICE_CATEGORIES = [
   'All',
@@ -25,10 +26,11 @@ export function NoticesPage({
 }: NoticesPageProps) {
   const [filter, setFilter] = useState<NoticeCategoryFilter>('All');
 
-  const visible =
+  const visible = sortNoticesPinnedFirst(
     filter === 'All'
       ? notices
-      : notices.filter((item) => item.category === filter);
+      : notices.filter((item) => item.category === filter)
+  );
 
   return (
     <div className="pb-16">
@@ -89,21 +91,26 @@ export function NoticesPage({
                 className="group flex w-full flex-col gap-3 p-6 text-left transition-colors hover:bg-[#F8F9FB] sm:flex-row sm:items-start sm:justify-between"
               >
                 <div className="space-y-1.5 max-w-3xl">
-                  <p className="text-xs text-[#64748B]">
+                  <p className="text-xs text-[#64748B] flex flex-wrap items-center gap-x-2 gap-y-1">
+                    {notice.pinned && (
+                      <span className="inline-flex items-center gap-1 text-[#A66E12] font-semibold">
+                        <Pin className="h-3 w-3 fill-[#D99A26]" />
+                        Pinned
+                      </span>
+                    )}
                     <span>{notice.category}</span>
-                    <span className="mx-2" aria-hidden="true">
-                      ·
-                    </span>
+                    <span aria-hidden="true">·</span>
                     <span className="font-mono-num">{notice.date}</span>
+                    {(notice.pdfData || notice.pdfUrl) && (
+                      <span className="inline-flex items-center gap-1 rounded bg-[#FDF6E7] px-1.5 py-0.5 text-[10px] font-semibold text-[#A66E12] border border-[#D99A26]/30">
+                        <FileText className="h-3 w-3" />
+                        PDF
+                      </span>
+                    )}
                     {notice.isIntro && (
-                      <>
-                        <span className="mx-2" aria-hidden="true">
-                          ·
-                        </span>
-                        <span className="text-[#A66E12] font-medium">
-                          Introductory Notice
-                        </span>
-                      </>
+                      <span className="text-[#A66E12] font-medium">
+                        · Introductory Notice
+                      </span>
                     )}
                   </p>
                   <h2 className="font-display text-xl font-semibold text-[#0B1220] group-hover:text-[#A66E12] transition-colors">
@@ -117,7 +124,7 @@ export function NoticesPage({
                   </p>
                 </div>
                 <span className="inline-flex items-center gap-1 text-xs font-medium text-[#0B1220] shrink-0 sm:mt-1 group-hover:text-[#A66E12]">
-                  Read Notice
+                  {notice.pdfData || notice.pdfUrl ? 'Open PDF' : 'Read Notice'}
                   <ArrowUpRight className="h-3.5 w-3.5" />
                 </span>
               </button>
