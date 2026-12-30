@@ -25,6 +25,7 @@ import { db, formatFirestoreError, OperationType } from './firebase';
 import { APPS_SCRIPT_URL } from './googleSheets';
 
 export const MAX_PHOTO_BYTES = 60 * 1024; // 60 KB strict limit
+export const MAX_PDF_BYTES = 700 * 1024; // 700 KB raw (~933 KB Base64, fits inside 1MB Firestore doc)
 
 export const COLLECTIONS = {
   notices: 'notices',
@@ -34,7 +35,13 @@ export const COLLECTIONS = {
   admissions: 'admissions',
   phoneIndex: 'phoneIndex',
   counters: 'counters',
+  settings: 'settings',
 } as const;
+
+export interface SiteConfig {
+  pinnedPresentationIds: string[];
+  hiddenNoteIds: string[];
+}
 
 export function normalizePhone(raw: string): string {
   const digits = raw.replace(/\D/g, '');
@@ -151,6 +158,154 @@ export async function compressImageToMax60KB(file: File): Promise<{
   );
 }
 
+/* ==================== PDF HELPERS (Upload Base64 <= 700KB & Safe Links) ==================== */
+
+export function isSafePdfDataUrl(dataUrl?: string): boolean {
+  return Boolean(dataUrl && dataUrl.startsWith('data:application/pdf;base64,'));
+}
+
+export async function fileToPdfBase64(file: File): Promise<{
+  dataUrl: string;
+  fileName: string;
+  sizeBytes: number;
+}> {
+  const isPdf =
+    file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+  if (!isPdf) {
+    throw new Error('শুধুমাত্র PDF (.pdf) ফাইল আপলোড করা যাবে।');
+  }
+  if (file.size > MAX_PDF_BYTES) {
+    throw new Error(
+      `PDF ফাইলটি অনেক বড় (${(file.size / 1024).toFixed(
+        0
+      )} KB)। সরাসরি আপলোডের সর্বোচ্চ সীমা 700 KB। বড় PDF হলে Google Drive-এ আপলোড করে লিংক দিন।`
+    );
+  }
+  const dataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('PDF ফাইল পড়া যায়নি।'));
+    reader.readAsDataURL(file);
+  });
+  if (!isSafePdfDataUrl(dataUrl)) {
+    throw new Error('সঠিক PDF ফাইল নির্বাচন করুন।');
+  }
+  return {
+    dataUrl,
+    fileName: file.name,
+    sizeBytes: file.size,
+  };
+}
+
+/**
+ * Converts Google Drive sharing links to embeddable `/preview` URLs.
+ * Rejects any non-http/https scheme to prevent unsafe navigation.
+ */
+export function getPdfEmbedUrl(rawUrl?: string): string | null {
+  if (!rawUrl || !isSafeHttpUrl(rawUrl)) return null;
+  const trimmed = rawUrl.trim();
+  const driveFileMatch = trimmed.match(
+    /drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]+)/
+  );
+  if (driveFileMatch) {
+    return `https://drive.google.com/file/d/${driveFileMatch[1]}/preview`;
+  }
+  const driveOpenMatch = trimmed.match(
+    /drive\.google\.com\/open\?[^#]*id=([a-zA-Z0-9_-]+)/
+  );
+  if (driveOpenMatch) {
+    return `https://drive.google.com/file/d/${driveOpenMatch[1]}/preview`;
+  }
+  return trimmed;
+}
+
+export function pdfDataUrlToBlobUrl(dataUrl: string): string | null {
+  if (!isSafePdfDataUrl(dataUrl)) return null;
+  try {
+    const base64 = dataUrl.split(',')[1];
+    const binary = atob(base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    const blob = new Blob([bytes], { type: 'application/pdf' });
+    return URL.createObjectURL(blob);
+  } catch {
+    return null;
+  }
+}
+
+export function downloadPdfFile(params: {
+  pdfData?: string;
+  pdfUrl?: string;
+  pdfName?: string;
+}): void {
+  const filename = params.pdfName?.trim() || 'SSP_Document.pdf';
+  if (params.pdfData && isSafePdfDataUrl(params.pdfData)) {
+    const blobUrl = pdfDataUrlToBlobUrl(params.pdfData);
+    if (!blobUrl) return;
+    const link = document.createElement('a');
+    link.href = blobUrl;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 2000);
+    return;
+  }
+  if (params.pdfUrl && isSafeHttpUrl(params.pdfUrl)) {
+    const link = document.createElement('a');
+    link.href = params.pdfUrl.trim();
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  }
+}
+
+/* ==================== SITE CONFIG (Pins & Hidden Default Notes) ==================== */
+
+export async function fetchSiteConfigFromFirestore(): Promise<SiteConfig> {
+  try {
+    const snap = await getDoc(doc(db, COLLECTIONS.settings, 'siteConfig'));
+    if (!snap.exists()) {
+      return { pinnedPresentationIds: [], hiddenNoteIds: [] };
+    }
+    const data = snap.data();
+    return {
+      pinnedPresentationIds: Array.isArray(data.pinnedPresentationIds)
+        ? data.pinnedPresentationIds.map(String)
+        : [],
+      hiddenNoteIds: Array.isArray(data.hiddenNoteIds)
+        ? data.hiddenNoteIds.map(String)
+        : [],
+    };
+  } catch {
+    return { pinnedPresentationIds: [], hiddenNoteIds: [] };
+  }
+}
+
+export async function updateSiteConfigInFirestore(
+  partial: Partial<SiteConfig>
+): Promise<void> {
+  try {
+    await setDoc(
+      doc(db, COLLECTIONS.settings, 'siteConfig'),
+      { ...partial, updatedAt: serverTimestamp() },
+      { merge: true }
+    );
+  } catch (err) {
+    throw new Error(
+      formatFirestoreError(
+        err,
+        OperationType.WRITE,
+        `${COLLECTIONS.settings}/siteConfig`
+      )
+    );
+  }
+}
+
 /* ==================== PUBLIC READERS ==================== */
 
 export async function fetchNoticesFromFirestore(): Promise<NoticeItem[]> {
@@ -215,6 +370,13 @@ export async function saveNoticeInFirestore(
   notice: Omit<NoticeItem, 'id'>,
   existingId?: string
 ): Promise<NoticeItem> {
+  if (notice.pdfUrl && !isSafeHttpUrl(notice.pdfUrl)) {
+    throw new Error('PDF লিংকের জন্য সঠিক https:// বা http:// URL দিন।');
+  }
+  if (notice.pdfData && !isSafePdfDataUrl(notice.pdfData)) {
+    throw new Error('সঠিক PDF ফাইল নির্বাচন করুন।');
+  }
+
   const payload = {
     title: notice.title.trim(),
     bnTitle: notice.bnTitle.trim(),
@@ -224,13 +386,19 @@ export async function saveNoticeInFirestore(
     author: notice.author.trim() || 'Md. Nazmul Huda',
     isIntro: Boolean(notice.isIntro),
     published: notice.published !== false,
+    pinned: Boolean(notice.pinned),
+    pdfUrl: (notice.pdfUrl || '').trim(),
+    pdfData: notice.pdfData || '',
+    pdfName: (notice.pdfName || '').trim(),
     createdAtMs: notice.createdAtMs || Date.now(),
     updatedAt: serverTimestamp(),
   };
 
   try {
     if (existingId) {
-      await updateDoc(doc(db, COLLECTIONS.notices, existingId), payload);
+      await setDoc(doc(db, COLLECTIONS.notices, existingId), payload, {
+        merge: true,
+      });
       return { ...notice, ...payload, id: existingId };
     }
     const docRef = await addDoc(collection(db, COLLECTIONS.notices), {
@@ -245,6 +413,22 @@ export async function saveNoticeInFirestore(
         existingId ? OperationType.UPDATE : OperationType.CREATE,
         `${COLLECTIONS.notices}/${existingId || ''}`
       )
+    );
+  }
+}
+
+export async function toggleNoticePinInFirestore(
+  id: string,
+  pinned: boolean
+): Promise<void> {
+  try {
+    await updateDoc(doc(db, COLLECTIONS.notices, id), {
+      pinned,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    throw new Error(
+      formatFirestoreError(err, OperationType.UPDATE, `${COLLECTIONS.notices}/${id}`)
     );
   }
 }
@@ -280,13 +464,16 @@ export async function savePresentationInFirestore(
     source: item.source,
     htmlContent: item.source === 'html-upload' ? item.htmlContent || '' : '',
     externalUrl: item.source === 'link' ? (item.externalUrl || '').trim() : '',
+    pinned: Boolean(item.pinned),
     createdAtMs: item.createdAtMs || Date.now(),
     updatedAt: serverTimestamp(),
   };
 
   try {
     if (existingId) {
-      await updateDoc(doc(db, COLLECTIONS.presentations, existingId), payload);
+      await setDoc(doc(db, COLLECTIONS.presentations, existingId), payload, {
+        merge: true,
+      });
       return { ...item, ...payload, id: existingId };
     }
     const docRef = await addDoc(collection(db, COLLECTIONS.presentations), {
@@ -325,6 +512,16 @@ export async function saveNoteInFirestore(
   item: Omit<NoteOrSuggestionItem, 'id'>,
   existingId?: string
 ): Promise<NoteOrSuggestionItem> {
+  if (item.pdfUrl && !isSafeHttpUrl(item.pdfUrl)) {
+    throw new Error('PDF লিংকের জন্য সঠিক https:// বা http:// URL দিন।');
+  }
+  if (item.pdfData && !isSafePdfDataUrl(item.pdfData)) {
+    throw new Error('সঠিক PDF ফাইল নির্বাচন করুন।');
+  }
+
+  const isPaid = Boolean(item.isPaid);
+  const price = isPaid ? Math.max(0, Number(item.price || 0)) : 0;
+
   const payload = {
     kind: item.kind,
     category: item.category,
@@ -335,13 +532,21 @@ export async function saveNoteInFirestore(
     summary: item.summary.trim(),
     points: item.points.map((p) => p.trim()).filter(Boolean),
     tipBn: item.tipBn.trim(),
+    pdfUrl: (item.pdfUrl || '').trim(),
+    pdfData: item.pdfData || '',
+    pdfName: (item.pdfName || '').trim(),
+    isPaid,
+    price,
     createdAtMs: item.createdAtMs || Date.now(),
     updatedAt: serverTimestamp(),
   };
 
   try {
     if (existingId) {
-      await updateDoc(doc(db, COLLECTIONS.notes, existingId), payload);
+      // setDoc with merge allows editing both Firestore items and built-in default notes cleanly
+      await setDoc(doc(db, COLLECTIONS.notes, existingId), payload, {
+        merge: true,
+      });
       return { ...item, ...payload, id: existingId };
     }
     const docRef = await addDoc(collection(db, COLLECTIONS.notes), {
