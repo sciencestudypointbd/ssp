@@ -16,8 +16,6 @@ interface CoursesPageProps {
   onSelectCourse: (course: CourseItem) => void;
   onOpenRegister: (programId?: ProgramId, subject?: string) => void;
   onSubmitAdmission: (record: AdmissionRecord) => Promise<{
-    syncedToSheet: boolean;
-    sheetError?: string;
     savedToFirestore?: boolean;
     firestoreError?: string;
   }>;
