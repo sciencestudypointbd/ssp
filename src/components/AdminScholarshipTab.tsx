@@ -1,6 +1,8 @@
 import {
+  Award,
   Bell,
   Building2,
+  Calendar,
   CheckCircle2,
   Coins,
   CreditCard,
@@ -26,13 +28,16 @@ import {
   ScholarshipNotice,
   ScholarshipPayment,
   ScholarshipSchool,
+  ScholarshipSettings,
   ScholarshipStudent,
+  ScholarshipWinner,
 } from '../data/siteData';
 import {
   DEFAULT_SCHOLARSHIP_FEES,
   deleteScholarshipNoticeByAdmin,
   deleteScholarshipPaymentByAdmin,
   deleteScholarshipStudentByAdmin,
+  deleteScholarshipWinnerByAdmin,
   deleteSchoolByAdmin,
   downloadScholarshipNoticeAttachment,
   fetchAllScholarshipPaymentsForAdmin,
@@ -40,9 +45,13 @@ import {
   fetchAllSchoolsForAdmin,
   fetchScholarshipFeeConfig,
   fetchScholarshipNotices,
+  fetchScholarshipSettings,
+  fetchScholarshipWinners,
   readScholarshipNoticeFile,
   saveScholarshipFeeConfig,
   saveScholarshipNoticeByAdmin,
+  saveScholarshipSettings,
+  saveScholarshipWinnerByAdmin,
   updateScholarshipPaymentByAdmin,
   updateScholarshipStudentByAdmin,
   updateSchoolByAdmin,
@@ -59,7 +68,7 @@ export function AdminScholarshipTab({
   flash,
 }: AdminScholarshipTabProps) {
   const [subTab, setSubTab] = useState<
-    'schools' | 'students' | 'payments' | 'fees' | 'notices'
+    'schools' | 'students' | 'payments' | 'fees' | 'winners' | 'notices'
   >('schools');
   const [loading, setLoading] = useState(true);
 
@@ -67,6 +76,13 @@ export function AdminScholarshipTab({
   const [students, setStudents] = useState<ScholarshipStudent[]>([]);
   const [payments, setPayments] = useState<ScholarshipPayment[]>([]);
   const [notices, setNotices] = useState<ScholarshipNotice[]>([]);
+  const [winners, setWinners] = useState<ScholarshipWinner[]>([]);
+  const [settings, setSettings] = useState<ScholarshipSettings>({
+    applicationOpen: true,
+    startDate: '',
+    endDate: '',
+  });
+  const [savingSettings, setSavingSettings] = useState(false);
   const [fees, setFees] = useState<Record<ScholarshipClass, ScholarshipClassFee>>(
     DEFAULT_SCHOLARSHIP_FEES
   );
@@ -80,9 +96,20 @@ export function AdminScholarshipTab({
   );
   const [stuClassFilter, setStuClassFilter] = useState<'all' | ScholarshipClass>('all');
   const [stuStatusFilter, setStuStatusFilter] = useState<
-    'all' | 'pending' | 'approved' | 'rejected'
+    'all' | 'draft' | 'pending' | 'approved' | 'rejected'
   >('all');
   const [rejectDrafts, setRejectDrafts] = useState<Record<string, string>>({});
+
+  // Winners / Results form
+  const [editingWinnerId, setEditingWinnerId] = useState<string | null>(null);
+  const [winRoll, setWinRoll] = useState('');
+  const [winName, setWinName] = useState('');
+  const [winClass, setWinClass] = useState<ScholarshipClass>('Five');
+  const [winYear, setWinYear] = useState(String(new Date().getFullYear()));
+  const [winType, setWinType] = useState('ট্যালেন্টপুল');
+  const [winSchoolCode, setWinSchoolCode] = useState('');
+  const [winSchoolName, setWinSchoolName] = useState('');
+  const [savingWinner, setSavingWinner] = useState(false);
 
   // Notice form
   const [editingNoticeId, setEditingNoticeId] = useState<string | null>(null);
@@ -108,18 +135,22 @@ export function AdminScholarshipTab({
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [sch, stu, pay, feeCfg, notList] = await Promise.all([
+      const [sch, stu, pay, feeCfg, notList, setCfg, winList] = await Promise.all([
         fetchAllSchoolsForAdmin(),
         fetchAllScholarshipStudentsForAdmin(),
         fetchAllScholarshipPaymentsForAdmin(),
         fetchScholarshipFeeConfig(),
         fetchScholarshipNotices(),
+        fetchScholarshipSettings(),
+        fetchScholarshipWinners(),
       ]);
       setSchools(sch);
       setStudents(stu);
       setPayments(pay);
       setFees(feeCfg.fees);
       setNotices(notList);
+      setSettings(setCfg);
+      setWinners(winList);
     } finally {
       setLoading(false);
     }
@@ -139,6 +170,60 @@ export function AdminScholarshipTab({
       }),
     [students, stuTypeFilter, stuClassFilter, stuStatusFilter]
   );
+
+  const handleSaveSettings = async () => {
+    setSavingSettings(true);
+    try {
+      await saveScholarshipSettings(settings);
+      flash(
+        'success',
+        settings.applicationOpen
+          ? 'শিক্ষাবৃত্তির আবেদন চালু (Open) করা হয়েছে।'
+          : 'শিক্ষাবৃত্তির আবেদন বন্ধ (Closed) করা হয়েছে।'
+      );
+    } catch (err) {
+      flash('error', err instanceof Error ? err.message : 'সেটিংস সেভ করা যায়নি।');
+    } finally {
+      setSavingSettings(false);
+    }
+  };
+
+  const resetWinnerForm = () => {
+    setEditingWinnerId(null);
+    setWinRoll('');
+    setWinName('');
+    setWinClass('Five');
+    setWinYear(String(new Date().getFullYear()));
+    setWinType('ট্যালেন্টপুল');
+    setWinSchoolCode('');
+    setWinSchoolName('');
+  };
+
+  const handleWinnerSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setSavingWinner(true);
+    try {
+      await saveScholarshipWinnerByAdmin(
+        {
+          rollNo: winRoll,
+          studentName: winName,
+          studentClass: winClass,
+          year: winYear,
+          scholarshipType: winType,
+          schoolCode: winSchoolCode,
+          schoolName: winSchoolName,
+        },
+        editingWinnerId || undefined
+      );
+      resetWinnerForm();
+      await loadAll();
+      flash('success', 'বৃত্তিপ্রাপ্ত শিক্ষার্থীর তথ্য সংরক্ষিত হয়েছে।');
+    } catch (err) {
+      flash('error', err instanceof Error ? err.message : 'সংরক্ষণ করা যায়নি।');
+    } finally {
+      setSavingWinner(false);
+    }
+  };
 
   const handleSaveFees = async () => {
     setSavingFees(true);
@@ -247,7 +332,8 @@ export function AdminScholarshipTab({
               label: `Payments (${payments.filter((p) => p.status === 'pending').length})`,
               icon: CreditCard,
             },
-            { id: 'fees', label: 'Fee Settings', icon: Coins },
+            { id: 'fees', label: 'Fees & Settings', icon: Coins },
+            { id: 'winners', label: `Winners (${winners.length})`, icon: Award },
             { id: 'notices', label: `Notices (${notices.length})`, icon: Bell },
           ].map((t) => {
             const Icon = t.icon;
@@ -461,6 +547,7 @@ export function AdminScholarshipTab({
                     className="rounded-md border border-[#CBD5E1] bg-white px-2.5 py-1.5 text-xs"
                   >
                     <option value="all">All Status</option>
+                    <option value="draft">Draft (Saved)</option>
                     <option value="pending">Pending</option>
                     <option value="approved">Approved</option>
                     <option value="rejected">Rejected</option>
@@ -519,8 +606,17 @@ export function AdminScholarshipTab({
                           <td className="px-3 py-3">
                             <p className="font-semibold capitalize text-[#0B192C]">{s.type}</p>
                             <p className="text-[11px] text-[#64748B]">
-                              {s.schoolName ? `${s.schoolName} (${s.schoolCode})` : 'Personal'}
+                              {s.schoolName
+                                ? `${s.schoolName} (${s.schoolCode})`
+                                : s.institutionName
+                                ? s.institutionName
+                                : 'Personal'}
                             </p>
+                            {s.paymentTxId && (
+                              <p className="text-[10px] font-mono-num text-emerald-800">
+                                {s.paymentMethod || 'Pay'}: ৳{s.feeAmount || 0} · {s.paymentTxId}
+                              </p>
+                            )}
                             {s.proofDocBase64 && (
                               <button
                                 type="button"
@@ -570,17 +666,18 @@ export function AdminScholarshipTab({
                                 type="button"
                                 onClick={async () => {
                                   const roll = (rollDrafts[s.id] ?? s.rollNo).trim();
-                                  if (!roll) {
-                                    flash('error', 'Approve করার আগে Roll No লিখুন।');
-                                    return;
-                                  }
                                   await updateScholarshipStudentByAdmin(s.id, {
                                     rollNo: roll,
                                     status: 'approved',
                                     rejectReason: '',
                                   });
                                   await loadAll();
-                                  flash('success', `${s.studentName}-কে Roll ${roll} দিয়ে অ্যাপ্রুভ করা হয়েছে।`);
+                                  flash(
+                                    'success',
+                                    roll
+                                      ? `${s.studentName}-কে Roll ${roll} দিয়ে অ্যাপ্রুভ করা হয়েছে।`
+                                      : `${s.studentName}-এর আবেদন অ্যাপ্রুভ করা হয়েছে (রোল পরে যুক্ত করা যাবে)।`
+                                  );
                                 }}
                                 className="inline-flex items-center gap-1 rounded bg-emerald-700 px-2.5 py-1 text-[11px] font-semibold text-white"
                               >
@@ -818,6 +915,293 @@ export function AdminScholarshipTab({
                     ))}
                   </tbody>
                 </table>
+              </div>
+
+              {/* Application Open / Close & Schedule Settings */}
+              <div className="border-t border-[#E2E6EC] bg-[#FAF8F3] p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="font-display text-lg font-semibold text-[#0B192C] flex items-center gap-2">
+                      <Calendar className="h-4 w-4 text-[#A66E12]" />
+                      Scholarship Application Window
+                    </h3>
+                    <p className="font-bn text-xs text-[#64748B]">
+                      চালু (Open) থাকলে ব্যক্তিগত শিক্ষার্থীরা আবেদন ও প্রতিষ্ঠানগুলো Draft পাঠাতে পারবে। বন্ধ থাকলে প্রতিষ্ঠান শুধু Draft সেভ করে রাখতে পারবে।
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={savingSettings}
+                    onClick={handleSaveSettings}
+                    className="inline-flex items-center gap-1.5 rounded-md bg-[#0B192C] px-4 py-2 text-xs font-semibold text-white disabled:opacity-60"
+                  >
+                    <Save className="h-3.5 w-3.5 text-[#C59B27]" />
+                    {savingSettings ? 'Saving...' : 'Save Window Settings'}
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                  <label className="flex items-center gap-2.5 rounded-lg border border-[#CBD5E1] bg-white px-3.5 py-2.5 text-xs font-semibold cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={settings.applicationOpen}
+                      onChange={(e) =>
+                        setSettings((prev) => ({ ...prev, applicationOpen: e.target.checked }))
+                      }
+                      className="h-4 w-4 accent-[#0B192C]"
+                    />
+                    <span className={settings.applicationOpen ? 'text-emerald-800' : 'text-red-700'}>
+                      {settings.applicationOpen ? 'Application OPEN (চালু)' : 'Application CLOSED (বন্ধ)'}
+                    </span>
+                  </label>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium text-[#475569]">
+                      Start Date (কবে শুরু)
+                    </label>
+                    <input
+                      type="date"
+                      value={settings.startDate}
+                      onChange={(e) =>
+                        setSettings((prev) => ({ ...prev, startDate: e.target.value }))
+                      }
+                      className="w-full rounded-md border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium text-[#475569]">
+                      End Date (কবে শেষ)
+                    </label>
+                    <input
+                      type="date"
+                      value={settings.endDate}
+                      onChange={(e) =>
+                        setSettings((prev) => ({ ...prev, endDate: e.target.value }))
+                      }
+                      className="w-full rounded-md border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs"
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ==================== 4B. SCHOLARSHIP WINNERS / RESULTS ==================== */}
+          {subTab === 'winners' && (
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
+              <form
+                onSubmit={handleWinnerSubmit}
+                className="lg:col-span-5 rounded-xl border border-[#E2E6EC] bg-white p-6 space-y-3.5"
+              >
+                <div className="flex items-center justify-between border-b border-[#E2E6EC] pb-3">
+                  <h2 className="font-display text-xl font-semibold text-[#0B192C]">
+                    {editingWinnerId ? 'Edit Winner' : 'Add Scholarship Winner'}
+                  </h2>
+                  {editingWinnerId && (
+                    <button
+                      type="button"
+                      onClick={resetWinnerForm}
+                      className="text-xs text-[#64748B]"
+                    >
+                      Cancel
+                    </button>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-[#0B192C]">
+                      Roll Number *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={winRoll}
+                      onChange={(e) => setWinRoll(e.target.value.toUpperCase())}
+                      placeholder="e.g. 50012"
+                      className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 font-mono-num text-sm uppercase"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-[#0B192C]">
+                      Exam Year / Batch *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={winYear}
+                      onChange={(e) => setWinYear(e.target.value)}
+                      placeholder="e.g. 2026"
+                      className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 font-mono-num text-sm"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[#0B192C]">
+                    Student Name *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={winName}
+                    onChange={(e) => setWinName(e.target.value)}
+                    placeholder="e.g. Nazmul Rana"
+                    className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 text-sm"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-[#0B192C]">
+                      Class *
+                    </label>
+                    <select
+                      value={winClass}
+                      onChange={(e) => setWinClass(e.target.value as ScholarshipClass)}
+                      className="w-full rounded-md border border-[#CBD5E1] bg-white px-3 py-2 text-sm"
+                    >
+                      {SCHOLARSHIP_CLASSES.map((c) => (
+                        <option key={c} value={c}>
+                          Class {c}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-[#0B192C]">
+                      Scholarship Type *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={winType}
+                      onChange={(e) => setWinType(e.target.value)}
+                      placeholder="ট্যালেন্টপুল / সাধারণ গ্রেড"
+                      className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 font-bn text-sm"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-[#0B192C]">
+                      School Code (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={winSchoolCode}
+                      onChange={(e) => setWinSchoolCode(e.target.value.toUpperCase())}
+                      placeholder="e.g. SSP-5432"
+                      className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 font-mono-num text-xs uppercase"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-[#0B192C]">
+                      School Name (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={winSchoolName}
+                      onChange={(e) => setWinSchoolName(e.target.value)}
+                      placeholder="e.g. ABC Govt. College"
+                      className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 text-xs"
+                    />
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={savingWinner}
+                  className="w-full rounded-md bg-[#0B192C] px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
+                >
+                  {savingWinner ? 'Saving...' : editingWinnerId ? 'Update Winner' : 'Save Winner'}
+                </button>
+              </form>
+
+              <div className="lg:col-span-7 rounded-xl border border-[#E2E6EC] bg-white overflow-hidden">
+                <div className="border-b border-[#E2E6EC] px-5 py-4">
+                  <h2 className="font-display text-xl font-semibold text-[#0B192C]">
+                    Published Scholarship Winners ({winners.length})
+                  </h2>
+                  <p className="font-bn text-xs text-[#64748B]">
+                    এখানে যুক্ত রোল নম্বরগুলো Check Scholarship Result ও প্রতিষ্ঠানের Scholarship ট্যাবে স্বয়ংক্রিয়ভাবে দেখাবে।
+                  </p>
+                </div>
+                {winners.length === 0 ? (
+                  <div className="p-10 text-center font-bn text-sm text-[#64748B]">
+                    এখনো কোনো বৃত্তিপ্রাপ্ত শিক্ষার্থীর তথ্য যোগ করা হয়নি।
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="border-b border-[#E2E6EC] bg-[#F8F9FB] text-[10px] uppercase tracking-wider text-[#64748B]">
+                        <tr>
+                          <th className="px-4 py-3">Roll</th>
+                          <th className="px-3 py-3">Student</th>
+                          <th className="px-3 py-3">Class / Year</th>
+                          <th className="px-3 py-3">Type</th>
+                          <th className="px-4 py-3 text-right">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#E2E6EC]">
+                        {winners.map((w) => (
+                          <tr key={w.id}>
+                            <td className="px-4 py-3 font-mono-num font-bold text-[#0B192C]">
+                              {w.rollNo}
+                            </td>
+                            <td className="px-3 py-3">
+                              <p className="font-semibold text-[#0B192C]">{w.studentName}</p>
+                              {(w.schoolName || w.schoolCode) && (
+                                <p className="text-[10px] text-[#64748B]">
+                                  {w.schoolName} {w.schoolCode ? `(${w.schoolCode})` : ''}
+                                </p>
+                              )}
+                            </td>
+                            <td className="px-3 py-3">
+                              Class {w.studentClass} · <span className="font-mono-num">{w.year}</span>
+                            </td>
+                            <td className="px-3 py-3">
+                              <span className="rounded bg-emerald-50 border border-emerald-200 px-2 py-0.5 font-bn text-[10px] font-bold text-emerald-800">
+                                {w.scholarshipType}
+                              </span>
+                            </td>
+                            <td className="px-4 py-3 text-right">
+                              <div className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingWinnerId(w.id);
+                                    setWinRoll(w.rollNo);
+                                    setWinName(w.studentName);
+                                    setWinClass(w.studentClass);
+                                    setWinYear(w.year);
+                                    setWinType(w.scholarshipType);
+                                    setWinSchoolCode(w.schoolCode || '');
+                                    setWinSchoolName(w.schoolName || '');
+                                  }}
+                                  className="rounded border border-[#CBD5E1] p-1"
+                                >
+                                  <Pencil className="h-3.5 w-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    await deleteScholarshipWinnerByAdmin(w.id);
+                                    await loadAll();
+                                    flash('success', 'রেকর্ড মুছে ফেলা হয়েছে।');
+                                  }}
+                                  className="rounded border border-red-200 p-1 text-red-700"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
               </div>
             </div>
           )}
