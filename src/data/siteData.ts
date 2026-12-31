@@ -1,3 +1,6 @@
+import mentorChemistryPortrait from '../assets/images/mentor_chemistry_portrait_1798738940197.jpg';
+import mentorPhysicsPortrait from '../assets/images/mentor_physics_portrait_1798738936274.jpg';
+
 export type ProgramId = 'ssc' | 'hsc' | 'undergraduate';
 export type PageView =
   | 'home'
@@ -10,6 +13,7 @@ export type PageView =
   | 'about'
   | 'notices'
   | 'scholarship'
+  | 'mentor'
   | 'admin';
 
 export interface MoreMenuItem {
@@ -65,10 +69,14 @@ export interface CourseNoticeItem {
   courseId: string;
   courseTitle: string;
   batchName: string;
+  subject?: string;
   title: string;
   contentBn: string;
   date: string;
   pinned?: boolean;
+  createdByMentorId?: string;
+  createdByMentorName?: string;
+  pendingDelete?: boolean;
   createdAtMs: number;
 }
 
@@ -249,12 +257,32 @@ export interface ScholarshipSchool {
   approvedAt?: string;
 }
 
+export interface ScholarshipSettings {
+  applicationOpen: boolean;
+  startDate: string;
+  endDate: string;
+  updatedAtMs?: number;
+}
+
+export interface ScholarshipWinner {
+  id: string;
+  rollNo: string;
+  studentName: string;
+  studentClass: ScholarshipClass;
+  year: string;
+  scholarshipType: string; // e.g. 'ট্যালেন্টপুল' | 'সাধারণ গ্রেড'
+  schoolCode?: string;
+  schoolName?: string;
+  createdAtMs: number;
+}
+
 export interface ScholarshipStudent {
   id: string;
   type: 'institutional' | 'individual';
   schoolUid?: string;
   schoolCode?: string;
   schoolName?: string;
+  institutionName?: string; // Current institution for individual applicants
   studentClass: ScholarshipClass;
   studentName: string;
   fatherName: string;
@@ -263,8 +291,12 @@ export interface ScholarshipStudent {
   phone: string;
   photoBase64: string;
   proofDocBase64?: string; // Required for individual class proof
+  paymentMethod?: PaymentMethod;
+  paymentSenderPhone?: string;
+  paymentTxId?: string;
+  feeAmount?: number;
   rollNo: string;
-  status: 'pending' | 'approved' | 'rejected';
+  status: 'draft' | 'pending' | 'approved' | 'rejected';
   rejectReason?: string;
   submittedAt: string;
   createdAtMs: number;
@@ -312,8 +344,72 @@ export interface UserProfile {
   activeSessionId: string;
   activeDeviceInfo?: string;
   activeAtMs?: number;
+  blocked?: boolean;
   createdAtMs: number;
 }
+
+export interface MentorProfile {
+  id: string;
+  userId: string;
+  name: string;
+  title: string;
+  subject: string;
+  bio: string;
+  photoBase64: string;
+  active: boolean;
+  isDefault?: boolean;
+  createdAtMs: number;
+}
+
+export interface MentorDeleteRequest {
+  id: string;
+  mentorId: string;
+  mentorName: string;
+  mentorSubject: string;
+  targetType: 'exam' | 'courseNotice';
+  targetId: string;
+  targetTitle: string;
+  status: 'pending' | 'approved' | 'rejected';
+  requestedAt: string;
+  reviewedAt?: string;
+  createdAtMs: number;
+}
+
+export const MENTOR_SUBJECT_OPTIONS = [
+  'Physics',
+  'Chemistry',
+  'Mathematics',
+  'ICT',
+  'Biology',
+  'Higher Math',
+] as const;
+
+export const DEFAULT_MENTORS: MentorProfile[] = [
+  {
+    id: 'default-mentor-physics',
+    userId: 'mentor_physics',
+    name: 'Engr. Rafiqul Islam',
+    title: 'Senior Mentor · Physics & Mechanics',
+    subject: 'Physics',
+    bio: 'Concept-driven Physics mentor specializing in board problem solving, vectors, optics, and modern physics for SSC & HSC learners.',
+    photoBase64: mentorPhysicsPortrait,
+    active: true,
+    isDefault: true,
+    createdAtMs: 1700000000001,
+  },
+  {
+    id: 'default-mentor-chemistry',
+    userId: 'mentor_chemistry',
+    name: 'Dr. Farhana Rahman',
+    title: 'Academic Mentor · Chemistry & Lab Science',
+    subject: 'Chemistry',
+    bio: 'Experienced Chemistry instructor focusing on organic reaction logic, stoichiometry, and structured analytical exam preparation.',
+    photoBase64: mentorChemistryPortrait,
+    active: true,
+    isDefault: true,
+    createdAtMs: 1700000000002,
+  },
+];
 
 export interface PaymentRequest {
   id: string;
@@ -404,6 +500,9 @@ export interface ExamItem {
   isDemo?: boolean;
   mcqQuestions?: McqQuestion[];
   cqQuestions?: CqQuestion[];
+  createdByMentorId?: string;
+  createdByMentorName?: string;
+  pendingDelete?: boolean;
   createdAtMs: number;
 }
 
