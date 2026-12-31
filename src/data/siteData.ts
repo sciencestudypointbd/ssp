@@ -1,6 +1,3 @@
-import mentorChemistryPortrait from '../assets/images/mentor_chemistry_portrait_1798738940197.jpg';
-import mentorPhysicsPortrait from '../assets/images/mentor_physics_portrait_1798738936274.jpg';
-
 export type ProgramId = 'ssc' | 'hsc' | 'undergraduate';
 export type PageView =
   | 'home'
@@ -392,7 +389,7 @@ export const DEFAULT_MENTORS: MentorProfile[] = [
     title: 'Senior Mentor · Physics & Mechanics',
     subject: 'Physics',
     bio: 'Concept-driven Physics mentor specializing in board problem solving, vectors, optics, and modern physics for SSC & HSC learners.',
-    photoBase64: mentorPhysicsPortrait,
+    photoBase64: '/assets/mentor_physics.jpg',
     active: true,
     isDefault: true,
     createdAtMs: 1700000000001,
@@ -404,7 +401,7 @@ export const DEFAULT_MENTORS: MentorProfile[] = [
     title: 'Academic Mentor · Chemistry & Lab Science',
     subject: 'Chemistry',
     bio: 'Experienced Chemistry instructor focusing on organic reaction logic, stoichiometry, and structured analytical exam preparation.',
-    photoBase64: mentorChemistryPortrait,
+    photoBase64: '/assets/mentor_chemistry.jpg',
     active: true,
     isDefault: true,
     createdAtMs: 1700000000002,
