@@ -15,12 +15,30 @@ function CornerMark({ className }: { className: string }) {
   );
 }
 
+function formatExamDate(raw?: string): string {
+  if (!raw || !raw.trim()) return 'TBA';
+  const parts = raw.trim().split('-');
+  if (parts.length === 3) {
+    const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+    if (!Number.isNaN(d.getTime())) {
+      return d.toLocaleDateString('en-GB', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+      });
+    }
+  }
+  return raw.trim();
+}
+
 function AdmitCardSheet({
   student,
   signatureUrl,
+  examDate,
 }: {
   student: ScholarshipStudent;
   signatureUrl?: string;
+  examDate?: string;
 }) {
   return (
     <article
@@ -66,7 +84,7 @@ function AdmitCardSheet({
         {/* Body: Details + Photo */}
         <div className="relative mt-4 grid grid-cols-1 gap-4 sm:grid-cols-12 items-start">
           <div className="sm:col-span-9 grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-2.5 text-xs">
-            <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-2 rounded-md border border-[#C59B27]/60 bg-[#FAF6E8] px-3 py-2">
+            <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-2 items-center rounded-md border border-[#C59B27]/60 bg-[#FAF6E8] px-3 py-2">
               <div>
                 <p className="text-[9px] font-bold uppercase tracking-wider text-[#8C6D1F]">
                   Roll Number
@@ -75,22 +93,23 @@ function AdmitCardSheet({
                   {student.rollNo || 'PENDING'}
                 </p>
               </div>
-              <div className="text-right">
-                <p className="text-[9px] font-bold uppercase tracking-wider text-[#8C6D1F]">
-                  Class
-                </p>
-                <p className="text-sm font-bold text-[#0B192C]">
-                  Class {student.studentClass}
-                </p>
-              </div>
-              <div className="text-right">
-                <p className="text-[9px] font-bold uppercase tracking-wider text-[#8C6D1F]">
-                  Category
-                </p>
-                <p className="text-xs font-semibold text-[#0B192C] capitalize">
-                  {student.type}
-                  {student.schoolCode ? ` (${student.schoolCode})` : ''}
-                </p>
+              <div className="grid grid-cols-2 gap-x-3 items-start text-left">
+                <div>
+                  <p className="text-[9px] font-bold uppercase tracking-wider text-[#8C6D1F]">
+                    Class
+                  </p>
+                  <p className="text-sm font-bold text-[#0B192C] leading-tight">
+                    Class {student.studentClass}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[9px] font-bold uppercase tracking-wider text-[#8C6D1F]">
+                    Exam Date
+                  </p>
+                  <p className="font-mono-num text-xs font-bold text-[#0B192C] leading-tight mt-0.5">
+                    {formatExamDate(examDate)}
+                  </p>
+                </div>
               </div>
             </div>
 
@@ -158,7 +177,7 @@ function AdmitCardSheet({
           <div className="text-[10px] leading-relaxed text-[#475569] font-bn max-w-md">
             <p className="font-semibold text-[#0B192C]">নির্দেশনা:</p>
             <p>১. পরীক্ষার দিন অবশ্যই এই প্রবেশপত্রের প্রিন্ট কপি সাথে আনতে হবে।</p>
-            <p>২. পরীক্ষা শুরুর অন্তত ২০ মিনিট পূর্বে কেন্দ্রে উপস্থিত থাকতে হবে।</p>
+            <p>২. পরীক্ষা শুরুর অন্তত ৩০ মিনিট পূর্বে কেন্দ্রে উপস্থিত থাকতে হবে।</p>
           </div>
           <div className="text-center min-w-[160px]">
             <div className="h-9 flex items-end justify-center mb-0.5">
@@ -189,11 +208,13 @@ export function PrintableScholarshipAdmitCards({
   students,
   title,
   signatureUrl,
+  examDate,
   onClose,
 }: {
   students: ScholarshipStudent[];
   title: string;
   signatureUrl?: string;
+  examDate?: string;
   onClose: () => void;
 }) {
   return (
@@ -227,7 +248,12 @@ export function PrintableScholarshipAdmitCards({
 
         <div className="space-y-5">
           {students.map((s) => (
-            <AdmitCardSheet key={s.id} student={s} signatureUrl={signatureUrl} />
+            <AdmitCardSheet
+              key={s.id}
+              student={s}
+              signatureUrl={signatureUrl}
+              examDate={examDate}
+            />
           ))}
         </div>
       </div>
