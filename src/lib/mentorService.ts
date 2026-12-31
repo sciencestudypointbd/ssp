@@ -17,10 +17,16 @@ import {
 } from '../data/siteData';
 import { db } from './firebase';
 import {
+  fetchSiteConfigFromFirestore,
+  updateSiteConfigInFirestore,
+} from './firebaseService';
+import {
   deleteCourseNoticeByAdmin,
   deleteExamByAdmin,
   PLATFORM_COLLECTIONS,
 } from './platformService';
+
+const DEFAULT_MENTOR_IDS = new Set(DEFAULT_MENTORS.map((m) => m.id));
 
 export const MENTOR_COLLECTIONS = {
   mentors: 'mentors',
@@ -73,20 +79,31 @@ export function saveMentorSession(mentor: MentorProfile | null): void {
 
 export async function fetchMentors(includeDefaults = true): Promise<MentorProfile[]> {
   try {
-    const q = query(
-      collection(db, MENTOR_COLLECTIONS.mentors),
-      orderBy('createdAtMs', 'asc'),
-      limit(100)
-    );
-    const snap = await getDocs(q);
-    const remote = snap.docs.map((d) => ({
-      ...(d.data() as MentorProfile),
-      id: d.id,
-    }));
+    const [snap, siteConfig] = await Promise.all([
+      getDocs(
+        query(
+          collection(db, MENTOR_COLLECTIONS.mentors),
+          orderBy('createdAtMs', 'asc'),
+          limit(100)
+        )
+      ),
+      fetchSiteConfigFromFirestore(),
+    ]);
+    const hiddenSet = new Set(siteConfig.hiddenMentorIds || []);
+    const remote = snap.docs
+      .map((d) => ({
+        ...(d.data() as MentorProfile),
+        id: d.id,
+      }))
+      .filter((m) => !hiddenSet.has(m.id));
 
     if (!includeDefaults) return remote;
-    if (remote.length > 0) return remote;
-    return DEFAULT_MENTORS;
+
+    const remoteIds = new Set(remote.map((m) => m.id));
+    const visibleDefaults = DEFAULT_MENTORS.filter(
+      (d) => !hiddenSet.has(d.id) && !remoteIds.has(d.id)
+    );
+    return [...visibleDefaults, ...remote];
   } catch {
     return includeDefaults ? DEFAULT_MENTORS : [];
   }
@@ -136,6 +153,7 @@ export async function saveMentorByAdmin(params: {
 
   const colRef = collection(db, MENTOR_COLLECTIONS.mentors);
   const docRef = params.id ? doc(colRef, params.id) : doc(colRef);
+  const isDefaultId = Boolean(params.id && DEFAULT_MENTOR_IDS.has(params.id));
 
   const profile: MentorProfile = {
     id: docRef.id,
@@ -146,10 +164,11 @@ export async function saveMentorByAdmin(params: {
     bio: params.bio.trim(),
     photoBase64: params.photoBase64 || '',
     active: params.active !== false,
+    isDefault: isDefaultId,
     createdAtMs: Date.now(),
   };
 
-  // Validate password when creating new mentor
+  // Validate password when creating new mentor (optional when editing a default mentor)
   const existingCredSnap = await getDoc(
     doc(db, MENTOR_COLLECTIONS.credentials, cleanUserId)
   ).catch(() => null);
@@ -164,11 +183,24 @@ export async function saveMentorByAdmin(params: {
     || (existingOldCredSnap?.data() as MentorCredentialDoc | undefined)?.password
     || '';
 
-  if (finalPassword.length < 4) {
+  if (!isDefaultId && finalPassword.length < 4) {
+    throw new Error('পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে।');
+  }
+  if (isDefaultId && (params.password || '').trim().length > 0 && finalPassword.length < 4) {
     throw new Error('পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে।');
   }
 
   await setDoc(docRef, profile, { merge: Boolean(params.id) });
+
+  // Ensure edited default mentor isn't hidden
+  if (isDefaultId) {
+    const siteConfig = await fetchSiteConfigFromFirestore();
+    if (siteConfig.hiddenMentorIds.includes(docRef.id)) {
+      await updateSiteConfigInFirestore({
+        hiddenMentorIds: siteConfig.hiddenMentorIds.filter((id) => id !== docRef.id),
+      });
+    }
+  }
 
   // Clean up old credential key if User ID changed
   if (params.oldUserId && normalizeUserId(params.oldUserId) !== cleanUserId) {
@@ -177,18 +209,28 @@ export async function saveMentorByAdmin(params: {
     ).catch(() => {});
   }
 
-  await setDoc(doc(db, MENTOR_COLLECTIONS.credentials, cleanUserId), {
-    mentorId: docRef.id,
-    userId: cleanUserId,
-    password: finalPassword,
-    active: profile.active,
-  });
+  if (finalPassword.length >= 4) {
+    await setDoc(doc(db, MENTOR_COLLECTIONS.credentials, cleanUserId), {
+      mentorId: docRef.id,
+      userId: cleanUserId,
+      password: finalPassword,
+      active: profile.active,
+    });
+  }
 
   return profile;
 }
 
 export async function deleteMentorByAdmin(mentor: MentorProfile): Promise<void> {
-  await deleteDoc(doc(db, MENTOR_COLLECTIONS.mentors, mentor.id));
+  if (DEFAULT_MENTOR_IDS.has(mentor.id)) {
+    const siteConfig = await fetchSiteConfigFromFirestore();
+    if (!siteConfig.hiddenMentorIds.includes(mentor.id)) {
+      await updateSiteConfigInFirestore({
+        hiddenMentorIds: [...siteConfig.hiddenMentorIds, mentor.id],
+      });
+    }
+  }
+  await deleteDoc(doc(db, MENTOR_COLLECTIONS.mentors, mentor.id)).catch(() => {});
   await deleteDoc(
     doc(db, MENTOR_COLLECTIONS.credentials, normalizeUserId(mentor.userId))
   ).catch(() => {});
