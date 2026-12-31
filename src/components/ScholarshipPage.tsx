@@ -1718,7 +1718,7 @@ export function ScholarshipPage() {
                     }}
                     className="text-[11px] font-medium text-[#475569] hover:text-[#0B192C] hover:underline font-bn"
                   >
-                    ব্যক্তিগত অ্যাডমিট কার্ড খুঁজুন / ডাউনলোড করুন →
+                    আবেদনের অবস্থা যাচাই করুন / Admit ডাউনলোড করুন →
                   </button>
                 </div>
               </form>
@@ -2160,10 +2160,10 @@ export function ScholarshipPage() {
         {/* INDIVIDUAL ADMIT CARD LOOKUP */}
         {viewMode === 'lookup' && (
           <div className="mx-auto max-w-lg rounded-2xl border border-[#E2E6EC] bg-white p-6 sm:p-8 shadow-sm space-y-5">
-            <div className="flex items-center justify-between border-b border-[#E2E6EC] pb-3">
+            <div className="flex items-start justify-between gap-3 border-b border-[#E2E6EC] pb-3">
               <div>
-                <h2 className="font-display text-2xl font-semibold text-[#0B192C]">
-                  Individual Admit Card
+                <h2 className="font-bn text-lg sm:text-xl font-bold leading-snug text-[#0B192C]">
+                  আবেদনের অবস্থা যাচাই / Admit Card ডাউনলোড করুন
                 </h2>
                 <p className="font-bn text-xs text-[#64748B]">
                   মোবাইল নম্বর অথবা রোল নম্বর লিখে আপনার অ্যাডমিট কার্ড খুঁজুন।
@@ -2172,7 +2172,7 @@ export function ScholarshipPage() {
               <button
                 type="button"
                 onClick={() => setViewMode('login')}
-                className="inline-flex items-center gap-1 rounded-md border border-[#CBD5E1] px-3 py-1.5 text-xs font-medium"
+                className="shrink-0 inline-flex items-center gap-1 rounded-md border border-[#CBD5E1] px-3 py-1.5 text-xs font-medium"
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
                 Back
