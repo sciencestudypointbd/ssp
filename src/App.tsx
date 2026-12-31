@@ -4,6 +4,7 @@
  */
 
 import { onAuthStateChanged, User } from 'firebase/auth';
+import { doc, onSnapshot } from 'firebase/firestore';
 import { ArrowRight, ArrowUpRight, Bell, FileText, MessageCircle, Pin } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AboutPage } from './components/AboutPage';
@@ -22,9 +23,11 @@ import {
 import { Navbar } from './components/Navbar';
 import { NotesPage } from './components/NotesPage';
 import { NoticesPage } from './components/NoticesPage';
+import { PaymentModal } from './components/PaymentModal';
 import { PresentationPage } from './components/PresentationPage';
 import { ProjectileLab } from './components/ProjectileLab';
 import { ProjectPage } from './components/ProjectPage';
+import { ScholarshipPage } from './components/ScholarshipPage';
 import { StudyTipsSection } from './components/StudyTipsSection';
 import { UserPanel } from './components/UserPanel';
 import {
@@ -49,7 +52,7 @@ import {
   mergeCoursesWithDefaults,
   mergeNotesWithDefaults,
 } from './lib/contentStore';
-import { auth } from './lib/firebase';
+import { auth, db } from './lib/firebase';
 import {
   fetchCoursesFromFirestore,
   fetchNotesFromFirestore,
@@ -62,6 +65,8 @@ import {
 import {
   fetchUserEntitlements,
   fetchUserPayments,
+  getLocalSessionId,
+  setLocalSessionId,
   verifySessionMatchesDevice,
 } from './lib/platformService';
 
@@ -77,6 +82,7 @@ const PAGE_PATHS: Record<PageView, string> = {
   exams: '/exams',
   portal: '/portal',
   notices: '/notices',
+  scholarship: '/scholarship',
   admin: '/admin',
 };
 
@@ -156,6 +162,25 @@ export default function App() {
     return () => unsub();
   }, [syncStudentState]);
 
+  // Global real-time single-session watcher: auto-logout older device on ANY page when another device logs in
+  useEffect(() => {
+    if (!studentUser) return;
+    const unsub = onSnapshot(doc(db, 'users', studentUser.uid), (snap) => {
+      if (!snap.exists()) return;
+      const data = snap.data() as UserProfile;
+      const localSess = getLocalSessionId();
+      if (localSess && data.activeSessionId !== localSess) {
+        setLocalSessionId('');
+        auth.signOut().catch(() => {});
+        setStudentUser(null);
+        setStudentProfile(null);
+        setStudentEntitlements([]);
+        setStudentPayments([]);
+      }
+    });
+    return () => unsub();
+  }, [studentUser]);
+
   const syncPublicContent = useCallback(async () => {
     const [remoteNotices, remotePresentations, remoteNotes, remoteCourses, siteConfig] =
       await Promise.all([
@@ -199,6 +224,7 @@ export default function App() {
 
   // Modals
   const [selectedCourse, setSelectedCourse] = useState<CourseItem | null>(null);
+  const [buyingCourse, setBuyingCourse] = useState<CourseItem | null>(null);
   const [selectedResource, setSelectedResource] =
     useState<StudyResource | null>(null);
   const [selectedNotice, setSelectedNotice] = useState<NoticeItem | null>(null);
@@ -208,6 +234,14 @@ export default function App() {
     programId: ProgramId;
     subject?: string;
   }>({ open: false, programId: 'hsc' });
+
+  const handleBuyCourse = (course: CourseItem) => {
+    if (!studentUser || !studentProfile || !studentUser.emailVerified) {
+      handleNavigate('portal');
+      return;
+    }
+    setBuyingCourse(course);
+  };
 
   // Duplicate check + atomic unique REG-20xxxxx transaction (Firestore-only)
   const handleSaveRegistration = async (
@@ -594,7 +628,10 @@ export default function App() {
             key={courseInitialFilter}
             initialFilter={courseInitialFilter}
             programs={programs}
+            entitlements={studentEntitlements}
+            payments={studentPayments}
             onSelectCourse={(course) => setSelectedCourse(course)}
+            onBuyCourse={handleBuyCourse}
             onOpenRegister={(progId, subj) => openRegister(progId, subj)}
             onSubmitAdmission={handleSubmitAdmission}
           />
@@ -658,6 +695,8 @@ export default function App() {
           />
         )}
 
+        {currentPage === 'scholarship' && <ScholarshipPage />}
+
         {currentPage === 'about' && (
           <AboutPage onOpenRegister={() => openRegister('hsc')} />
         )}
@@ -669,8 +708,42 @@ export default function App() {
       {selectedCourse && (
         <CourseDetailModal
           course={selectedCourse}
+          isUnlocked={studentEntitlements.some(
+            (e) => e.targetType === 'course' && e.targetId === selectedCourse.id
+          )}
+          isPending={studentPayments.some(
+            (p) =>
+              p.targetType === 'course' &&
+              p.targetId === selectedCourse.id &&
+              p.status === 'pending'
+          )}
+          onBuy={handleBuyCourse}
+          onOpenPortal={() => handleNavigate('portal')}
           onClose={() => setSelectedCourse(null)}
           onEnroll={(progId, subj) => openRegister(progId, subj)}
+        />
+      )}
+
+      {buyingCourse && studentUser && studentProfile && (
+        <PaymentModal
+          user={studentUser}
+          profile={studentProfile}
+          targetType="course"
+          targetId={buyingCourse.id}
+          targetTitle={`${buyingCourse.title}${buyingCourse.batchName ? ` (${buyingCourse.batchName})` : ''}`}
+          studentClass={
+            buyingCourse.programId === 'ssc'
+              ? 'SSC'
+              : buyingCourse.programId === 'hsc'
+              ? 'HSC'
+              : 'All'
+          }
+          subject={buyingCourse.subject || buyingCourse.title}
+          amount={buyingCourse.price || 0}
+          onClose={() => setBuyingCourse(null)}
+          onSubmitted={(payment) => {
+            setStudentPayments((prev) => [payment, ...prev]);
+          }}
         />
       )}
 
