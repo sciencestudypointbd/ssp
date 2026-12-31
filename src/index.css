@@ -114,6 +114,11 @@
     margin: 8mm;
   }
 
+  @page admit {
+    size: A4 portrait;
+    margin: 10mm;
+  }
+
   * {
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
@@ -123,6 +128,8 @@
     background: #FFFFFF !important;
     margin: 0 !important;
     padding: 0 !important;
+    overflow: visible !important;
+    height: auto !important;
   }
   .print-hidden {
     display: none !important;
@@ -180,6 +187,31 @@
     box-shadow: none !important;
     page-break-after: avoid !important;
     break-inside: avoid !important;
+  }
+  body.ssp-printing-portal > :not(.print-portal) {
+    display: none !important;
+  }
+  body.ssp-printing-portal > .print-portal {
+    display: block !important;
+    position: static !important;
+    inset: auto !important;
+    background: transparent !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    width: 100% !important;
+    height: auto !important;
+    overflow: visible !important;
+    backdrop-filter: none !important;
+  }
+  body.ssp-printing-portal > .print-admit-portal {
+    page: admit;
+  }
+  body.ssp-printing-portal > .print-admission-portal {
+    page: admission;
+  }
+  body.ssp-printing-portal > .print-certificate-portal {
+    page: certificate;
+    width: 297mm !important;
   }
   header, footer, nav {
     display: none !important;
