@@ -1,12 +1,14 @@
-import { ArrowRight, ArrowUpRight } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, CheckCircle2, Clock, Lock, Pin } from 'lucide-react';
 import { useState } from 'react';
 import {
   AdmissionRecord,
   CourseItem,
+  PaymentRequest,
   ProgramGroup,
   ProgramId,
   PROGRAMS,
   SITE_INFO,
+  UserEntitlement,
 } from '../data/siteData';
 import { AdmissionSection } from './AdmissionPage';
 
@@ -15,7 +17,10 @@ type ProgramFilter = 'all' | ProgramId;
 interface CoursesPageProps {
   initialFilter?: ProgramFilter;
   programs?: ProgramGroup[];
+  entitlements?: UserEntitlement[];
+  payments?: PaymentRequest[];
   onSelectCourse: (course: CourseItem) => void;
+  onBuyCourse?: (course: CourseItem) => void;
   onOpenRegister: (programId?: ProgramId, subject?: string) => void;
   onSubmitAdmission: (record: AdmissionRecord) => Promise<{
     savedToFirestore?: boolean;
@@ -26,12 +31,24 @@ interface CoursesPageProps {
 export function CoursesPage({
   initialFilter = 'all',
   programs = PROGRAMS,
+  entitlements = [],
+  payments = [],
   onSelectCourse,
+  onBuyCourse,
   onOpenRegister,
   onSubmitAdmission,
 }: CoursesPageProps) {
   const [programFilter, setProgramFilter] =
     useState<ProgramFilter>(initialFilter);
+
+  const unlockedCourseIds = new Set(
+    entitlements.filter((e) => e.targetType === 'course').map((e) => e.targetId)
+  );
+  const pendingCourseIds = new Set(
+    payments
+      .filter((p) => p.targetType === 'course' && p.status === 'pending')
+      .map((p) => p.targetId)
+  );
 
   const filteredPrograms =
     programFilter === 'all'
@@ -47,10 +64,10 @@ export function CoursesPage({
             Academic Curriculum · {SITE_INFO.shortName}
           </p>
           <h1 className="mt-2 font-display text-4xl sm:text-5xl font-semibold tracking-tight text-[#0B1220]">
-            Courses &amp; Programs
+            Courses &amp; Batches
           </h1>
           <p className="mt-3 max-w-2xl text-base leading-relaxed text-[#475569]">
-            Explore SSC, HSC, and Undergraduate science programs taught with concept clarity and structured problem solving. Verified students can complete admission directly below.
+            Explore SSC, HSC, and Undergraduate science programs and paid batches with recorded classes and batch notices. Verified students can complete admission directly below.
           </p>
         </div>
       </section>
@@ -60,10 +77,10 @@ export function CoursesPage({
         <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between mb-10">
           <div>
             <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[#0B1220]">
-              Select a Program or Subject
+              Select a Program, Subject or Batch
             </h2>
             <p className="mt-1 font-bn text-sm text-[#475569]">
-              যেকোনো বিষয়ের সিলেবাস ও বিস্তারিত দেখতে ক্লিক করুন।
+              পেইড ব্যাচ কিনে User Panel থেকে রেকর্ড ক্লাস ও ব্যাচ নোটিশ দেখতে পারবেন।
             </p>
           </div>
 
@@ -123,25 +140,70 @@ export function CoursesPage({
                 </p>
 
                 <ul className="mt-6 divide-y divide-[#E2E6EC] border-t border-b border-[#E2E6EC]">
-                  {program.courses.map((course) => (
-                    <li key={course.id}>
-                      <button
-                        type="button"
-                        onClick={() => onSelectCourse(course)}
-                        className="group flex w-full items-center justify-between gap-3 py-3.5 text-left transition-colors hover:text-[#A66E12]"
-                      >
-                        <div>
-                          <p className="text-[15px] font-semibold text-[#0B1220] group-hover:text-[#A66E12] transition-colors">
-                            {course.title}
-                          </p>
-                          <p className="font-bn text-xs text-[#64748B]">
-                            {course.bnTitle}
-                          </p>
-                        </div>
-                        <ArrowUpRight className="h-4 w-4 shrink-0 text-[#94A3B8] transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-[#A66E12]" />
-                      </button>
-                    </li>
-                  ))}
+                  {program.courses.map((course) => {
+                    const isUnlocked = unlockedCourseIds.has(course.id);
+                    const isPending = pendingCourseIds.has(course.id);
+                    return (
+                      <li key={course.id} className="py-3.5 space-y-2">
+                        <button
+                          type="button"
+                          onClick={() => onSelectCourse(course)}
+                          className="group flex w-full items-start justify-between gap-3 text-left transition-colors hover:text-[#A66E12]"
+                        >
+                          <div className="min-w-0 space-y-0.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {course.pinned && (
+                                <Pin className="h-3 w-3 shrink-0 fill-[#C59B27] text-[#A66E12]" />
+                              )}
+                              <p className="text-[15px] font-semibold text-[#0B1220] group-hover:text-[#A66E12] transition-colors">
+                                {course.title}
+                              </p>
+                            </div>
+                            <p className="font-bn text-xs text-[#64748B]">
+                              {course.bnTitle}
+                              {course.batchName ? ` · ${course.batchName}` : ''}
+                            </p>
+                            <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                              {course.isPaid ? (
+                                isUnlocked ? (
+                                  <span className="inline-flex items-center gap-1 rounded bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800">
+                                    <CheckCircle2 className="h-2.5 w-2.5" />
+                                    Enrolled
+                                  </span>
+                                ) : isPending ? (
+                                  <span className="inline-flex items-center gap-1 rounded bg-amber-50 border border-amber-200 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+                                    <Clock className="h-2.5 w-2.5" />
+                                    Pending
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center gap-1 rounded bg-[#0B192C] px-1.5 py-0.5 text-[10px] font-bold text-[#C59B27] font-mono-num">
+                                    <Lock className="h-2.5 w-2.5" />
+                                    ৳{course.price || 0}
+                                  </span>
+                                )
+                              ) : (
+                                <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600">
+                                  Free
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                          <ArrowUpRight className="h-4 w-4 shrink-0 mt-1 text-[#94A3B8] transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-[#A66E12]" />
+                        </button>
+
+                        {course.isPaid && !isUnlocked && !isPending && onBuyCourse && (
+                          <button
+                            type="button"
+                            onClick={() => onBuyCourse(course)}
+                            className="inline-flex items-center gap-1.5 rounded-md bg-[#C59B27] px-3 py-1 text-[11px] font-bold text-[#0B192C] hover:bg-[#b58d21] transition-colors"
+                          >
+                            Buy {course.batchName || 'Batch'} (৳{course.price || 0})
+                            <ArrowRight className="h-3 w-3" />
+                          </button>
+                        )}
+                      </li>
+                    );
+                  })}
                 </ul>
               </div>
 
