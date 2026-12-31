@@ -295,6 +295,10 @@ export interface ScholarshipNotice {
   contentBn: string;
   date: string;
   pinned?: boolean;
+  fileData?: string;
+  fileName?: string;
+  fileType?: string;
+  fileUrl?: string;
   createdAtMs: number;
 }
 
@@ -1466,13 +1470,13 @@ export const ADMISSION_STEPS = [
     number: '01',
     title: 'Complete Online Registration',
     description:
-      'Submit the Registration form first so your Registration Number (e.g. REG-2034567) is saved securely in Firebase.',
+      'Submit the Registration form first so your Registration Number (e.g. REG-2034567) is generated and saved securely.',
   },
   {
     number: '02',
     title: 'Verify Your Registration No',
     description:
-      'Enter your Registration Number in the Admission section below Courses to verify directly from our Firebase database.',
+      'Enter your Registration Number in the Admission section below Courses to verify in real time.',
   },
   {
     number: '03',
