@@ -582,10 +582,107 @@ export async function fetchScholarshipNotices(): Promise<ScholarshipNotice[]> {
   }
 }
 
+export const MAX_SCHOLARSHIP_NOTICE_FILE_BYTES = 700 * 1024; // 700 KB raw (~933 KB Base64)
+
+const ALLOWED_NOTICE_MIME_PREFIXES = [
+  'application/pdf',
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+];
+
+export function isSafeNoticeFileDataUrl(dataUrl: string): boolean {
+  return (
+    dataUrl.startsWith('data:application/pdf;base64,') ||
+    dataUrl.startsWith('data:image/png;base64,') ||
+    dataUrl.startsWith('data:image/jpeg;base64,') ||
+    dataUrl.startsWith('data:image/webp;base64,')
+  );
+}
+
+export function readScholarshipNoticeFile(file: File): Promise<{
+  fileData: string;
+  fileName: string;
+  fileType: string;
+}> {
+  return new Promise((resolve, reject) => {
+    const type = (file.type || '').toLowerCase();
+    const isPdfByExt = file.name.toLowerCase().endsWith('.pdf');
+    const isAllowed =
+      ALLOWED_NOTICE_MIME_PREFIXES.includes(type) || isPdfByExt;
+
+    if (!isAllowed) {
+      reject(
+        new Error('শুধুমাত্র PDF, PNG, JPG বা WebP ফাইল আপলোড করা যাবে।')
+      );
+      return;
+    }
+    if (file.size > MAX_SCHOLARSHIP_NOTICE_FILE_BYTES) {
+      reject(
+        new Error(
+          `ফাইলের সাইজ সর্বোচ্চ 700 KB হতে হবে (বর্তমান: ${Math.round(
+            file.size / 1024
+          )} KB)। বড় ফাইল হলে Google Drive লিংক দিন।`
+        )
+      );
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('ফাইল পড়া যায়নি। আবার চেষ্টা করুন।'));
+    reader.onload = () => {
+      const result = typeof reader.result === 'string' ? reader.result : '';
+      if (!result || !isSafeNoticeFileDataUrl(result)) {
+        reject(new Error('ফাইল ফরম্যাটটি সঠিক নয়।'));
+        return;
+      }
+      resolve({
+        fileData: result,
+        fileName: file.name,
+        fileType: type || (isPdfByExt ? 'application/pdf' : 'image/jpeg'),
+      });
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+export function downloadScholarshipNoticeAttachment(notice: Pick<
+  ScholarshipNotice,
+  'fileData' | 'fileName' | 'fileUrl'
+>): void {
+  if (notice.fileData && isSafeNoticeFileDataUrl(notice.fileData)) {
+    const link = document.createElement('a');
+    link.href = notice.fileData;
+    link.download = notice.fileName || 'scholarship-notice';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    return;
+  }
+  const url = (notice.fileUrl || '').trim();
+  if (url && /^https?:\/\//i.test(url)) {
+    const link = document.createElement('a');
+    link.href = url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  }
+}
+
 export async function saveScholarshipNoticeByAdmin(
   payload: Omit<ScholarshipNotice, 'id' | 'createdAtMs'>,
   existingId?: string
 ): Promise<void> {
+  const cleanUrl = (payload.fileUrl || '').trim();
+  if (cleanUrl && !/^https?:\/\//i.test(cleanUrl)) {
+    throw new Error('ফাইল লিংক অবশ্যই https:// দিয়ে শুরু হতে হবে।');
+  }
+  if (payload.fileData && !isSafeNoticeFileDataUrl(payload.fileData)) {
+    throw new Error('আপলোড করা ফাইলটি সঠিক নয়।');
+  }
+
   const colRef = collection(db, SCH_COLLECTIONS.notices);
   const ref = existingId ? doc(colRef, existingId) : doc(colRef);
   await setDoc(
@@ -596,6 +693,10 @@ export async function saveScholarshipNoticeByAdmin(
       contentBn: payload.contentBn.trim(),
       date: payload.date || todayDisplay(),
       pinned: Boolean(payload.pinned),
+      fileData: payload.fileData || '',
+      fileName: payload.fileName || '',
+      fileType: payload.fileType || '',
+      fileUrl: cleanUrl,
       createdAtMs: Date.now(),
     },
     { merge: Boolean(existingId) }
