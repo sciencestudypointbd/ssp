@@ -3,6 +3,7 @@ import {
   AlertCircle,
   ArrowLeft,
   ArrowRight,
+  Award,
   Bell,
   Building2,
   CheckCircle2,
@@ -12,13 +13,16 @@ import {
   Loader2,
   Lock,
   LogOut,
+  Pencil,
   Pin,
   Printer,
   RefreshCw,
   Search,
+  Send,
   Upload,
   UserPlus,
   Users,
+  X,
   XCircle,
 } from 'lucide-react';
 import { ChangeEvent, FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
@@ -31,7 +35,9 @@ import {
   ScholarshipNotice,
   ScholarshipPayment,
   ScholarshipSchool,
+  ScholarshipSettings,
   ScholarshipStudent,
+  ScholarshipWinner,
   SITE_INFO,
 } from '../data/siteData';
 import { auth } from '../lib/firebase';
@@ -44,18 +50,24 @@ import {
   downloadScholarshipNoticeAttachment,
   fetchScholarshipFeeConfig,
   fetchScholarshipNotices,
+  fetchScholarshipSettings,
+  fetchScholarshipWinners,
   fetchSchoolPayments,
   fetchSchoolProfile,
   fetchSchoolStudents,
   getAllowedClassesForRange,
   loginInstitutionAccount,
   lookupIndividualApplications,
+  lookupScholarshipResultByRoll,
   registerInstitutionAccount,
   resubmitScholarshipPayment,
+  submitDraftStudentsForRegistration,
   submitIndividualScholarshipApplication,
   submitInstitutionalStudent,
   submitScholarshipPayment,
+  updateInstitutionalStudent,
 } from '../lib/scholarshipService';
+import { DobPicker } from './DobPicker';
 import PhotoCropper50KB from './PhotoCropper50KB';
 import { PrintableScholarshipAdmitCards } from './ScholarshipAdmitCard';
 
@@ -68,14 +80,26 @@ export function ScholarshipPage() {
     fees: DEFAULT_SCHOLARSHIP_FEES,
   });
   const [notices, setNotices] = useState<ScholarshipNotice[]>([]);
+  const [settings, setSettings] = useState<ScholarshipSettings>({
+    applicationOpen: true,
+    startDate: '',
+    endDate: '',
+  });
+  const [winners, setWinners] = useState<ScholarshipWinner[]>([]);
 
   // Logged-out view mode
-  const [viewMode, setViewMode] = useState<'login' | 'signup' | 'individual' | 'lookup'>(
-    'login'
-  );
+  const [viewMode, setViewMode] = useState<
+    'login' | 'signup' | 'result' | 'individual' | 'lookup'
+  >('login');
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [createdSchoolCode, setCreatedSchoolCode] = useState<string | null>(null);
+
+  // Check Scholarship Result state
+  const [resultRoll, setResultRoll] = useState('');
+  const [resultBusy, setResultBusy] = useState(false);
+  const [resultChecked, setResultChecked] = useState(false);
+  const [resultWinner, setResultWinner] = useState<ScholarshipWinner | null>(null);
 
   // Login form
   const [loginId, setLoginId] = useState('');
@@ -90,15 +114,20 @@ export function ScholarshipPage() {
   const [classTo, setClassTo] = useState<ScholarshipClass>('Ten');
   const [signupPass, setSignupPass] = useState('');
 
-  // Individual application form
+  // Individual application form (2-step: info -> payment)
+  const [indStep, setIndStep] = useState<'info' | 'payment'>('info');
   const [indClass, setIndClass] = useState<ScholarshipClass>('Five');
   const [indName, setIndName] = useState('');
+  const [indInstitution, setIndInstitution] = useState('');
   const [indFather, setIndFather] = useState('');
   const [indMother, setIndMother] = useState('');
   const [indDob, setIndDob] = useState('');
   const [indPhone, setIndPhone] = useState('');
   const [indPhoto, setIndPhoto] = useState('');
   const [indProof, setIndProof] = useState('');
+  const [indPayMethod, setIndPayMethod] = useState<PaymentMethod>('bKash');
+  const [indPaySender, setIndPaySender] = useState('');
+  const [indPayTxId, setIndPayTxId] = useState('');
   const [indProofBusy, setIndProofBusy] = useState(false);
   const [indBusy, setIndBusy] = useState(false);
   const [indSuccess, setIndSuccess] = useState<ScholarshipStudent | null>(null);
@@ -110,12 +139,18 @@ export function ScholarshipPage() {
   const [lookupResults, setLookupResults] = useState<ScholarshipStudent[] | null>(null);
 
   // Institution Dashboard state
-  const [dashTab, setDashTab] = useState<'students' | 'payment' | 'notices'>('students');
+  const [dashTab, setDashTab] = useState<
+    'students' | 'payment' | 'scholarship' | 'notices'
+  >('students');
   const [students, setStudents] = useState<ScholarshipStudent[]>([]);
   const [payments, setPayments] = useState<ScholarshipPayment[]>([]);
   const [loadingDash, setLoadingDash] = useState(false);
+  const [winnerYearFilter, setWinnerYearFilter] = useState('all');
+  const [winnerDetail, setWinnerDetail] = useState<ScholarshipWinner | null>(null);
+  const [sendingDrafts, setSendingDrafts] = useState(false);
 
-  // Institutional class-first student add wizard
+  // Institutional class-first student add / edit wizard
+  const [editingStudentId, setEditingStudentId] = useState<string | null>(null);
   const [selectedAddClass, setSelectedAddClass] = useState<ScholarshipClass>('Five');
   const [addStep, setAddStep] = useState<'class' | 'form'>('class');
   const [stuName, setStuName] = useState('');
@@ -147,14 +182,18 @@ export function ScholarshipPage() {
   } | null>(null);
 
   const loadSharedMeta = useCallback(async () => {
-    const [cfg, nList, siteCfg] = await Promise.all([
+    const [cfg, nList, siteCfg, setCfg, winList] = await Promise.all([
       fetchScholarshipFeeConfig(),
       fetchScholarshipNotices(),
       fetchSiteConfigFromFirestore(),
+      fetchScholarshipSettings(),
+      fetchScholarshipWinners(),
     ]);
     setFeeConfig(cfg);
     setNotices(nList);
     setSignatureUrl(siteCfg.adminSignatureBase64 || '');
+    setSettings(setCfg);
+    setWinners(winList);
   }, []);
 
   const loadSchoolDashboard = useCallback(async (uid: string) => {
@@ -300,11 +339,31 @@ export function ScholarshipPage() {
     }
   };
 
-  const handleIndividualSubmit = async (e: FormEvent) => {
+  const handleCheckResult = async (e: FormEvent) => {
     e.preventDefault();
+    setResultBusy(true);
+    setResultChecked(false);
+    setResultWinner(null);
+    try {
+      const winner = await lookupScholarshipResultByRoll(resultRoll);
+      setResultWinner(winner);
+      setResultChecked(true);
+    } finally {
+      setResultBusy(false);
+    }
+  };
+
+  const handleIndividualContinue = () => {
     setIndError(null);
-    if (!indName.trim() || !indFather.trim() || !indMother.trim() || !indDob || !indPhone.trim()) {
-      setIndError('অনুগ্রহ করে সকল প্রয়োজনীয় তথ্য পূরণ করুন।');
+    if (
+      !indName.trim() ||
+      !indInstitution.trim() ||
+      !indFather.trim() ||
+      !indMother.trim() ||
+      !indDob ||
+      !indPhone.trim()
+    ) {
+      setIndError('অনুগ্রহ করে অধ্যায়নরত প্রতিষ্ঠানের নামসহ সকল প্রয়োজনীয় তথ্য পূরণ করুন।');
       return;
     }
     if (!indPhoto) {
@@ -315,26 +374,51 @@ export function ScholarshipPage() {
       setIndError('ক্লাস প্রমাণের জন্য যেকোনো নথির ছবি আপলোড করুন।');
       return;
     }
+    setIndPaySender((prev) => prev || indPhone);
+    setIndStep('payment');
+  };
+
+  const handleIndividualSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setIndError(null);
+    if (!indPaySender.trim() || indPaySender.trim().length < 8) {
+      setIndError('সঠিক Sender Phone নম্বর দিন।');
+      return;
+    }
+    if (!indPayTxId.trim() || indPayTxId.trim().length < 4) {
+      setIndError('সঠিক Transaction ID (TxID) লিখুন।');
+      return;
+    }
     setIndBusy(true);
     try {
+      const feeAmount = feeConfig.fees[indClass]?.individualFee || 0;
       const saved = await submitIndividualScholarshipApplication({
         studentClass: indClass,
         studentName: indName,
+        institutionName: indInstitution,
         fatherName: indFather,
         motherName: indMother,
         dateOfBirth: indDob,
         phone: indPhone,
         photoBase64: indPhoto,
         proofDocBase64: indProof,
+        paymentMethod: indPayMethod,
+        paymentSenderPhone: indPaySender,
+        paymentTxId: indPayTxId,
+        feeAmount,
       });
       setIndSuccess(saved);
+      setIndStep('info');
       setIndName('');
+      setIndInstitution('');
       setIndFather('');
       setIndMother('');
       setIndDob('');
       setIndPhone('');
       setIndPhoto('');
       setIndProof('');
+      setIndPaySender('');
+      setIndPayTxId('');
     } catch (err) {
       setIndError(err instanceof Error ? err.message : 'আবেদন জমা দেওয়া যায়নি।');
     } finally {
@@ -353,6 +437,16 @@ export function ScholarshipPage() {
     }
   };
 
+  const resetStudentForm = () => {
+    setEditingStudentId(null);
+    setStuName('');
+    setStuFather('');
+    setStuMother('');
+    setStuDob('');
+    setStuPhone('');
+    setStuPhoto('');
+  };
+
   const handleAddStudent = async (e: FormEvent) => {
     e.preventDefault();
     if (!school) return;
@@ -361,32 +455,47 @@ export function ScholarshipPage() {
       setStuMsg({ kind: 'error', text: 'শিক্ষার্থীর সকল তথ্য পূরণ করুন।' });
       return;
     }
-    if (!stuPhoto) {
+    if (!editingStudentId && !stuPhoto) {
       setStuMsg({ kind: 'error', text: 'প্রথমে ছবি সিলেক্ট করে Crop & Lock (Max 50 KB) করুন।' });
       return;
     }
     setStuBusy(true);
     try {
-      await submitInstitutionalStudent({
-        school,
-        studentClass: selectedAddClass,
-        studentName: stuName,
-        fatherName: stuFather,
-        motherName: stuMother,
-        dateOfBirth: stuDob,
-        phone: stuPhone,
-        photoBase64: stuPhoto,
-      });
-      setStuMsg({
-        kind: 'success',
-        text: `Class ${selectedAddClass}-এ "${stuName.trim()}"-এর আবেদন জমা হয়েছে (Pending)।`,
-      });
-      setStuName('');
-      setStuFather('');
-      setStuMother('');
-      setStuDob('');
-      setStuPhone('');
-      setStuPhoto('');
+      if (editingStudentId) {
+        await updateInstitutionalStudent(editingStudentId, {
+          studentClass: selectedAddClass,
+          studentName: stuName,
+          fatherName: stuFather,
+          motherName: stuMother,
+          dateOfBirth: stuDob,
+          phone: stuPhone,
+          photoBase64: stuPhoto || undefined,
+        });
+        setStuMsg({
+          kind: 'success',
+          text: `"${stuName.trim()}"-এর তথ্য সফলভাবে আপডেট করা হয়েছে।`,
+        });
+      } else {
+        const initStatus = settings.applicationOpen ? 'pending' : 'draft';
+        await submitInstitutionalStudent({
+          school,
+          studentClass: selectedAddClass,
+          studentName: stuName,
+          fatherName: stuFather,
+          motherName: stuMother,
+          dateOfBirth: stuDob,
+          phone: stuPhone,
+          photoBase64: stuPhoto,
+          initialStatus: initStatus,
+        });
+        setStuMsg({
+          kind: 'success',
+          text: settings.applicationOpen
+            ? `Class ${selectedAddClass}-এ "${stuName.trim()}"-এর আবেদন জমা হয়েছে (Pending)।`
+            : `Class ${selectedAddClass}-এ "${stuName.trim()}"-এর তথ্য Draft হিসেবে সেভ করা হয়েছে। আবেদন শুরু হলে প্রেরণ করতে পারবেন।`,
+        });
+      }
+      resetStudentForm();
       await loadSchoolDashboard(school.uid);
     } catch (err) {
       setStuMsg({
@@ -395,6 +504,28 @@ export function ScholarshipPage() {
       });
     } finally {
       setStuBusy(false);
+    }
+  };
+
+  const handleSendDrafts = async () => {
+    if (!school) return;
+    const draftIds = students.filter((s) => s.status === 'draft').map((s) => s.id);
+    if (draftIds.length === 0) return;
+    setSendingDrafts(true);
+    try {
+      await submitDraftStudentsForRegistration(draftIds);
+      await loadSchoolDashboard(school.uid);
+      setStuMsg({
+        kind: 'success',
+        text: `${draftIds.length} জন শিক্ষার্থীর তথ্য Registration-এর জন্য সফলভাবে প্রেরণ করা হয়েছে!`,
+      });
+    } catch (err) {
+      setStuMsg({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'প্রেরণ করা যায়নি।',
+      });
+    } finally {
+      setSendingDrafts(false);
     }
   };
 
@@ -492,9 +623,19 @@ export function ScholarshipPage() {
               </div>
               <div className="space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <h1 className="font-display text-2xl sm:text-3xl font-semibold text-[#0B192C]">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDashTab('students');
+                      setAddStep('class');
+                      setFilterListClass('all');
+                      resetStudentForm();
+                    }}
+                    className="font-display text-2xl sm:text-3xl font-semibold text-[#0B192C] hover:text-[#A66E12] transition-colors text-left"
+                    title="Go to account home"
+                  >
                     {school.schoolName}
-                  </h1>
+                  </button>
                   <span
                     className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
                       school.status === 'approved'
@@ -566,11 +707,8 @@ export function ScholarshipPage() {
                 <Lock className="h-7 w-7" />
               </div>
               <h2 className="font-display text-2xl font-semibold text-[#0B192C]">
-                অ্যাকাউন্ট অ্যাপ্রুভালের অপেক্ষায় (Pending)
+                Please wait for approval by Admin.
               </h2>
-              <p className="font-bn text-sm text-[#475569] max-w-xl mx-auto leading-relaxed">
-                অ্যাডমিন আপনার প্রতিষ্ঠানটি যাচাই করে <strong>Approve</strong> না করা পর্যন্ত শিক্ষার্থী রেজিস্ট্রেশন, পেমেন্ট এবং অ্যাডমিট কার্ডসহ সব ফিচার লক থাকবে। অ্যাপ্রুভ হলে রিফ্রেশ করলেই সব খুলে যাবে।
-              </p>
               <div className="pt-2">
                 <a
                   href={`https://wa.me/${SITE_INFO.whatsappIntl}?text=${encodeURIComponent(
@@ -586,6 +724,17 @@ export function ScholarshipPage() {
             </div>
           ) : (
             <>
+              {/* Application Closed Notice for Institutions */}
+              {!settings.applicationOpen && (
+                <div className="rounded-xl border border-amber-200 bg-amber-50 px-5 py-3.5 font-bn text-sm font-medium text-amber-900 flex items-start gap-2.5">
+                  <Clock className="h-4.5 w-4.5 shrink-0 mt-0.5 text-amber-700" />
+                  <span>
+                    Scholarship এর জন্য শিক্ষার্থীদের তথ্য ইনপুট করে সেভ করে রাখুন। আবেদন শুরু হলে Registration এর জন্য প্রেরণ করতে পারবেন।
+                    {settings.startDate ? ` (শুরুর তারিখ: ${settings.startDate})` : ''}
+                  </span>
+                </div>
+              )}
+
               {/* Institution Tabs */}
               <div className="inline-flex flex-wrap gap-1 rounded-xl border border-[#E2E6EC] bg-white p-1">
                 {[
@@ -595,6 +744,7 @@ export function ScholarshipPage() {
                     label: `Payment (৳${classFeeSummary.total})`,
                     icon: CreditCard,
                   },
+                  { id: 'scholarship', label: 'Scholarship', icon: Award },
                   { id: 'notices', label: `Notice Board (${notices.length})`, icon: Bell },
                 ].map((t) => {
                   const Icon = t.icon;
@@ -655,6 +805,7 @@ export function ScholarshipPage() {
                           type="button"
                           onClick={() => {
                             setStuMsg(null);
+                            setFilterListClass(selectedAddClass);
                             setAddStep('form');
                           }}
                           className="w-full inline-flex items-center justify-center gap-2 rounded-md bg-[#0B192C] px-4 py-2.5 text-sm font-semibold text-white"
@@ -665,14 +816,28 @@ export function ScholarshipPage() {
                       </div>
                     ) : (
                       <form onSubmit={handleAddStudent} className="space-y-3.5">
-                        <button
-                          type="button"
-                          onClick={() => setAddStep('class')}
-                          className="inline-flex items-center gap-1 text-xs font-semibold text-[#A66E12] hover:underline"
-                        >
-                          <ArrowLeft className="h-3.5 w-3.5" />
-                          Change Class (Current: Class {selectedAddClass})
-                        </button>
+                        <div className="flex items-center justify-between gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              resetStudentForm();
+                              setAddStep('class');
+                            }}
+                            className="inline-flex items-center gap-1 text-xs font-semibold text-[#A66E12] hover:underline"
+                          >
+                            <ArrowLeft className="h-3.5 w-3.5" />
+                            Change Class (Current: Class {selectedAddClass})
+                          </button>
+                          {editingStudentId && (
+                            <button
+                              type="button"
+                              onClick={resetStudentForm}
+                              className="text-xs font-medium text-[#64748B] hover:text-[#0B192C]"
+                            >
+                              Cancel Edit
+                            </button>
+                          )}
+                        </div>
 
                         <div>
                           <label className="mb-1 block text-xs font-medium text-[#0B192C]">
@@ -683,6 +848,7 @@ export function ScholarshipPage() {
                             required
                             value={stuName}
                             onChange={(e) => setStuName(e.target.value)}
+                            placeholder="e.g. Nazmul Rana"
                             className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 text-sm"
                           />
                         </div>
@@ -710,18 +876,12 @@ export function ScholarshipPage() {
                             className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 text-sm"
                           />
                         </div>
-                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <div className="space-y-3">
                           <div>
                             <label className="mb-1 block text-xs font-medium text-[#0B192C]">
                               Date of Birth *
                             </label>
-                            <input
-                              type="date"
-                              required
-                              value={stuDob}
-                              onChange={(e) => setStuDob(e.target.value)}
-                              className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 text-sm"
-                            />
+                            <DobPicker required value={stuDob} onChange={setStuDob} />
                           </div>
                           <div>
                             <label className="mb-1 block text-xs font-medium text-[#0B192C]">
@@ -739,7 +899,12 @@ export function ScholarshipPage() {
                         </div>
 
                         <PhotoCropper50KB
-                          label="Student Photo (300×350, Max 50 KB) *"
+                          label={
+                            editingStudentId
+                              ? 'Update Photo (Optional · 300×350, Max 50 KB)'
+                              : 'Student Photo (300×350, Max 50 KB) *'
+                          }
+                          initialPreview={stuPhoto}
                           fileNamePrefix={`${school.schoolCode}_${selectedAddClass}`}
                           onCropped={({ dataUrl }: { dataUrl: string }) => setStuPhoto(dataUrl)}
                         />
@@ -766,7 +931,11 @@ export function ScholarshipPage() {
                           ) : (
                             <UserPlus className="h-4 w-4" />
                           )}
-                          Submit Student (Class {selectedAddClass})
+                          {editingStudentId
+                            ? `Update Student (Class ${selectedAddClass})`
+                            : settings.applicationOpen
+                            ? `Submit Student (Class ${selectedAddClass})`
+                            : `Save Draft (Class ${selectedAddClass})`}
                         </button>
                       </form>
                     )}
@@ -777,10 +946,12 @@ export function ScholarshipPage() {
                     <div className="border-b border-[#E2E6EC] p-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                       <div>
                         <h2 className="font-display text-xl font-semibold text-[#0B192C]">
-                          Registered Students ({filteredStudents.length})
+                          {filterListClass === 'all'
+                            ? `Registered Students (${filteredStudents.length})`
+                            : `Class ${filterListClass} Students (${filteredStudents.length})`}
                         </h2>
                         <p className="font-bn text-xs text-[#64748B]">
-                          অ্যাডমিন রোলসহ অ্যাপ্রুভ করলে পাশ থেকে অ্যাডমিট কার্ড প্রিন্ট করুন।
+                          রোল নম্বর যুক্ত হয়ে অ্যাপ্রুভ হওয়ার আগ পর্যন্ত শিক্ষার্থীর তথ্য এডিট করতে পারবেন।
                         </p>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
@@ -822,81 +993,215 @@ export function ScholarshipPage() {
                               <th className="px-3 py-3">Class</th>
                               <th className="px-3 py-3">Roll</th>
                               <th className="px-3 py-3">Status</th>
-                              <th className="px-4 py-3 text-right">Admit Card</th>
+                              <th className="px-4 py-3 text-right">Actions</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-[#E2E6EC]">
-                            {filteredStudents.map((s) => (
-                              <tr key={s.id}>
-                                <td className="px-4 py-3">
-                                  <div className="flex items-center gap-2.5">
-                                    {s.photoBase64 && (
-                                      <img
-                                        src={s.photoBase64}
-                                        alt={s.studentName}
-                                        className="h-10 w-8 rounded object-cover border border-[#CBD5E1] shrink-0"
-                                      />
-                                    )}
-                                    <div>
-                                      <p className="font-semibold text-[#0B192C]">
-                                        {s.studentName}
-                                      </p>
-                                      <p className="text-[11px] text-[#64748B] font-mono-num">
-                                        {s.phone}
-                                      </p>
+                            {filteredStudents.map((s) => {
+                              const canEdit = !(s.status === 'approved' && Boolean(s.rollNo));
+                              return (
+                                <tr key={s.id}>
+                                  <td className="px-4 py-3">
+                                    <div className="flex items-center gap-2.5">
+                                      {s.photoBase64 && (
+                                        <img
+                                          src={s.photoBase64}
+                                          alt={s.studentName}
+                                          className="h-10 w-8 rounded object-cover border border-[#CBD5E1] shrink-0"
+                                        />
+                                      )}
+                                      <div>
+                                        <p className="font-semibold text-[#0B192C]">
+                                          {s.studentName}
+                                        </p>
+                                        <p className="text-[11px] text-[#64748B] font-mono-num">
+                                          {s.phone}
+                                        </p>
+                                      </div>
                                     </div>
-                                  </div>
-                                </td>
-                                <td className="px-3 py-3 font-medium">Class {s.studentClass}</td>
-                                <td className="px-3 py-3 font-mono-num font-bold text-[#0B192C]">
-                                  {s.rollNo || '—'}
-                                </td>
-                                <td className="px-3 py-3">
-                                  {s.status === 'approved' ? (
-                                    <span className="inline-flex items-center gap-1 rounded bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
-                                      <CheckCircle2 className="h-3 w-3" />
-                                      Approved
-                                    </span>
-                                  ) : s.status === 'rejected' ? (
-                                    <span className="inline-flex items-center gap-1 rounded bg-red-50 border border-red-200 px-2 py-0.5 text-[10px] font-bold text-red-800">
-                                      <XCircle className="h-3 w-3" />
-                                      Rejected
-                                    </span>
-                                  ) : (
-                                    <span className="inline-flex items-center gap-1 rounded bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10px] font-bold text-amber-800">
-                                      <Clock className="h-3 w-3" />
-                                      Pending
-                                    </span>
-                                  )}
-                                </td>
-                                <td className="px-4 py-3 text-right">
-                                  {s.status === 'approved' ? (
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        setPrintModal({
-                                          students: [s],
-                                          title: `Admit Card — ${s.studentName} (${s.rollNo})`,
-                                        })
-                                      }
-                                      className="inline-flex items-center gap-1 rounded-md border border-[#C59B27]/60 bg-[#FDF6E7] px-2.5 py-1 text-[11px] font-semibold text-[#0B192C] hover:bg-[#FBEAC6]"
-                                    >
-                                      <Printer className="h-3 w-3 text-[#A66E12]" />
-                                      Download
-                                    </button>
-                                  ) : (
-                                    <span className="text-[11px] text-[#94A3B8]">Locked</span>
-                                  )}
-                                </td>
-                              </tr>
-                            ))}
+                                  </td>
+                                  <td className="px-3 py-3 font-medium">Class {s.studentClass}</td>
+                                  <td className="px-3 py-3 font-mono-num font-bold text-[#0B192C]">
+                                    {s.rollNo || '—'}
+                                  </td>
+                                  <td className="px-3 py-3">
+                                    {s.status === 'approved' ? (
+                                      <span className="inline-flex items-center gap-1 rounded bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                                        <CheckCircle2 className="h-3 w-3" />
+                                        Approved
+                                      </span>
+                                    ) : s.status === 'rejected' ? (
+                                      <span className="inline-flex items-center gap-1 rounded bg-red-50 border border-red-200 px-2 py-0.5 text-[10px] font-bold text-red-800">
+                                        <XCircle className="h-3 w-3" />
+                                        Rejected
+                                      </span>
+                                    ) : s.status === 'draft' ? (
+                                      <span className="inline-flex items-center gap-1 rounded bg-slate-100 border border-slate-300 px-2 py-0.5 text-[10px] font-bold text-slate-700">
+                                        Draft
+                                      </span>
+                                    ) : (
+                                      <span className="inline-flex items-center gap-1 rounded bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                                        <Clock className="h-3 w-3" />
+                                        Pending
+                                      </span>
+                                    )}
+                                  </td>
+                                  <td className="px-4 py-3 text-right">
+                                    <div className="inline-flex items-center gap-1.5">
+                                      {canEdit && (
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setEditingStudentId(s.id);
+                                            setSelectedAddClass(s.studentClass);
+                                            setFilterListClass(s.studentClass);
+                                            setAddStep('form');
+                                            setStuName(s.studentName);
+                                            setStuFather(s.fatherName);
+                                            setStuMother(s.motherName);
+                                            setStuDob(s.dateOfBirth);
+                                            setStuPhone(s.phone);
+                                            setStuPhoto(s.photoBase64 || '');
+                                            window.scrollTo({ top: 0, behavior: 'smooth' });
+                                          }}
+                                          className="inline-flex items-center gap-1 rounded-md border border-[#CBD5E1] bg-white px-2 py-1 text-[11px] font-semibold text-[#0B192C] hover:bg-[#F1F5F9]"
+                                        >
+                                          <Pencil className="h-3 w-3" />
+                                          Edit
+                                        </button>
+                                      )}
+                                      {s.status === 'approved' && s.rollNo ? (
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setPrintModal({
+                                              students: [s],
+                                              title: `Admit Card — ${s.studentName} (${s.rollNo})`,
+                                            })
+                                          }
+                                          className="inline-flex items-center gap-1 rounded-md border border-[#C59B27]/60 bg-[#FDF6E7] px-2.5 py-1 text-[11px] font-semibold text-[#0B192C] hover:bg-[#FBEAC6]"
+                                        >
+                                          <Printer className="h-3 w-3 text-[#A66E12]" />
+                                          Download
+                                        </button>
+                                      ) : !canEdit ? (
+                                        <span className="text-[11px] text-[#94A3B8]">Locked</span>
+                                      ) : null}
+                                    </div>
+                                  </td>
+                                </tr>
+                              );
+                            })}
                           </tbody>
                         </table>
                       </div>
                     )}
+
+                    {/* Send Drafts Button when application is open */}
+                    {settings.applicationOpen &&
+                      students.some((s) => s.status === 'draft') && (
+                        <div className="border-t border-[#E2E6EC] bg-[#FDF6E7] px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+                          <p className="font-bn text-xs font-medium text-[#0B192C]">
+                            আপনার{' '}
+                            <strong>{students.filter((s) => s.status === 'draft').length}</strong>{' '}
+                            জন শিক্ষার্থীর তথ্য Draft হিসেবে সেভ করা আছে।
+                          </p>
+                          <button
+                            type="button"
+                            disabled={sendingDrafts}
+                            onClick={handleSendDrafts}
+                            className="inline-flex items-center gap-1.5 rounded-md bg-[#0B192C] px-4 py-2 text-xs font-bold text-white hover:bg-[#132947] disabled:opacity-60"
+                          >
+                            <Send className="h-3.5 w-3.5 text-[#C59B27]" />
+                            {sendingDrafts
+                              ? 'Sending...'
+                              : 'Send for Scholarship Registration'}
+                          </button>
+                        </div>
+                      )}
                   </div>
                 </div>
               )}
+
+              {/* TAB: SCHOLARSHIP WINNERS (FOR THIS INSTITUTION) */}
+              {dashTab === 'scholarship' && (() => {
+                const schoolRolls = new Set(
+                  students.map((s) => s.rollNo.trim().toUpperCase()).filter(Boolean)
+                );
+                const schoolWinners = winners.filter(
+                  (w) =>
+                    (w.schoolCode &&
+                      w.schoolCode.trim().toUpperCase() ===
+                        school.schoolCode.trim().toUpperCase()) ||
+                    schoolRolls.has(w.rollNo.trim().toUpperCase())
+                );
+                const availableYears = Array.from(
+                  new Set(schoolWinners.map((w) => w.year))
+                ).sort((a, b) => b.localeCompare(a));
+                const filteredWinners =
+                  winnerYearFilter === 'all'
+                    ? schoolWinners
+                    : schoolWinners.filter((w) => w.year === winnerYearFilter);
+
+                return (
+                  <div className="rounded-xl border border-[#E2E6EC] bg-white overflow-hidden">
+                    <div className="border-b border-[#E2E6EC] px-5 py-4 flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <h2 className="font-display text-xl font-semibold text-[#0B192C] flex items-center gap-2">
+                          <Award className="h-5 w-5 text-[#A66E12]" />
+                          Scholarship Recipients ({filteredWinners.length})
+                        </h2>
+                        <p className="font-bn text-xs text-[#64748B]">
+                          পরীক্ষার সাল সিলেক্ট করে আপনার প্রতিষ্ঠানের বৃত্তিপ্রাপ্ত শিক্ষার্থীদের রোল ও বিস্তারিত দেখুন।
+                        </p>
+                      </div>
+                      <select
+                        value={winnerYearFilter}
+                        onChange={(e) => setWinnerYearFilter(e.target.value)}
+                        className="rounded-md border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs font-medium"
+                      >
+                        <option value="all">All Years</option>
+                        {availableYears.map((yr) => (
+                          <option key={yr} value={yr}>
+                            Year {yr}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    {filteredWinners.length === 0 ? (
+                      <div className="p-10 text-center font-bn text-sm text-[#64748B]">
+                        নির্বাচিত বছরে আপনার প্রতিষ্ঠানের কোনো বৃত্তিপ্রাপ্ত শিক্ষার্থীর তথ্য পাওয়া যায়নি।
+                      </div>
+                    ) : (
+                      <ul className="divide-y divide-[#E2E6EC]">
+                        {filteredWinners.map((w) => (
+                          <li
+                            key={w.id}
+                            className="px-5 py-3.5 flex flex-wrap items-center justify-between gap-3"
+                          >
+                            <div className="flex items-center gap-3">
+                              <span className="font-mono-num text-sm font-bold text-[#0B192C]">
+                                Roll: {w.rollNo}
+                              </span>
+                              <span className="text-xs text-[#64748B]">
+                                Year {w.year}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setWinnerDetail(w)}
+                              className="rounded-md border border-[#C59B27]/70 bg-[#FDF6E7] px-3 py-1 text-xs font-semibold text-[#0B192C] hover:bg-[#FBEAC6]"
+                            >
+                              Details
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                );
+              })()}
 
               {/* TAB: PAYMENT (Auto Total Calculation) */}
               {dashTab === 'payment' && (
@@ -1142,11 +1447,67 @@ export function ScholarshipPage() {
             onClose={() => setPrintModal(null)}
           />
         )}
+
+        {winnerDetail && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B192C]/75 p-4"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setWinnerDetail(null);
+            }}
+          >
+            <div className="w-full max-w-sm rounded-2xl bg-white p-6 space-y-4 shadow-xl">
+              <div className="flex items-center justify-between border-b border-[#E2E6EC] pb-3">
+                <h3 className="font-display text-lg font-semibold text-[#0B192C] flex items-center gap-2">
+                  <Award className="h-5 w-5 text-[#A66E12]" />
+                  Scholarship Details
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setWinnerDetail(null)}
+                  className="text-[#64748B] hover:text-[#0B192C]"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <div className="space-y-2 text-sm">
+                <div className="flex justify-between">
+                  <span className="text-[#64748B]">Name</span>
+                  <strong className="text-[#0B192C]">{winnerDetail.studentName}</strong>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-[#64748B]">Roll No</span>
+                  <strong className="font-mono-num text-[#0B192C]">{winnerDetail.rollNo}</strong>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-[#64748B]">Class</span>
+                  <strong>Class {winnerDetail.studentClass}</strong>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-[#64748B]">Exam Year</span>
+                  <strong className="font-mono-num">{winnerDetail.year}</strong>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-[#64748B]">Scholarship Type</span>
+                  <strong className="font-bn text-emerald-800">
+                    {winnerDetail.scholarshipType}
+                  </strong>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setWinnerDetail(null)}
+                className="w-full rounded-md bg-[#0B192C] py-2 text-xs font-semibold text-white"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     );
   }
 
-  /* ==================== LOGGED OUT: INSTITUTION AUTH + INDIVIDUAL APPLICATION ==================== */
+  /* ==================== LOGGED OUT: INSTITUTION AUTH + RESULT CHECK + INDIVIDUAL ==================== */
   return (
     <div className="py-12 px-4 sm:px-6 lg:px-8 physics-grid min-h-[75vh]">
       <div className="mx-auto max-w-2xl space-y-6">
@@ -1158,21 +1519,21 @@ export function ScholarshipPage() {
             Scholarship Program
           </h1>
           <p className="font-bn text-sm text-[#475569]">
-            প্রতিষ্ঠানিক অ্যাকাউন্টে লগইন করে ক্লাস-ভিত্তিক রেজিস্ট্রেশন ও অ্যাডমিট কার্ড ডাউনলোড করুন, অথবা ব্যক্তিগতভাবে আবেদন করুন।
+            প্রতিষ্ঠানিক অ্যাকাউন্টে লগইন করে ক্লাস-ভিত্তিক রেজিস্ট্রেশন ও অ্যাডমিট কার্ড ডাউনলোড করুন, ফলাফল দেখুন অথবা ব্যক্তিগতভাবে আবেদন করুন।
           </p>
         </div>
 
-        {/* INSTITUTION SIGN IN / SIGN UP */}
-        {(viewMode === 'login' || viewMode === 'signup') && (
-          <div className="mx-auto max-w-lg rounded-2xl border border-[#E2E6EC] bg-white p-6 sm:p-8 shadow-sm space-y-5">
-            <div className="grid grid-cols-2 gap-1 rounded-lg bg-[#F1F5F9] p-1 text-sm">
+        {/* INSTITUTION SIGN IN / CREATE ACCOUNT / CHECK SCHOLARSHIP RESULT */}
+        {(viewMode === 'login' || viewMode === 'signup' || viewMode === 'result') && (
+          <div className="mx-auto max-w-xl rounded-2xl border border-[#E2E6EC] bg-white p-6 sm:p-8 shadow-sm space-y-5">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-1 rounded-lg bg-[#F1F5F9] p-1 text-xs sm:text-sm">
               <button
                 type="button"
                 onClick={() => {
                   setViewMode('login');
                   setAuthError(null);
                 }}
-                className={`rounded-md py-2 font-semibold ${
+                className={`rounded-md py-2 px-2 font-semibold ${
                   viewMode === 'login' ? 'bg-white text-[#0B192C] shadow-xs' : 'text-[#475569]'
                 }`}
               >
@@ -1184,15 +1545,93 @@ export function ScholarshipPage() {
                   setViewMode('signup');
                   setAuthError(null);
                 }}
-                className={`rounded-md py-2 font-semibold ${
+                className={`rounded-md py-2 px-2 font-semibold ${
                   viewMode === 'signup' ? 'bg-white text-[#0B192C] shadow-xs' : 'text-[#475569]'
                 }`}
               >
-                Open Institution Account
+                Create Institution Account
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setViewMode('result');
+                  setResultChecked(false);
+                  setResultWinner(null);
+                }}
+                className={`rounded-md py-2 px-2 font-semibold ${
+                  viewMode === 'result' ? 'bg-white text-[#0B192C] shadow-xs' : 'text-[#475569]'
+                }`}
+              >
+                Check Scholarship Result
               </button>
             </div>
 
-            {viewMode === 'login' ? (
+            {viewMode === 'result' ? (
+              <div className="space-y-4">
+                <form onSubmit={handleCheckResult} className="space-y-3">
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-[#0B192C]">
+                      Roll Number *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={resultRoll}
+                      onChange={(e) => setResultRoll(e.target.value.toUpperCase())}
+                      placeholder="Enter your Roll Number"
+                      className="w-full rounded-md border border-[#CBD5E1] px-3.5 py-2.5 font-mono-num text-sm uppercase"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={resultBusy}
+                    className="w-full inline-flex items-center justify-center gap-2 rounded-md bg-[#0B192C] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#132947] disabled:opacity-60"
+                  >
+                    {resultBusy ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Search className="h-4 w-4 text-[#C59B27]" />
+                    )}
+                    Check Result
+                  </button>
+                </form>
+
+                {resultChecked && (
+                  <div className="space-y-3 pt-1">
+                    {resultWinner ? (
+                      <div className="rounded-xl border border-emerald-300 bg-gradient-to-br from-emerald-50 to-[#FDF6E7] p-5 font-bn text-sm leading-relaxed text-emerald-950 space-y-1.5">
+                        <p className="text-base font-bold text-emerald-900">
+                          অভিনন্দন, {resultWinner.studentName}!
+                        </p>
+                        <p>
+                          আপনি <strong>{resultWinner.year}</strong>-এর বৃত্তি পরীক্ষায়{' '}
+                          <strong>{resultWinner.scholarshipType}</strong> বৃত্তির জন্য নির্বাচিত হয়েছেন।
+                          আপনার উজ্জ্বল ভবিষ্যতের জন্য শুভকামনা।
+                        </p>
+                        <p className="pt-1 text-xs text-emerald-800">
+                          Roll: <strong className="font-mono-num">{resultWinner.rollNo}</strong> · Class {resultWinner.studentClass}
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="rounded-xl border border-orange-300 bg-orange-50 p-5 font-bn text-sm leading-relaxed text-orange-950">
+                        দুঃখিত, এবারের বৃত্তির তালিকায় আপনার রোল নম্বরটি পাওয়া যায়নি। হতাশ না হয়ে পড়াশোনা চালিয়ে যান, পরবর্তী সুযোগের জন্য শুভকামনা।
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setResultChecked(false);
+                        setResultWinner(null);
+                        setResultRoll('');
+                      }}
+                      className="w-full rounded-md border border-[#CBD5E1] bg-white px-4 py-2 text-xs font-semibold text-[#0B192C] hover:bg-[#F8F9FB]"
+                    >
+                      Try Again
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : viewMode === 'login' ? (
               <form onSubmit={handleLogin} className="space-y-4">
                 <div>
                   <label className="mb-1 block text-xs font-medium text-[#0B192C]">
@@ -1229,7 +1668,7 @@ export function ScholarshipPage() {
                   disabled={authBusy}
                   className="w-full rounded-md bg-[#0B192C] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#132947] disabled:opacity-60"
                 >
-                  {authBusy ? 'Signing In...' : 'Sign In (Institution)'}
+                  {authBusy ? 'Signing In...' : 'Submit'}
                 </button>
 
                 {/* Small button RIGHT BELOW Sign In for Individual Application */}
@@ -1239,6 +1678,7 @@ export function ScholarshipPage() {
                     onClick={() => {
                       setIndSuccess(null);
                       setIndError(null);
+                      setIndStep('info');
                       setViewMode('individual');
                     }}
                     className="rounded-md border border-[#C59B27]/70 bg-[#FDF6E7] px-3.5 py-1.5 text-xs font-semibold text-[#0B192C] hover:bg-[#FBEAC6]"
@@ -1397,14 +1837,26 @@ export function ScholarshipPage() {
               </button>
             </div>
 
-            {indSuccess ? (
+            {!settings.applicationOpen ? (
+              <div className="rounded-xl border border-orange-200 bg-orange-50 p-6 text-center space-y-2">
+                <Clock className="mx-auto h-9 w-9 text-orange-700" />
+                <h3 className="font-bn text-base font-bold text-orange-950">
+                  বর্তমানে ব্যক্তিগত শিক্ষাবৃত্তি আবেদন বন্ধ আছে।
+                </h3>
+                <p className="font-bn text-xs text-orange-900">
+                  {settings.startDate || settings.endDate
+                    ? `আবেদনের সময়সূচি: ${settings.startDate || 'শীঘ্রই ঘোষণা'} থেকে ${settings.endDate || 'পরবর্তী নির্দেশ না দেওয়া পর্যন্ত'}।`
+                    : 'আবেদন শুরু হলে এখানে ফর্মটি চালু হবে। অনুগ্রহ করে পরে আবার চেষ্টা করুন।'}
+                </p>
+              </div>
+            ) : indSuccess ? (
               <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-6 text-center space-y-3">
                 <CheckCircle2 className="mx-auto h-10 w-10 text-emerald-700" />
                 <h3 className="font-bn text-lg font-bold text-[#0B192C]">
                   আবেদন সফলভাবে জমা হয়েছে!
                 </h3>
                 <p className="font-bn text-sm text-[#334155]">
-                  আপনার আবেদনটি বর্তমানে <strong>Pending</strong> অবস্থায় আছে। অ্যাডমিন রোল নম্বর দিয়ে অ্যাপ্রুভ করার পর মোবাইল নম্বর (<strong>{indSuccess.phone}</strong>) দিয়ে অ্যাডমিট কার্ড ডাউনলোড করতে পারবেন।
+                  আপনার আবেদনটি বর্তমানে <strong>Pending</strong> অবস্থায় আছে। অ্যাডমিন অ্যাপ্রুভ করার পর মোবাইল নম্বর (<strong>{indSuccess.phone}</strong>) দিয়ে স্ট্যাটাস ও অ্যাডমিট কার্ড দেখতে পারবেন।
                 </p>
                 <div className="flex flex-wrap justify-center gap-2 pt-2">
                   <button
@@ -1416,15 +1868,18 @@ export function ScholarshipPage() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setIndSuccess(null)}
+                    onClick={() => {
+                      setIndSuccess(null);
+                      setIndStep('info');
+                    }}
                     className="rounded-md border border-[#CBD5E1] bg-white px-4 py-2 text-xs font-semibold"
                   >
                     Apply Another
                   </button>
                 </div>
               </div>
-            ) : (
-              <form onSubmit={handleIndividualSubmit} className="space-y-4">
+            ) : indStep === 'info' ? (
+              <div className="space-y-4">
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
                     <label className="mb-1 block text-xs font-medium text-[#0B192C]">
@@ -1455,6 +1910,19 @@ export function ScholarshipPage() {
                       className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 text-sm"
                     />
                   </div>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[#0B192C]">
+                    অধ্যায়নরত প্রতিষ্ঠানের নাম (Current Institution) *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={indInstitution}
+                    onChange={(e) => setIndInstitution(e.target.value)}
+                    placeholder="e.g. ABC Government College"
+                    className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 text-sm"
+                  />
                 </div>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
@@ -1487,13 +1955,7 @@ export function ScholarshipPage() {
                     <label className="mb-1 block text-xs font-medium text-[#0B192C]">
                       জন্ম তারিখ (Date of Birth) *
                     </label>
-                    <input
-                      type="date"
-                      required
-                      value={indDob}
-                      onChange={(e) => setIndDob(e.target.value)}
-                      className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 text-sm"
-                    />
+                    <DobPicker required value={indDob} onChange={setIndDob} />
                   </div>
                   <div>
                     <label className="mb-1 block text-xs font-medium text-[#0B192C]">
@@ -1512,6 +1974,7 @@ export function ScholarshipPage() {
 
                 <PhotoCropper50KB
                   label="প্রার্থীর ছবি (300×350, Max 50 KB) *"
+                  initialPreview={indPhoto}
                   fileNamePrefix="ssp_individual"
                   onCropped={({ dataUrl }: { dataUrl: string }) => setIndPhoto(dataUrl)}
                 />
@@ -1557,11 +2020,101 @@ export function ScholarshipPage() {
                 )}
 
                 <button
+                  type="button"
+                  disabled={indProofBusy}
+                  onClick={handleIndividualContinue}
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-md bg-[#0B192C] px-4 py-3 text-sm font-bold text-white hover:bg-[#132947] disabled:opacity-60"
+                >
+                  Continue
+                  <ArrowRight className="h-4 w-4 text-[#C59B27]" />
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={handleIndividualSubmit} className="space-y-4">
+                <button
+                  type="button"
+                  onClick={() => setIndStep('info')}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#A66E12] hover:underline"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  Back to Information
+                </button>
+
+                <div className="rounded-xl border border-[#C59B27]/50 bg-[#FDF6E7] p-4 space-y-1">
+                  <p className="text-xs text-[#64748B]">
+                    Applicant: <strong className="text-[#0B192C]">{indName}</strong> · Class {indClass}
+                  </p>
+                  <p className="text-sm font-semibold text-[#0B192C]">
+                    Scholarship Fee:{' '}
+                    <span className="font-mono-num text-[#A66E12]">
+                      ৳{feeConfig.fees[indClass]?.individualFee || 0}
+                    </span>
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2">
+                  {(['bKash', 'Nagad', 'Rocket'] as PaymentMethod[]).map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => setIndPayMethod(m)}
+                      className={`rounded-md border py-2 text-xs font-bold ${
+                        indPayMethod === m
+                          ? 'border-[#0B192C] bg-[#0B192C] text-[#C59B27]'
+                          : 'border-[#CBD5E1] text-[#475569]'
+                      }`}
+                    >
+                      {m}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="rounded-md border border-[#E2E6EC] bg-[#FAF8F3] px-3 py-2 text-xs font-mono-num">
+                  {PAYMENT_CHANNELS[indPayMethod].label}:{' '}
+                  <strong>{PAYMENT_CHANNELS[indPayMethod].number}</strong> (Send Money)
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[#0B192C]">
+                    Sender Phone *
+                  </label>
+                  <input
+                    type="tel"
+                    required
+                    value={indPaySender}
+                    onChange={(e) => setIndPaySender(e.target.value)}
+                    placeholder="01XXXXXXXXX"
+                    className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 font-mono-num text-sm"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[#0B192C]">
+                    Transaction ID (TxID) *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={indPayTxId}
+                    onChange={(e) => setIndPayTxId(e.target.value.toUpperCase())}
+                    placeholder="e.g. BGH7K29M1P"
+                    className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 font-mono-num text-sm uppercase"
+                  />
+                </div>
+
+                {indError && (
+                  <p className="rounded-md border border-red-200 bg-red-50 px-3 py-2 font-bn text-xs text-red-800 flex items-center gap-1.5">
+                    <AlertCircle className="h-4 w-4 shrink-0" />
+                    {indError}
+                  </p>
+                )}
+
+                <button
                   type="submit"
-                  disabled={indBusy || indProofBusy}
+                  disabled={indBusy}
                   className="w-full rounded-md bg-[#C59B27] px-4 py-3 text-sm font-bold text-[#0B192C] disabled:opacity-60"
                 >
-                  {indBusy ? 'Submitting...' : 'Submit Individual Application'}
+                  {indBusy ? 'Submitting...' : 'Submit Application'}
                 </button>
               </form>
             )}
@@ -1617,30 +2170,39 @@ export function ScholarshipPage() {
               ) : (
                 <ul className="divide-y divide-[#E2E6EC] rounded-lg border border-[#E2E6EC]">
                   {lookupResults.map((s) => (
-                    <li key={s.id} className="p-4 flex items-center justify-between gap-3">
-                      <div>
-                        <p className="font-semibold text-[#0B192C]">{s.studentName}</p>
-                        <p className="text-xs text-[#64748B]">
-                          Class {s.studentClass} · Status: <strong>{s.status}</strong>
-                          {s.rollNo ? ` · Roll: ${s.rollNo}` : ''}
-                        </p>
+                    <li key={s.id} className="p-4 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                          <p className="font-semibold text-[#0B192C]">{s.studentName}</p>
+                          <p className="text-xs text-[#64748B]">
+                            Class {s.studentClass} · Status: <strong>{s.status}</strong>
+                            {s.rollNo ? ` · Roll: ${s.rollNo}` : ''}
+                          </p>
+                        </div>
+                        {s.status === 'approved' && s.rollNo ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPrintModal({
+                                students: [s],
+                                title: `Admit Card — ${s.studentName} (${s.rollNo})`,
+                              })
+                            }
+                            className="inline-flex items-center gap-1 rounded-md bg-[#C59B27] px-3 py-1.5 text-xs font-bold text-[#0B192C]"
+                          >
+                            <Printer className="h-3.5 w-3.5" />
+                            Admit Card
+                          </button>
+                        ) : s.status !== 'approved' ? (
+                          <span className="text-[11px] font-medium text-amber-700 capitalize">
+                            {s.status}
+                          </span>
+                        ) : null}
                       </div>
-                      {s.status === 'approved' ? (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setPrintModal({
-                              students: [s],
-                              title: `Admit Card — ${s.studentName} (${s.rollNo})`,
-                            })
-                          }
-                          className="inline-flex items-center gap-1 rounded-md bg-[#C59B27] px-3 py-1.5 text-xs font-bold text-[#0B192C]"
-                        >
-                          <Printer className="h-3.5 w-3.5" />
-                          Admit Card
-                        </button>
-                      ) : (
-                        <span className="text-[11px] font-medium text-amber-700">Pending</span>
+                      {s.status === 'approved' && !s.rollNo && (
+                        <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 font-bn text-xs leading-relaxed text-emerald-900">
+                          আপনার আবেদন গৃহীত হয়েছে, কেন্দ্রবিন্যাস ও রোল যুক্ত হলে Admit Card ডাউনলোড করতে পারবেন। পরিক্ষার নির্দিষ্ট তারিখ সম্পর্কিত তথ্য SMS এর মাধ্যমে জানিয়ে দেয়া হবে। অনুগ্রহ করে আবেদন পত্রে উল্লেখিত নম্বরটি সচল রাখুন।
+                        </div>
                       )}
                     </li>
                   ))}
