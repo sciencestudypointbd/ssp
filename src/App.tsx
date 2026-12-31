@@ -442,13 +442,6 @@ export default function App() {
                       >
                         Explore Courses
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => handleNavigate('scholarship')}
-                        className="inline-flex items-center gap-2 rounded-md border border-[#D99A26]/50 bg-[#FDF6E7] px-5 py-3 text-sm font-medium text-[#925E0C] transition-colors hover:bg-[#F9ECCB]"
-                      >
-                        Scholarship Portal
-                      </button>
                     </div>
                   </div>
 
