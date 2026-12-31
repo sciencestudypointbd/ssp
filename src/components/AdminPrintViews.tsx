@@ -1,3 +1,5 @@
+import { useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { Award, Printer, ShieldCheck, X } from 'lucide-react';
 import { AdmissionRecord, SITE_INFO } from '../data/siteData';
 
@@ -33,8 +35,15 @@ export function PrintableAdmissionForm({
   signatureUrl?: string;
   onClose: () => void;
 }) {
-  return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-[#0B192C]/80 p-4 backdrop-blur-xs print-overlay">
+  useEffect(() => {
+    document.body.classList.add('ssp-printing-portal');
+    return () => {
+      document.body.classList.remove('ssp-printing-portal');
+    };
+  }, []);
+
+  const modal = (
+    <div className="fixed inset-0 z-50 overflow-y-auto bg-[#0B192C]/80 p-4 backdrop-blur-xs print-overlay print-portal print-admission-portal">
       <div className="mx-auto max-w-[780px] space-y-3 print-admission-wrap">
         {/* Toolbar (hidden when printing) */}
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-white px-4 py-2.5 shadow-lg print-hidden">
@@ -106,7 +115,7 @@ export function PrintableAdmissionForm({
 
           <div className="px-6 py-5 print:px-6 print:py-5 space-y-4 print:space-y-4">
             {/* Top Meta + Student Photo */}
-            <div className="flex flex-col-reverse sm:flex-row sm:items-stretch justify-between gap-4">
+            <div className="flex flex-col-reverse sm:flex-row print:flex-row sm:items-stretch print:items-stretch justify-between gap-4">
               <div className="flex-1 grid grid-cols-2 gap-3 rounded-lg border border-[#E2E6EC] bg-[#FAF8F3] px-4 py-3 text-xs">
                 <div>
                   <p className="text-[10px] uppercase tracking-wider text-[#64748B]">
@@ -287,6 +296,8 @@ export function PrintableAdmissionForm({
       </div>
     </div>
   );
+
+  return createPortal(modal, document.body);
 }
 
 /* ==================== PRINTABLE CERTIFICATE (A4 Landscape 297mm × 210mm) ==================== */
@@ -310,8 +321,15 @@ export function PrintableCertificate({
 
   const programLabel = formatProgramLabel(record.programTitle);
 
-  return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-[#0B192C]/85 p-4 backdrop-blur-xs print-overlay">
+  useEffect(() => {
+    document.body.classList.add('ssp-printing-portal');
+    return () => {
+      document.body.classList.remove('ssp-printing-portal');
+    };
+  }, []);
+
+  const modal = (
+    <div className="fixed inset-0 z-50 overflow-y-auto bg-[#0B192C]/85 p-4 backdrop-blur-xs print-overlay print-portal print-certificate-portal">
       <div className="mx-auto max-w-[1120px] space-y-4 print-certificate-wrap">
         {/* Toolbar */}
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-white px-4 py-3 shadow-lg print-hidden">
@@ -525,4 +543,6 @@ export function PrintableCertificate({
       </div>
     </div>
   );
+
+  return createPortal(modal, document.body);
 }
