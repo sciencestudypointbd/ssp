@@ -100,6 +100,9 @@ export function AdminScholarshipTab({
     'all' | 'draft' | 'pending' | 'approved' | 'rejected'
   >('all');
   const [rejectDrafts, setRejectDrafts] = useState<Record<string, string>>({});
+  const [rejectingStudent, setRejectingStudent] = useState<ScholarshipStudent | null>(null);
+  const [rejectReasonInput, setRejectReasonInput] = useState('');
+  const [rejectingBusy, setRejectingBusy] = useState(false);
 
   // Winners / Results form
   const [editingWinnerId, setEditingWinnerId] = useState<string | null>(null);
@@ -377,9 +380,27 @@ export function AdminScholarshipTab({
                 <input
                   type="checkbox"
                   checked={settings.applicationOpen}
-                  onChange={(e) =>
-                    setSettings((prev) => ({ ...prev, applicationOpen: e.target.checked }))
-                  }
+                  disabled={savingSettings}
+                  onChange={async (e) => {
+                    const nextOpen = e.target.checked;
+                    const nextSettings = { ...settings, applicationOpen: nextOpen };
+                    setSettings(nextSettings);
+                    setSavingSettings(true);
+                    try {
+                      await saveScholarshipSettings(nextSettings);
+                      flash(
+                        'success',
+                        nextOpen
+                          ? 'শিক্ষাবৃত্তির আবেদন চালু (OPEN) করা হয়েছে।'
+                          : 'শিক্ষাবৃত্তির আবেদন বন্ধ (CLOSED) করা হয়েছে—এখন ব্যক্তিগত আবেদন বন্ধ থাকবে।'
+                      );
+                    } catch (err) {
+                      setSettings(settings);
+                      flash('error', err instanceof Error ? err.message : 'সেটিংস সেভ করা যায়নি।');
+                    } finally {
+                      setSavingSettings(false);
+                    }
+                  }}
                   className="h-3.5 w-3.5 accent-[#0B192C]"
                 />
                 <span className={settings.applicationOpen ? 'text-emerald-700' : 'text-red-700'}>
@@ -745,6 +766,11 @@ export function AdminScholarshipTab({
                             >
                               {s.status}
                             </span>
+                            {s.status === 'rejected' && s.rejectReason && (
+                              <p className="mt-1 max-w-[160px] font-bn text-[10px] leading-snug text-red-700">
+                                কারণ: {s.rejectReason}
+                              </p>
+                            )}
                           </td>
                           <td className="px-4 py-3 text-right">
                             <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
@@ -787,15 +813,12 @@ export function AdminScholarshipTab({
                               )}
                               <button
                                 type="button"
-                                onClick={async () => {
-                                  await updateScholarshipStudentByAdmin(s.id, {
-                                    status: 'rejected',
-                                  });
-                                  await loadAll();
-                                  flash('success', `${s.studentName}-এর আবেদন Reject করা হয়েছে।`);
+                                onClick={() => {
+                                  setRejectingStudent(s);
+                                  setRejectReasonInput(s.rejectReason || '');
                                 }}
                                 className="rounded border border-amber-200 p-1 text-amber-800 hover:bg-amber-50"
-                                title="Reject"
+                                title="Reject with reason"
                               >
                                 <XCircle className="h-3.5 w-3.5" />
                               </button>
@@ -1438,6 +1461,80 @@ export function AdminScholarshipTab({
               alt={proofPreview.title}
               className="max-h-[70vh] w-full rounded object-contain border border-[#E2E6EC]"
             />
+          </div>
+        </div>
+      )}
+
+      {rejectingStudent && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B192C]/75 p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !rejectingBusy) setRejectingStudent(null);
+          }}
+        >
+          <div className="w-full max-w-md rounded-xl bg-white p-6 space-y-4 shadow-xl">
+            <div className="flex items-start justify-between gap-2 border-b border-[#E2E6EC] pb-3">
+              <div>
+                <h3 className="font-display text-lg font-semibold text-[#0B192C]">
+                  Reject Application
+                </h3>
+                <p className="font-bn text-xs text-[#64748B]">
+                  {rejectingStudent.studentName} (Class {rejectingStudent.studentClass})
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={rejectingBusy}
+                onClick={() => setRejectingStudent(null)}
+                className="rounded p-1 hover:bg-[#F1F5F9]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div>
+              <label className="mb-1 block font-bn text-xs font-semibold text-[#0B192C]">
+                রিজেক্টের কারণ লিখুন *
+              </label>
+              <textarea
+                rows={3}
+                value={rejectReasonInput}
+                onChange={(e) => setRejectReasonInput(e.target.value)}
+                placeholder="যেমন: TxID সঠিক নয় / ছবি অস্পষ্ট / ক্লাস প্রমাণের নথি সঠিক নয়..."
+                className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 text-sm resize-none"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={rejectingBusy}
+                onClick={() => setRejectingStudent(null)}
+                className="rounded-md border border-[#CBD5E1] px-4 py-2 text-xs font-medium"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={rejectingBusy || !rejectReasonInput.trim()}
+                onClick={async () => {
+                  setRejectingBusy(true);
+                  try {
+                    await updateScholarshipStudentByAdmin(rejectingStudent.id, {
+                      status: 'rejected',
+                      rejectReason: rejectReasonInput.trim(),
+                    });
+                    setRejectingStudent(null);
+                    setRejectReasonInput('');
+                    await loadAll();
+                    flash('success', `${rejectingStudent.studentName}-এর আবেদন কারণসহ Reject করা হয়েছে।`);
+                  } finally {
+                    setRejectingBusy(false);
+                  }
+                }}
+                className="rounded-md bg-red-600 px-4 py-2 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+              >
+                {rejectingBusy ? 'Rejecting...' : 'Confirm Reject'}
+              </button>
+            </div>
           </div>
         </div>
       )}
