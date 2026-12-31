@@ -5,7 +5,18 @@
 
 import { onAuthStateChanged, User } from 'firebase/auth';
 import { doc, onSnapshot } from 'firebase/firestore';
-import { ArrowRight, ArrowUpRight, Bell, FileText, MessageCircle, Pin } from 'lucide-react';
+import {
+  ArrowRight,
+  ArrowUpRight,
+  Award,
+  Bell,
+  BookOpen,
+  ClipboardCheck,
+  FileText,
+  GraduationCap,
+  MessageCircle,
+  Pin,
+} from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AboutPage } from './components/AboutPage';
 import { AdminPanel } from './components/AdminPanel';
@@ -13,6 +24,7 @@ import { CoursesPage } from './components/CoursesPage';
 import { ExamHubPage } from './components/ExamHubPage';
 import { Footer } from './components/Footer';
 import { HowToGuide } from './components/HowToGuide';
+import { MentorPanel } from './components/MentorPanel';
 import {
   CourseDetailModal,
   NoticeDetailModal,
@@ -33,6 +45,8 @@ import { UserPanel } from './components/UserPanel';
 import {
   AdmissionRecord,
   CourseItem,
+  DEFAULT_MENTORS,
+  MentorProfile,
   NoticeItem,
   PageView,
   PaymentRequest,
@@ -46,6 +60,7 @@ import {
   UserEntitlement,
   UserProfile,
 } from './data/siteData';
+import { fetchMentors } from './lib/mentorService';
 import {
   getInitialContentSnapshot,
   getLatestNotices,
@@ -83,7 +98,8 @@ const PAGE_PATHS: Record<PageView, string> = {
   portal: '/portal',
   notices: '/notices',
   scholarship: '/scholarship',
-  admin: '/admin',
+  admin: '/in-infoadmin',
+  mentor: '/info-mentor',
 };
 
 function normalizePath(pathname: string): string {
@@ -119,6 +135,7 @@ export default function App() {
     initialContent.notesAndSuggestions
   );
   const [programs, setPrograms] = useState<ProgramGroup[]>(PROGRAMS);
+  const [mentors, setMentors] = useState<MentorProfile[]>(DEFAULT_MENTORS);
   const [pinnedPresentationIds, setPinnedPresentationIds] = useState<string[]>([]);
 
   // Student User Panel session & unlocks (shared across Notes, Exam Hub & User Panel)
@@ -182,16 +199,24 @@ export default function App() {
   }, [studentUser]);
 
   const syncPublicContent = useCallback(async () => {
-    const [remoteNotices, remotePresentations, remoteNotes, remoteCourses, siteConfig] =
-      await Promise.all([
-        fetchNoticesFromFirestore(),
-        fetchPresentationsFromFirestore(),
-        fetchNotesFromFirestore(),
-        fetchCoursesFromFirestore(),
-        fetchSiteConfigFromFirestore(),
-      ]);
+    const [
+      remoteNotices,
+      remotePresentations,
+      remoteNotes,
+      remoteCourses,
+      siteConfig,
+      remoteMentors,
+    ] = await Promise.all([
+      fetchNoticesFromFirestore(),
+      fetchPresentationsFromFirestore(),
+      fetchNotesFromFirestore(),
+      fetchCoursesFromFirestore(),
+      fetchSiteConfigFromFirestore(),
+      fetchMentors(true),
+    ]);
 
     setPinnedPresentationIds(siteConfig.pinnedPresentationIds);
+    setMentors(remoteMentors);
 
     if (remoteNotices.length > 0) {
       setNotices(remoteNotices.filter((item) => item.published !== false));
@@ -355,6 +380,15 @@ export default function App() {
     );
   }
 
+  if (currentPage === 'mentor') {
+    return (
+      <MentorPanel
+        programs={programs}
+        onBackHome={() => handleNavigate('home')}
+      />
+    );
+  }
+
   return (
     <div className="min-h-screen flex flex-col bg-[#F8F9FB] text-[#0F172A]">
       <Navbar
@@ -369,34 +403,27 @@ export default function App() {
       <main className="flex-1">
         {currentPage === 'home' && (
           <>
-            {/* HERO SECTION — Side-by-side from tablet/desktop upward */}
+            {/* ACADEMIC HERO SECTION — Clean institutional identity */}
             <section className="relative overflow-hidden border-b border-[#E2E6EC] bg-[#F8F9FB] physics-grid">
-              <div className="mx-auto max-w-[1440px] px-4 py-10 sm:px-6 lg:px-8 lg:py-16">
-                <div className="grid grid-cols-1 gap-8 md:grid-cols-12 md:gap-8 lg:gap-10 items-stretch">
-                  <div className="md:col-span-7 flex flex-col justify-center space-y-5 lg:space-y-6">
-                    <p className="text-xs sm:text-sm font-medium tracking-wide text-[#A66E12]">
-                      {SITE_INFO.shortName} <span aria-hidden="true">·</span>{' '}
+              <div className="mx-auto max-w-[1440px] px-4 py-12 sm:px-6 lg:px-8 lg:py-16">
+                <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 lg:gap-10 items-center">
+                  <div className="lg:col-span-7 flex flex-col justify-center space-y-5 lg:space-y-6">
+                    <p className="text-xs sm:text-sm font-semibold uppercase tracking-widest text-[#A66E12]">
+                      {SITE_INFO.tagline} <span aria-hidden="true">·</span>{' '}
                       {SITE_INFO.address}
                     </p>
 
-                    <div className="space-y-2.5 lg:space-y-3">
-                      <h1 className="font-display text-4xl md:text-[42px] lg:text-[56px] font-semibold leading-[1.08] tracking-tight text-[#0B1220] text-balance">
-                        {SITE_INFO.instructorName}
+                    <div className="space-y-3">
+                      <h1 className="font-display text-4xl sm:text-5xl lg:text-[56px] font-semibold leading-[1.08] tracking-tight text-[#0B1220] text-balance">
+                        {SITE_INFO.brandName}
                       </h1>
-                      <p className="text-base md:text-lg lg:text-xl font-medium text-[#334155]">
-                        {SITE_INFO.instructorDegree}
-                        <span
-                          className="mx-2 text-[#94A3B8]"
-                          aria-hidden="true"
-                        >
-                          ·
-                        </span>
-                        {SITE_INFO.instructorRole}
+                      <p className="text-base md:text-lg font-medium text-[#334155] max-w-2xl">
+                        Structured Science Education for SSC, HSC &amp; Undergraduate Learners
                       </p>
                     </div>
 
-                    <p className="max-w-xl text-[15px] sm:text-base leading-relaxed text-[#475569]">
-                      Concept-first mentoring in Physics, Chemistry, Mathematics, and ICT for SSC, HSC, and Undergraduate students—built around clarity, logic, and confidence.
+                    <p className="max-w-xl font-bn text-[15px] sm:text-base leading-relaxed text-[#475569]">
+                      পদার্থবিজ্ঞান, রসায়ন, গণিত ও আইসিটি-তে মুখস্থ নয়—ধারণাগত স্পষ্টতা, নিয়মিত ব্যাচ ভিত্তিক ক্লাস, অধ্যায়ভিত্তিক নোটস এবং মূল্যায়ন পরীক্ষার মাধ্যমে শক্ত ভিত্তি গড়ে তুলুন।
                     </p>
 
                     <div className="flex flex-wrap items-center gap-3 pt-1">
@@ -415,52 +442,82 @@ export default function App() {
                       >
                         Explore Courses
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => handleNavigate('scholarship')}
+                        className="inline-flex items-center gap-2 rounded-md border border-[#D99A26]/50 bg-[#FDF6E7] px-5 py-3 text-sm font-medium text-[#925E0C] transition-colors hover:bg-[#F9ECCB]"
+                      >
+                        Scholarship Portal
+                      </button>
                     </div>
                   </div>
 
-                  {/* Right: Observatory portrait frame beside headline */}
-                  <div className="md:col-span-5 flex items-stretch">
-                    <div className="relative w-full overflow-hidden rounded-2xl bg-[#0B1220] physics-grid-dark pt-6 px-4 sm:px-6 flex items-end justify-center min-h-[300px] md:min-h-[340px] lg:min-h-[410px]">
-                      <svg
-                        className="pointer-events-none absolute inset-0 h-full w-full opacity-35"
-                        viewBox="0 0 420 440"
-                        fill="none"
-                        aria-hidden="true"
-                      >
-                        <ellipse
-                          cx="210"
-                          cy="210"
-                          rx="178"
-                          ry="86"
-                          stroke="#D99A26"
-                          strokeWidth="1"
-                          transform="rotate(-24 210 210)"
+                  {/* Right: Academic Programs & Pillars Overview Card */}
+                  <div className="lg:col-span-5">
+                    <div className="rounded-2xl bg-[#0B1220] physics-grid-dark p-6 sm:p-7 text-white border border-white/10 shadow-xl space-y-5">
+                      <div className="flex items-center justify-between border-b border-white/10 pb-4">
+                        <div>
+                          <p className="text-[11px] font-semibold uppercase tracking-widest text-[#D99A26]">
+                            Academic Framework
+                          </p>
+                          <h2 className="mt-1 font-display text-2xl font-semibold text-white">
+                            Core Disciplines &amp; Portals
+                          </h2>
+                        </div>
+                        <img
+                          src="/assets/ssp_logo.png"
+                          alt="SSP Emblem"
+                          referrerPolicy="no-referrer"
+                          className="h-11 w-11 rounded-full object-cover ring-1 ring-[#D99A26]/50 shrink-0"
                         />
-                        <ellipse
-                          cx="210"
-                          cy="210"
-                          rx="155"
-                          ry="62"
-                          stroke="#FFFFFF"
-                          strokeOpacity="0.4"
-                          strokeWidth="0.75"
-                          transform="rotate(28 210 210)"
-                        />
-                        <circle cx="340" cy="115" r="3.5" fill="#D99A26" />
-                        <circle
-                          cx="85"
-                          cy="285"
-                          r="2.5"
-                          fill="#FFFFFF"
-                          fillOpacity="0.6"
-                        />
-                      </svg>
-                      <img
-                        src={SITE_INFO.instructorPhoto}
-                        alt="Md. Nazmul Huda, Physics Instructor and Mentor"
-                        referrerPolicy="no-referrer"
-                        className="relative z-10 h-[315px] md:h-[345px] lg:h-[420px] w-auto object-contain object-bottom scale-[1.16] origin-bottom drop-shadow-[0_18px_28px_rgba(0,0,0,0.45)]"
-                      />
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <button
+                          type="button"
+                          onClick={() => openCoursesWithFilter('all')}
+                          className="rounded-xl border border-white/10 bg-white/5 p-4 text-left transition-colors hover:bg-white/10"
+                        >
+                          <GraduationCap className="h-5 w-5 text-[#D99A26] mb-2" />
+                          <p className="text-sm font-semibold text-white">Batch Courses</p>
+                          <p className="mt-0.5 text-xs text-[#CBD5E1]">
+                            SSC, HSC &amp; Undergraduate tracks
+                          </p>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleNavigate('notes')}
+                          className="rounded-xl border border-white/10 bg-white/5 p-4 text-left transition-colors hover:bg-white/10"
+                        >
+                          <BookOpen className="h-5 w-5 text-[#D99A26] mb-2" />
+                          <p className="text-sm font-semibold text-white">Notes &amp; Suggestion</p>
+                          <p className="mt-0.5 text-xs text-[#CBD5E1]">
+                            Chapter-wise study sheets &amp; PDFs
+                          </p>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleNavigate('exams')}
+                          className="rounded-xl border border-white/10 bg-white/5 p-4 text-left transition-colors hover:bg-white/10"
+                        >
+                          <ClipboardCheck className="h-5 w-5 text-[#D99A26] mb-2" />
+                          <p className="text-sm font-semibold text-white">Exam &amp; Results</p>
+                          <p className="mt-0.5 text-xs text-[#CBD5E1]">
+                            Scheduled MCQ, CQ &amp; evaluations
+                          </p>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleNavigate('scholarship')}
+                          className="rounded-xl border border-white/10 bg-white/5 p-4 text-left transition-colors hover:bg-white/10"
+                        >
+                          <Award className="h-5 w-5 text-[#D99A26] mb-2" />
+                          <p className="text-sm font-semibold text-white">Scholarship Exam</p>
+                          <p className="mt-0.5 text-xs text-[#CBD5E1]">
+                            Institution &amp; individual portals
+                          </p>
+                        </button>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -611,11 +668,56 @@ export default function App() {
                       href={`https://wa.me/${SITE_INFO.whatsappIntl}`}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-2 rounded-md px-3 py-3 text-sm font-medium text-[#CBD5E1] hover:text-white transition-colors whitespace-nowrap"
+                      aria-label="Message on WhatsApp"
+                      className="inline-flex items-center gap-2 rounded-md border border-white/20 px-4 py-3 text-sm font-medium text-[#CBD5E1] hover:text-white hover:bg-white/10 transition-colors whitespace-nowrap"
                     >
                       <MessageCircle className="h-4 w-4 text-[#22C55E]" />
-                      {SITE_INFO.whatsappDisplay}
+                      WhatsApp
                     </a>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            {/* FOUNDER INTRODUCTION SECTION — Placed near bottom above Footer with circular portrait */}
+            <section className="border-t border-[#E2E6EC] bg-white">
+              <div className="mx-auto max-w-[1440px] px-4 py-14 sm:px-6 lg:px-8 lg:py-16">
+                <div className="mx-auto max-w-4xl rounded-2xl border border-[#E2E6EC] bg-[#FAF8F3] p-6 sm:p-10 flex flex-col sm:flex-row items-center gap-7 sm:gap-10">
+                  <div className="h-36 w-36 sm:h-44 sm:w-44 shrink-0 overflow-hidden rounded-full border-4 border-white shadow-md ring-2 ring-[#D99A26]/60 bg-[#0B1220]">
+                    <img
+                      src={SITE_INFO.instructorPhoto}
+                      alt={`${SITE_INFO.instructorName} — Founder, ${SITE_INFO.brandName}`}
+                      referrerPolicy="no-referrer"
+                      className="h-full w-full object-cover object-top scale-105"
+                    />
+                  </div>
+                  <div className="text-center sm:text-left space-y-2.5">
+                    <p className="text-xs font-semibold uppercase tracking-widest text-[#A66E12]">
+                      Founder &amp; Academic Director
+                    </p>
+                    <h2 className="font-display text-3xl font-semibold text-[#0B1220]">
+                      {SITE_INFO.instructorName}
+                    </h2>
+                    <p className="text-sm font-medium text-[#334155]">
+                      {SITE_INFO.instructorDegree}
+                      <span className="mx-2 text-[#94A3B8]" aria-hidden="true">
+                        ·
+                      </span>
+                      {SITE_INFO.instructorRole}
+                    </p>
+                    <p className="font-bn text-sm leading-relaxed text-[#475569] max-w-xl">
+                      বিজ্ঞান শিক্ষাকে সহজ, যুক্তিনির্ভর ও ভয়মুক্ত করার লক্ষ্যেই {SITE_INFO.shortName}-এর যাত্রা। প্রতিটি শিক্ষার্থীর মূল ধারণা শক্তিশালী করাই আমাদের প্রধান অঙ্গীকার।
+                    </p>
+                    <div className="pt-1">
+                      <button
+                        type="button"
+                        onClick={() => handleNavigate('about')}
+                        className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#0B1220] hover:text-[#A66E12] transition-colors"
+                      >
+                        Meet Our Mentors &amp; Team
+                        <ArrowRight className="h-4 w-4" />
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -698,7 +800,10 @@ export default function App() {
         {currentPage === 'scholarship' && <ScholarshipPage />}
 
         {currentPage === 'about' && (
-          <AboutPage onOpenRegister={() => openRegister('hsc')} />
+          <AboutPage
+            mentors={mentors}
+            onOpenRegister={() => openRegister('hsc')}
+          />
         )}
       </main>
 
