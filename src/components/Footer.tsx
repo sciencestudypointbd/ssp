@@ -26,9 +26,9 @@ export function Footer({ onNavigate }: FooterProps) {
                   href={`https://wa.me/${SITE_INFO.whatsappIntl}`}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="font-mono-num hover:text-white transition-colors"
+                  className="hover:text-white transition-colors"
                 >
-                  WhatsApp: {SITE_INFO.whatsappDisplay}
+                  WhatsApp Support
                 </a>
               </li>
               <li className="flex items-start gap-2.5">
