@@ -91,20 +91,21 @@ import {
 } from '../lib/platformService';
 import { AdminCoursesTab } from './AdminCoursesTab';
 import { AdminExamsTab, AdminPaymentsTab, AdminUsersPanel } from './AdminExtraTabs';
+import { AdminMentorTab } from './AdminMentorTab';
 import { PrintableAdmissionForm, PrintableCertificate } from './AdminPrintViews';
 import { AdminScholarshipTab } from './AdminScholarshipTab';
 import { BUILTIN_SIM_META } from './PresentationPage';
 
 type AdminTab =
-  | 'admissions'
-  | 'payments'
-  | 'exams'
-  | 'registrations'
-  | 'courses'
+  | 'mentor'
+  | 'student_info'
   | 'scholarship'
-  | 'notices'
+  | 'payments'
+  | 'courses'
+  | 'exams'
   | 'presentations'
-  | 'notes';
+  | 'notes'
+  | 'notices';
 
 const NOTE_CATEGORIES: NoteCategory[] = [
   'Physics',
@@ -163,7 +164,8 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
   const [loginError, setLoginError] = useState<string | null>(null);
 
   // Dashboard state
-  const [activeTab, setActiveTab] = useState<AdminTab>('admissions');
+  const [activeTab, setActiveTab] = useState<AdminTab>('student_info');
+  const [studentSubTab, setStudentSubTab] = useState<'admissions' | 'registrations' | 'users'>('admissions');
   const [loadingData, setLoadingData] = useState(false);
   const [banner, setBanner] = useState<{
     kind: 'success' | 'error';
@@ -1225,23 +1227,27 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
           </div>
         )}
 
-        {/* Navigation Tabs */}
+        {/* Navigation Tabs (Exact requested order) */}
         <div className="flex flex-wrap gap-1.5 rounded-xl border border-[#E2E6EC] bg-white p-1.5">
           {(
             [
-              { id: 'admissions', label: `Admissions (${pendingCount})`, icon: GraduationCap },
+              { id: 'mentor', label: 'Mentor', icon: GraduationCap },
+              {
+                id: 'student_info',
+                label: `Student info (${pendingCount})`,
+                icon: ClipboardList,
+              },
+              { id: 'scholarship', label: 'Scholarship', icon: Award },
               {
                 id: 'payments',
                 label: `Payments (${payments.filter((p) => p.status === 'pending').length})`,
                 icon: Shield,
               },
-              { id: 'exams', label: 'Exams & Results', icon: FileText },
-              { id: 'registrations', label: 'Registrations & Users', icon: ClipboardList },
               { id: 'courses', label: 'Courses', icon: GraduationCap },
-              { id: 'scholarship', label: 'Scholarship', icon: Award },
-              { id: 'notices', label: 'Notices', icon: Bell },
-              { id: 'presentations', label: 'Presentations', icon: FileCode2 },
+              { id: 'exams', label: 'Exam & Results', icon: FileText },
+              { id: 'presentations', label: 'Presentation', icon: FileCode2 },
               { id: 'notes', label: 'Notes & Suggestion', icon: BookOpen },
+              { id: 'notices', label: 'Notices', icon: Bell },
             ] as const
           ).map((tab) => {
             const Icon = tab.icon;
@@ -1267,8 +1273,45 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
           })}
         </div>
 
-        {/* ==================== TAB 1: ADMISSIONS ==================== */}
-        {activeTab === 'admissions' && (
+        {/* ==================== TAB: MENTOR ==================== */}
+        {activeTab === 'mentor' && (
+          <AdminMentorTab
+            onContentChanged={onContentChanged}
+            flash={flash}
+          />
+        )}
+
+        {/* ==================== STUDENT INFO SUB-TABS ==================== */}
+        {activeTab === 'student_info' && (
+          <div className="inline-flex flex-wrap gap-1 rounded-xl border border-[#E2E6EC] bg-white p-1">
+            {(
+              [
+                { id: 'admissions', label: `Admissions (${pendingCount})` },
+                { id: 'registrations', label: `Registrations (${registrations.length})` },
+                { id: 'users', label: `Users (${userProfiles.length})` },
+              ] as const
+            ).map((st) => (
+              <button
+                key={st.id}
+                type="button"
+                onClick={() => {
+                  setStudentSubTab(st.id);
+                  setConfirmDeleteKey(null);
+                }}
+                className={`rounded-lg px-4 py-2 text-xs font-semibold transition-colors ${
+                  studentSubTab === st.id
+                    ? 'bg-[#0B1220] text-[#D99A26]'
+                    : 'text-[#475569] hover:bg-[#F1F5F9]'
+                }`}
+              >
+                {st.label}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {/* ==================== TAB: STUDENT INFO -> ADMISSIONS ==================== */}
+        {activeTab === 'student_info' && studentSubTab === 'admissions' && (
           <div className="space-y-4">
             {/* Official Signature Upload Card (applies to Admission Form & Certificate) */}
             <div className="rounded-xl border border-[#E2E6EC] bg-white p-4 sm:p-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -1581,8 +1624,8 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
           </div>
         )}
 
-        {/* ==================== TAB 2: REGISTRATIONS ==================== */}
-        {activeTab === 'registrations' && (
+        {/* ==================== TAB: STUDENT INFO -> REGISTRATIONS ==================== */}
+        {activeTab === 'student_info' && studentSubTab === 'registrations' && (
           <div className="rounded-xl border border-[#E2E6EC] bg-white overflow-hidden">
             <div className="border-b border-[#E2E6EC] p-5 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
               <div>
@@ -1730,15 +1773,13 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
           />
         )}
 
-        {/* ==================== USER ACCOUNTS (DEVICE LOCK) IN REGISTRATIONS ==================== */}
-        {activeTab === 'registrations' && (
-          <div className="mt-6">
-            <AdminUsersPanel
-              users={userProfiles}
-              onRefresh={loadAllData}
-              flash={flash}
-            />
-          </div>
+        {/* ==================== TAB: STUDENT INFO -> USERS ==================== */}
+        {activeTab === 'student_info' && studentSubTab === 'users' && (
+          <AdminUsersPanel
+            users={userProfiles}
+            onRefresh={loadAllData}
+            flash={flash}
+          />
         )}
 
         {/* ==================== TAB 3: NOTICES ==================== */}
