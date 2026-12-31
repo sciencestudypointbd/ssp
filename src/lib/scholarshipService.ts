@@ -435,6 +435,10 @@ export async function submitIndividualScholarshipApplication(params: {
   paymentTxId?: string;
   feeAmount?: number;
 }): Promise<ScholarshipStudent> {
+  const liveSettings = await fetchScholarshipSettings();
+  if (!liveSettings.applicationOpen) {
+    throw new Error('বর্তমানে ব্যক্তিগত শিক্ষাবৃত্তি আবেদন বন্ধ আছে। আবেদন চালু হলে আবার চেষ্টা করুন।');
+  }
   const ref = doc(collection(db, SCH_COLLECTIONS.students));
   const payload: ScholarshipStudent = {
     id: ref.id,
@@ -463,6 +467,56 @@ export async function submitIndividualScholarshipApplication(params: {
   };
   await setDoc(ref, payload);
   return payload;
+}
+
+export async function resubmitIndividualScholarshipApplication(
+  studentId: string,
+  params: {
+    studentClass: ScholarshipClass;
+    studentName: string;
+    institutionName: string;
+    fatherName: string;
+    motherName: string;
+    dateOfBirth: string;
+    phone: string;
+    photoBase64: string;
+    proofDocBase64: string;
+    paymentMethod?: PaymentMethod;
+    paymentSenderPhone?: string;
+    paymentTxId?: string;
+    feeAmount?: number;
+  }
+): Promise<ScholarshipStudent> {
+  const payload: Record<string, unknown> = {
+    type: 'individual',
+    institutionName: params.institutionName.trim(),
+    studentClass: params.studentClass,
+    studentName: params.studentName.trim(),
+    fatherName: params.fatherName.trim(),
+    motherName: params.motherName.trim(),
+    dateOfBirth: params.dateOfBirth,
+    phone: cleanBdPhone(params.phone) || params.phone.trim(),
+    photoBase64: params.photoBase64,
+    proofDocBase64: params.proofDocBase64,
+    ...(params.paymentMethod ? { paymentMethod: params.paymentMethod } : {}),
+    ...(params.paymentSenderPhone
+      ? { paymentSenderPhone: cleanBdPhone(params.paymentSenderPhone) || params.paymentSenderPhone.trim() }
+      : {}),
+    ...(params.paymentTxId
+      ? { paymentTxId: params.paymentTxId.trim().toUpperCase().replace(/\s+/g, '') }
+      : {}),
+    ...(typeof params.feeAmount === 'number' ? { feeAmount: params.feeAmount } : {}),
+    rollNo: '',
+    status: 'pending',
+    rejectReason: '',
+    submittedAt: todayDisplay(),
+  };
+  await updateDoc(doc(db, SCH_COLLECTIONS.students, studentId), payload);
+  return {
+    id: studentId,
+    createdAtMs: Date.now(),
+    ...(payload as Omit<ScholarshipStudent, 'id' | 'createdAtMs'>),
+  };
 }
 
 export async function fetchSchoolStudents(schoolUid: string): Promise<ScholarshipStudent[]> {
