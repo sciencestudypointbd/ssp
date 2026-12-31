@@ -1,0 +1,1648 @@
+import { onAuthStateChanged, signOut, User } from 'firebase/auth';
+import {
+  AlertCircle,
+  ArrowLeft,
+  ArrowRight,
+  Bell,
+  Building2,
+  CheckCircle2,
+  Clock,
+  CreditCard,
+  Loader2,
+  Lock,
+  LogOut,
+  Pin,
+  Printer,
+  RefreshCw,
+  Search,
+  Upload,
+  UserPlus,
+  Users,
+  XCircle,
+} from 'lucide-react';
+import { ChangeEvent, FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import { PAYMENT_CHANNELS } from '../data/examDefaults';
+import {
+  PaymentMethod,
+  SCHOLARSHIP_CLASSES,
+  ScholarshipClass,
+  ScholarshipFeeConfig,
+  ScholarshipNotice,
+  ScholarshipPayment,
+  ScholarshipSchool,
+  ScholarshipStudent,
+  SITE_INFO,
+} from '../data/siteData';
+import { auth } from '../lib/firebase';
+import {
+  compressImageToMax60KB,
+  fetchSiteConfigFromFirestore,
+} from '../lib/firebaseService';
+import {
+  DEFAULT_SCHOLARSHIP_FEES,
+  fetchScholarshipFeeConfig,
+  fetchScholarshipNotices,
+  fetchSchoolPayments,
+  fetchSchoolProfile,
+  fetchSchoolStudents,
+  getAllowedClassesForRange,
+  loginInstitutionAccount,
+  lookupIndividualApplications,
+  registerInstitutionAccount,
+  resubmitScholarshipPayment,
+  submitIndividualScholarshipApplication,
+  submitInstitutionalStudent,
+  submitScholarshipPayment,
+} from '../lib/scholarshipService';
+import PhotoCropper50KB from './PhotoCropper50KB';
+import { PrintableScholarshipAdmitCards } from './ScholarshipAdmitCard';
+
+export function ScholarshipPage() {
+  const [authReady, setAuthReady] = useState(false);
+  const [user, setUser] = useState<User | null>(null);
+  const [school, setSchool] = useState<ScholarshipSchool | null>(null);
+  const [signatureUrl, setSignatureUrl] = useState<string>('');
+  const [feeConfig, setFeeConfig] = useState<ScholarshipFeeConfig>({
+    fees: DEFAULT_SCHOLARSHIP_FEES,
+  });
+  const [notices, setNotices] = useState<ScholarshipNotice[]>([]);
+
+  // Logged-out view mode
+  const [viewMode, setViewMode] = useState<'login' | 'signup' | 'individual' | 'lookup'>(
+    'login'
+  );
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [createdSchoolCode, setCreatedSchoolCode] = useState<string | null>(null);
+
+  // Login form
+  const [loginId, setLoginId] = useState('');
+  const [loginPass, setLoginPass] = useState('');
+
+  // Institution signup form
+  const [schoolName, setSchoolName] = useState('');
+  const [schoolAddress, setSchoolAddress] = useState('');
+  const [schoolPhone, setSchoolPhone] = useState('');
+  const [schoolEmail, setSchoolEmail] = useState('');
+  const [classFrom, setClassFrom] = useState<ScholarshipClass>('One');
+  const [classTo, setClassTo] = useState<ScholarshipClass>('Ten');
+  const [signupPass, setSignupPass] = useState('');
+
+  // Individual application form
+  const [indClass, setIndClass] = useState<ScholarshipClass>('Five');
+  const [indName, setIndName] = useState('');
+  const [indFather, setIndFather] = useState('');
+  const [indMother, setIndMother] = useState('');
+  const [indDob, setIndDob] = useState('');
+  const [indPhone, setIndPhone] = useState('');
+  const [indPhoto, setIndPhoto] = useState('');
+  const [indProof, setIndProof] = useState('');
+  const [indProofBusy, setIndProofBusy] = useState(false);
+  const [indBusy, setIndBusy] = useState(false);
+  const [indSuccess, setIndSuccess] = useState<ScholarshipStudent | null>(null);
+  const [indError, setIndError] = useState<string | null>(null);
+
+  // Individual Admit Card Lookup
+  const [lookupQuery, setLookupQuery] = useState('');
+  const [lookupBusy, setLookupBusy] = useState(false);
+  const [lookupResults, setLookupResults] = useState<ScholarshipStudent[] | null>(null);
+
+  // Institution Dashboard state
+  const [dashTab, setDashTab] = useState<'students' | 'payment' | 'notices'>('students');
+  const [students, setStudents] = useState<ScholarshipStudent[]>([]);
+  const [payments, setPayments] = useState<ScholarshipPayment[]>([]);
+  const [loadingDash, setLoadingDash] = useState(false);
+
+  // Institutional class-first student add wizard
+  const [selectedAddClass, setSelectedAddClass] = useState<ScholarshipClass>('Five');
+  const [addStep, setAddStep] = useState<'class' | 'form'>('class');
+  const [stuName, setStuName] = useState('');
+  const [stuFather, setStuFather] = useState('');
+  const [stuMother, setStuMother] = useState('');
+  const [stuDob, setStuDob] = useState('');
+  const [stuPhone, setStuPhone] = useState('');
+  const [stuPhoto, setStuPhoto] = useState('');
+  const [stuBusy, setStuBusy] = useState(false);
+  const [stuMsg, setStuMsg] = useState<{ kind: 'success' | 'error'; text: string } | null>(
+    null
+  );
+  const [filterListClass, setFilterListClass] = useState<'all' | ScholarshipClass>('all');
+
+  // Payment form state
+  const [payMethod, setPayMethod] = useState<PaymentMethod>('bKash');
+  const [paySender, setPaySender] = useState('');
+  const [payTxId, setPayTxId] = useState('');
+  const [payBusy, setPayBusy] = useState(false);
+  const [payMsg, setPayMsg] = useState<{ kind: 'success' | 'error'; text: string } | null>(
+    null
+  );
+  const [resubmitPayId, setResubmitPayId] = useState<string | null>(null);
+
+  // Admit card print modal
+  const [printModal, setPrintModal] = useState<{
+    students: ScholarshipStudent[];
+    title: string;
+  } | null>(null);
+
+  const loadSharedMeta = useCallback(async () => {
+    const [cfg, nList, siteCfg] = await Promise.all([
+      fetchScholarshipFeeConfig(),
+      fetchScholarshipNotices(),
+      fetchSiteConfigFromFirestore(),
+    ]);
+    setFeeConfig(cfg);
+    setNotices(nList);
+    setSignatureUrl(siteCfg.adminSignatureBase64 || '');
+  }, []);
+
+  const loadSchoolDashboard = useCallback(async (uid: string) => {
+    setLoadingDash(true);
+    try {
+      const [stuList, payList, sch] = await Promise.all([
+        fetchSchoolStudents(uid),
+        fetchSchoolPayments(uid),
+        fetchSchoolProfile(uid),
+      ]);
+      setStudents(stuList);
+      setPayments(payList);
+      if (sch) setSchool(sch);
+    } finally {
+      setLoadingDash(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadSharedMeta();
+  }, [loadSharedMeta]);
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, async (u) => {
+      if (!u) {
+        setUser(null);
+        setSchool(null);
+        setAuthReady(true);
+        return;
+      }
+      const sch = await fetchSchoolProfile(u.uid);
+      if (!sch) {
+        setUser(null);
+        setSchool(null);
+        setAuthReady(true);
+        return;
+      }
+      setUser(u);
+      setSchool(sch);
+      setPaySender((prev) => prev || sch.phone);
+      const allowed = getAllowedClassesForRange(sch.classFrom, sch.classTo);
+      setSelectedAddClass(allowed[0]);
+      setAuthReady(true);
+      if (sch.status === 'approved') {
+        loadSchoolDashboard(u.uid);
+      }
+    });
+    return () => unsub();
+  }, [loadSchoolDashboard]);
+
+  const allowedClasses = useMemo(
+    () =>
+      school
+        ? getAllowedClassesForRange(school.classFrom, school.classTo)
+        : [...SCHOLARSHIP_CLASSES],
+    [school]
+  );
+
+  const filteredStudents = useMemo(
+    () =>
+      filterListClass === 'all'
+        ? students
+        : students.filter((s) => s.studentClass === filterListClass),
+    [students, filterListClass]
+  );
+
+  const classFeeSummary = useMemo(() => {
+    const map: Record<string, { count: number; feePerStudent: number; subtotal: number }> =
+      {};
+    let total = 0;
+    students.forEach((s) => {
+      const fee = feeConfig.fees[s.studentClass]?.institutionalFee || 0;
+      if (!map[s.studentClass]) {
+        map[s.studentClass] = { count: 0, feePerStudent: fee, subtotal: 0 };
+      }
+      map[s.studentClass].count += 1;
+      map[s.studentClass].subtotal += fee;
+      total += fee;
+    });
+    return { map, total };
+  }, [students, feeConfig]);
+
+  const handleLogin = async (e: FormEvent) => {
+    e.preventDefault();
+    setAuthError(null);
+    setAuthBusy(true);
+    try {
+      const res = await loginInstitutionAccount({ identifier: loginId, password: loginPass });
+      setUser(res.user);
+      setSchool(res.school);
+      setPaySender(res.school.phone);
+      const allowed = getAllowedClassesForRange(res.school.classFrom, res.school.classTo);
+      setSelectedAddClass(allowed[0]);
+      if (res.school.status === 'approved') {
+        await loadSchoolDashboard(res.user.uid);
+      }
+      setLoginPass('');
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'লগইন করা যায়নি।');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleSignup = async (e: FormEvent) => {
+    e.preventDefault();
+    setAuthError(null);
+    setAuthBusy(true);
+    try {
+      const res = await registerInstitutionAccount({
+        schoolName,
+        address: schoolAddress,
+        phone: schoolPhone,
+        email: schoolEmail || undefined,
+        classFrom,
+        classTo,
+        password: signupPass,
+      });
+      setCreatedSchoolCode(res.school.schoolCode);
+      setUser(res.user);
+      setSchool(res.school);
+      setSignupPass('');
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'অ্যাকাউন্ট তৈরি করা যায়নি।');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleProofFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setIndError(null);
+    setIndProofBusy(true);
+    try {
+      const res = await compressImageToMax60KB(file);
+      setIndProof(res.dataUrl);
+    } catch (err) {
+      setIndError(err instanceof Error ? err.message : 'নথির ছবি আপলোড করা যায়নি।');
+    } finally {
+      setIndProofBusy(false);
+    }
+  };
+
+  const handleIndividualSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setIndError(null);
+    if (!indName.trim() || !indFather.trim() || !indMother.trim() || !indDob || !indPhone.trim()) {
+      setIndError('অনুগ্রহ করে সকল প্রয়োজনীয় তথ্য পূরণ করুন।');
+      return;
+    }
+    if (!indPhoto) {
+      setIndError('প্রার্থীর ছবি ক্রপ ও লক (Max 50 KB) করুন।');
+      return;
+    }
+    if (!indProof) {
+      setIndError('ক্লাস প্রমাণের জন্য যেকোনো নথির ছবি আপলোড করুন।');
+      return;
+    }
+    setIndBusy(true);
+    try {
+      const saved = await submitIndividualScholarshipApplication({
+        studentClass: indClass,
+        studentName: indName,
+        fatherName: indFather,
+        motherName: indMother,
+        dateOfBirth: indDob,
+        phone: indPhone,
+        photoBase64: indPhoto,
+        proofDocBase64: indProof,
+      });
+      setIndSuccess(saved);
+      setIndName('');
+      setIndFather('');
+      setIndMother('');
+      setIndDob('');
+      setIndPhone('');
+      setIndPhoto('');
+      setIndProof('');
+    } catch (err) {
+      setIndError(err instanceof Error ? err.message : 'আবেদন জমা দেওয়া যায়নি।');
+    } finally {
+      setIndBusy(false);
+    }
+  };
+
+  const handleLookup = async (e: FormEvent) => {
+    e.preventDefault();
+    setLookupBusy(true);
+    try {
+      const found = await lookupIndividualApplications(lookupQuery);
+      setLookupResults(found);
+    } finally {
+      setLookupBusy(false);
+    }
+  };
+
+  const handleAddStudent = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!school) return;
+    setStuMsg(null);
+    if (!stuName.trim() || !stuFather.trim() || !stuMother.trim() || !stuDob || !stuPhone.trim()) {
+      setStuMsg({ kind: 'error', text: 'শিক্ষার্থীর সকল তথ্য পূরণ করুন।' });
+      return;
+    }
+    if (!stuPhoto) {
+      setStuMsg({ kind: 'error', text: 'প্রথমে ছবি সিলেক্ট করে Crop & Lock (Max 50 KB) করুন।' });
+      return;
+    }
+    setStuBusy(true);
+    try {
+      await submitInstitutionalStudent({
+        school,
+        studentClass: selectedAddClass,
+        studentName: stuName,
+        fatherName: stuFather,
+        motherName: stuMother,
+        dateOfBirth: stuDob,
+        phone: stuPhone,
+        photoBase64: stuPhoto,
+      });
+      setStuMsg({
+        kind: 'success',
+        text: `Class ${selectedAddClass}-এ "${stuName.trim()}"-এর আবেদন জমা হয়েছে (Pending)।`,
+      });
+      setStuName('');
+      setStuFather('');
+      setStuMother('');
+      setStuDob('');
+      setStuPhone('');
+      setStuPhoto('');
+      await loadSchoolDashboard(school.uid);
+    } catch (err) {
+      setStuMsg({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'শিক্ষার্থী যোগ করা যায়নি।',
+      });
+    } finally {
+      setStuBusy(false);
+    }
+  };
+
+  const handlePaymentSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!school) return;
+    setPayMsg(null);
+    setPayBusy(true);
+    try {
+      if (resubmitPayId) {
+        await resubmitScholarshipPayment({
+          paymentId: resubmitPayId,
+          method: payMethod,
+          senderPhone: paySender,
+          txId: payTxId,
+        });
+        setPayMsg({
+          kind: 'success',
+          text: 'সংশোধিত পেমেন্ট আবার জমা দেওয়া হয়েছে (Pending)।',
+        });
+        setResubmitPayId(null);
+      } else {
+        await submitScholarshipPayment({
+          school,
+          students,
+          feeConfig,
+          method: payMethod,
+          senderPhone: paySender,
+          txId: payTxId,
+        });
+        setPayMsg({
+          kind: 'success',
+          text: 'শিক্ষাবৃত্তি ফি পেমেন্ট জমা হয়েছে (Pending — যাচাই চলছে)।',
+        });
+      }
+      setPayTxId('');
+      await loadSchoolDashboard(school.uid);
+    } catch (err) {
+      setPayMsg({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'পেমেন্ট জমা দেওয়া যায়নি।',
+      });
+    } finally {
+      setPayBusy(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    await signOut(auth);
+    setUser(null);
+    setSchool(null);
+    setCreatedSchoolCode(null);
+  };
+
+  const handlePrintClassAdmitCards = (targetClass: 'all' | ScholarshipClass) => {
+    const pool = students.filter(
+      (s) =>
+        s.status === 'approved' &&
+        (targetClass === 'all' || s.studentClass === targetClass)
+    );
+    if (pool.length === 0) {
+      setStuMsg({
+        kind: 'error',
+        text: 'এই ক্লাসে এখনো কোনো অ্যাপ্রুভড শিক্ষার্থী নেই (রোল নম্বরসহ)।',
+      });
+      return;
+    }
+    setPrintModal({
+      students: pool,
+      title:
+        targetClass === 'all'
+          ? `${school?.schoolName || ''} — All Approved Admit Cards`
+          : `${school?.schoolName || ''} — Class ${targetClass} Admit Cards`,
+    });
+  };
+
+  if (!authReady) {
+    return (
+      <div className="min-h-[60vh] flex items-center justify-center">
+        <Loader2 className="h-6 w-6 animate-spin text-[#C59B27]" />
+      </div>
+    );
+  }
+
+  /* ==================== INSTITUTION LOGGED IN ==================== */
+  if (user && school) {
+    const isApproved = school.status === 'approved';
+    return (
+      <div className="pb-16">
+        <section className="border-b border-[#E2E6EC] bg-white physics-grid">
+          <div className="mx-auto max-w-[1440px] px-4 py-8 sm:px-6 lg:px-8 flex flex-col gap-5 md:flex-row md:items-center md:justify-between">
+            <div className="flex items-start gap-4">
+              <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-[#0B192C] text-[#C59B27]">
+                <Building2 className="h-7 w-7" />
+              </div>
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h1 className="font-display text-2xl sm:text-3xl font-semibold text-[#0B192C]">
+                    {school.schoolName}
+                  </h1>
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                      school.status === 'approved'
+                        ? 'bg-emerald-100 text-emerald-800'
+                        : school.status === 'rejected'
+                        ? 'bg-red-100 text-red-800'
+                        : 'bg-amber-100 text-amber-800'
+                    }`}
+                  >
+                    {school.status === 'approved'
+                      ? 'Approved'
+                      : school.status === 'rejected'
+                      ? 'Rejected'
+                      : 'Pending Approval'}
+                  </span>
+                </div>
+                <p className="text-xs sm:text-sm text-[#475569] font-mono-num">
+                  School Code: <strong className="text-[#A66E12]">{school.schoolCode}</strong> ·
+                  Class: <strong>{school.classFrom} – {school.classTo}</strong> · Phone:{' '}
+                  <strong>{school.phone}</strong>
+                </p>
+                <p className="text-xs text-[#64748B]">{school.address}</p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  loadSharedMeta();
+                  loadSchoolDashboard(user.uid);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-md border border-[#CBD5E1] bg-white px-3 py-2 text-xs font-semibold text-[#0B192C]"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${loadingDash ? 'animate-spin' : ''}`} />
+                Refresh
+              </button>
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="inline-flex items-center gap-1.5 rounded-md bg-[#0B192C] px-4 py-2 text-xs font-semibold text-white"
+              >
+                <LogOut className="h-3.5 w-3.5 text-[#C59B27]" />
+                Logout
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <section className="mx-auto max-w-[1440px] px-4 pt-8 sm:px-6 lg:px-8 space-y-6">
+          {createdSchoolCode && (
+            <div className="rounded-xl border border-[#C59B27] bg-[#FDF6E7] p-4 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="font-bn text-sm font-bold text-[#0B192C]">
+                  অভিনন্দন! আপনার প্রতিষ্ঠানের স্কুল কোড:{' '}
+                  <span className="font-mono-num text-[#A66E12]">{createdSchoolCode}</span>
+                </p>
+                <p className="font-bn text-xs text-[#475569]">
+                  এই কোড অথবা মোবাইল নম্বর দিয়ে পরবর্তীতে লগইন করতে পারবেন।
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* Pending Account Lock Wall */}
+          {!isApproved ? (
+            <div className="rounded-2xl border border-amber-200 bg-white p-10 text-center space-y-4">
+              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-amber-100 text-amber-800">
+                <Lock className="h-7 w-7" />
+              </div>
+              <h2 className="font-display text-2xl font-semibold text-[#0B192C]">
+                অ্যাকাউন্ট অ্যাপ্রুভালের অপেক্ষায় (Pending)
+              </h2>
+              <p className="font-bn text-sm text-[#475569] max-w-xl mx-auto leading-relaxed">
+                অ্যাডমিন আপনার প্রতিষ্ঠানটি যাচাই করে <strong>Approve</strong> না করা পর্যন্ত শিক্ষার্থী রেজিস্ট্রেশন, পেমেন্ট এবং অ্যাডমিট কার্ডসহ সব ফিচার লক থাকবে। অ্যাপ্রুভ হলে রিফ্রেশ করলেই সব খুলে যাবে।
+              </p>
+              <div className="pt-2">
+                <a
+                  href={`https://wa.me/${SITE_INFO.whatsappIntl}?text=${encodeURIComponent(
+                    `Hello SSP! Please approve our Scholarship Institution Account: ${school.schoolName} (Code: ${school.schoolCode}, Phone: ${school.phone}).`
+                  )}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2 rounded-md bg-[#16A34A] px-5 py-2.5 text-xs font-semibold text-white"
+                >
+                  Contact Support on WhatsApp
+                </a>
+              </div>
+            </div>
+          ) : (
+            <>
+              {/* Institution Tabs */}
+              <div className="inline-flex flex-wrap gap-1 rounded-xl border border-[#E2E6EC] bg-white p-1">
+                {[
+                  { id: 'students', label: `Students (${students.length})`, icon: Users },
+                  {
+                    id: 'payment',
+                    label: `Payment (৳${classFeeSummary.total})`,
+                    icon: CreditCard,
+                  },
+                  { id: 'notices', label: `Notice Board (${notices.length})`, icon: Bell },
+                ].map((t) => {
+                  const Icon = t.icon;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => setDashTab(t.id as typeof dashTab)}
+                      className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs sm:text-sm font-semibold ${
+                        dashTab === t.id
+                          ? 'bg-[#0B192C] text-white'
+                          : 'text-[#475569] hover:bg-[#F1F5F9]'
+                      }`}
+                    >
+                      <Icon className="h-4 w-4 text-[#C59B27]" />
+                      {t.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* TAB: STUDENTS */}
+              {dashTab === 'students' && (
+                <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
+                  {/* Left: Class -> Next -> Student Form */}
+                  <div className="lg:col-span-5 rounded-xl border border-[#E2E6EC] bg-white p-5 sm:p-6 space-y-4">
+                    <div className="border-b border-[#E2E6EC] pb-3">
+                      <h2 className="font-display text-xl font-semibold text-[#0B192C]">
+                        Register Scholarship Student
+                      </h2>
+                      <p className="font-bn text-xs text-[#64748B]">
+                        ধাপ {addStep === 'class' ? '১/২: ক্লাস নির্বাচন করুন' : `২/২: Class ${selectedAddClass}-এর তথ্য দিন`}
+                      </p>
+                    </div>
+
+                    {addStep === 'class' ? (
+                      <div className="space-y-4">
+                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                          {allowedClasses.map((cls) => (
+                            <button
+                              key={cls}
+                              type="button"
+                              onClick={() => setSelectedAddClass(cls)}
+                              className={`rounded-lg border px-3 py-2.5 text-sm font-semibold transition-colors ${
+                                selectedAddClass === cls
+                                  ? 'border-[#C59B27] bg-[#0B192C] text-[#C59B27]'
+                                  : 'border-[#CBD5E1] bg-white text-[#0B192C] hover:bg-[#FAF8F3]'
+                              }`}
+                            >
+                              Class {cls}
+                              <span className="block text-[10px] font-normal opacity-80">
+                                Fee: ৳{feeConfig.fees[cls]?.institutionalFee || 0}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setStuMsg(null);
+                            setAddStep('form');
+                          }}
+                          className="w-full inline-flex items-center justify-center gap-2 rounded-md bg-[#0B192C] px-4 py-2.5 text-sm font-semibold text-white"
+                        >
+                          Next (Class {selectedAddClass})
+                          <ArrowRight className="h-4 w-4 text-[#C59B27]" />
+                        </button>
+                      </div>
+                    ) : (
+                      <form onSubmit={handleAddStudent} className="space-y-3.5">
+                        <button
+                          type="button"
+                          onClick={() => setAddStep('class')}
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-[#A66E12] hover:underline"
+                        >
+                          <ArrowLeft className="h-3.5 w-3.5" />
+                          Change Class (Current: Class {selectedAddClass})
+                        </button>
+
+                        <div>
+                          <label className="mb-1 block text-xs font-medium text-[#0B192C]">
+                            Student Name *
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            value={stuName}
+                            onChange={(e) => setStuName(e.target.value)}
+                            className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 text-sm"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-xs font-medium text-[#0B192C]">
+                            Father&apos;s Name *
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            value={stuFather}
+                            onChange={(e) => setStuFather(e.target.value)}
+                            className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 text-sm"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-xs font-medium text-[#0B192C]">
+                            Mother&apos;s Name *
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            value={stuMother}
+                            onChange={(e) => setStuMother(e.target.value)}
+                            className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 text-sm"
+                          />
+                        </div>
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                          <div>
+                            <label className="mb-1 block text-xs font-medium text-[#0B192C]">
+                              Date of Birth *
+                            </label>
+                            <input
+                              type="date"
+                              required
+                              value={stuDob}
+                              onChange={(e) => setStuDob(e.target.value)}
+                              className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 text-sm"
+                            />
+                          </div>
+                          <div>
+                            <label className="mb-1 block text-xs font-medium text-[#0B192C]">
+                              Phone Number *
+                            </label>
+                            <input
+                              type="tel"
+                              required
+                              value={stuPhone}
+                              onChange={(e) => setStuPhone(e.target.value)}
+                              placeholder="01XXXXXXXXX"
+                              className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 font-mono-num text-sm"
+                            />
+                          </div>
+                        </div>
+
+                        <PhotoCropper50KB
+                          label="Student Photo (300×350, Max 50 KB) *"
+                          fileNamePrefix={`${school.schoolCode}_${selectedAddClass}`}
+                          onCropped={({ dataUrl }: { dataUrl: string }) => setStuPhoto(dataUrl)}
+                        />
+
+                        {stuMsg && (
+                          <p
+                            className={`rounded-md px-3 py-2 font-bn text-xs ${
+                              stuMsg.kind === 'success'
+                                ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                                : 'bg-red-50 text-red-800 border border-red-200'
+                            }`}
+                          >
+                            {stuMsg.text}
+                          </p>
+                        )}
+
+                        <button
+                          type="submit"
+                          disabled={stuBusy}
+                          className="w-full inline-flex items-center justify-center gap-2 rounded-md bg-[#C59B27] px-4 py-2.5 text-sm font-bold text-[#0B192C] hover:bg-[#b58d21] disabled:opacity-60"
+                        >
+                          {stuBusy ? (
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                          ) : (
+                            <UserPlus className="h-4 w-4" />
+                          )}
+                          Submit Student (Class {selectedAddClass})
+                        </button>
+                      </form>
+                    )}
+                  </div>
+
+                  {/* Right: Registered Students List + Bulk Class Print */}
+                  <div className="lg:col-span-7 rounded-xl border border-[#E2E6EC] bg-white overflow-hidden">
+                    <div className="border-b border-[#E2E6EC] p-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                      <div>
+                        <h2 className="font-display text-xl font-semibold text-[#0B192C]">
+                          Registered Students ({filteredStudents.length})
+                        </h2>
+                        <p className="font-bn text-xs text-[#64748B]">
+                          অ্যাডমিন রোলসহ অ্যাপ্রুভ করলে পাশ থেকে অ্যাডমিট কার্ড প্রিন্ট করুন।
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <select
+                          value={filterListClass}
+                          onChange={(e) =>
+                            setFilterListClass(e.target.value as 'all' | ScholarshipClass)
+                          }
+                          className="rounded-md border border-[#CBD5E1] bg-white px-2.5 py-1.5 text-xs font-medium"
+                        >
+                          <option value="all">All Classes</option>
+                          {allowedClasses.map((cls) => (
+                            <option key={cls} value={cls}>
+                              Class {cls}
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          onClick={() => handlePrintClassAdmitCards(filterListClass)}
+                          className="inline-flex items-center gap-1.5 rounded-md bg-[#0B192C] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#132947]"
+                        >
+                          <Printer className="h-3.5 w-3.5 text-[#C59B27]" />
+                          Print All {filterListClass === 'all' ? 'Approved' : `Class ${filterListClass}`}
+                        </button>
+                      </div>
+                    </div>
+
+                    {filteredStudents.length === 0 ? (
+                      <div className="p-10 text-center font-bn text-sm text-[#64748B]">
+                        এখনো কোনো শিক্ষার্থী রেজিস্ট্রেশন করা হয়নি।
+                      </div>
+                    ) : (
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left text-xs">
+                          <thead className="bg-[#F8F9FB] border-b border-[#E2E6EC] text-[10px] uppercase tracking-wider text-[#64748B]">
+                            <tr>
+                              <th className="px-4 py-3">Student</th>
+                              <th className="px-3 py-3">Class</th>
+                              <th className="px-3 py-3">Roll</th>
+                              <th className="px-3 py-3">Status</th>
+                              <th className="px-4 py-3 text-right">Admit Card</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-[#E2E6EC]">
+                            {filteredStudents.map((s) => (
+                              <tr key={s.id}>
+                                <td className="px-4 py-3">
+                                  <div className="flex items-center gap-2.5">
+                                    {s.photoBase64 && (
+                                      <img
+                                        src={s.photoBase64}
+                                        alt={s.studentName}
+                                        className="h-10 w-8 rounded object-cover border border-[#CBD5E1] shrink-0"
+                                      />
+                                    )}
+                                    <div>
+                                      <p className="font-semibold text-[#0B192C]">
+                                        {s.studentName}
+                                      </p>
+                                      <p className="text-[11px] text-[#64748B] font-mono-num">
+                                        {s.phone}
+                                      </p>
+                                    </div>
+                                  </div>
+                                </td>
+                                <td className="px-3 py-3 font-medium">Class {s.studentClass}</td>
+                                <td className="px-3 py-3 font-mono-num font-bold text-[#0B192C]">
+                                  {s.rollNo || '—'}
+                                </td>
+                                <td className="px-3 py-3">
+                                  {s.status === 'approved' ? (
+                                    <span className="inline-flex items-center gap-1 rounded bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                                      <CheckCircle2 className="h-3 w-3" />
+                                      Approved
+                                    </span>
+                                  ) : s.status === 'rejected' ? (
+                                    <span className="inline-flex items-center gap-1 rounded bg-red-50 border border-red-200 px-2 py-0.5 text-[10px] font-bold text-red-800">
+                                      <XCircle className="h-3 w-3" />
+                                      Rejected
+                                    </span>
+                                  ) : (
+                                    <span className="inline-flex items-center gap-1 rounded bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                                      <Clock className="h-3 w-3" />
+                                      Pending
+                                    </span>
+                                  )}
+                                </td>
+                                <td className="px-4 py-3 text-right">
+                                  {s.status === 'approved' ? (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setPrintModal({
+                                          students: [s],
+                                          title: `Admit Card — ${s.studentName} (${s.rollNo})`,
+                                        })
+                                      }
+                                      className="inline-flex items-center gap-1 rounded-md border border-[#C59B27]/60 bg-[#FDF6E7] px-2.5 py-1 text-[11px] font-semibold text-[#0B192C] hover:bg-[#FBEAC6]"
+                                    >
+                                      <Printer className="h-3 w-3 text-[#A66E12]" />
+                                      Download
+                                    </button>
+                                  ) : (
+                                    <span className="text-[11px] text-[#94A3B8]">Locked</span>
+                                  )}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* TAB: PAYMENT (Auto Total Calculation) */}
+              {dashTab === 'payment' && (
+                <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
+                  <div className="lg:col-span-5 rounded-xl border border-[#E2E6EC] bg-white p-6 space-y-4">
+                    <div className="border-b border-[#E2E6EC] pb-3">
+                      <h2 className="font-display text-xl font-semibold text-[#0B192C]">
+                        Total Scholarship Fee
+                      </h2>
+                      <p className="font-bn text-xs text-[#64748B]">
+                        সব ক্লাসের মোট শিক্ষার্থীর ফি স্বয়ংক্রিয়ভাবে হিসাব করা হয়েছে।
+                      </p>
+                    </div>
+
+                    <div className="rounded-lg border border-[#E2E6EC] overflow-hidden">
+                      <table className="w-full text-xs">
+                        <thead className="bg-[#F8F9FB] text-[#64748B]">
+                          <tr>
+                            <th className="px-3 py-2 text-left">Class</th>
+                            <th className="px-3 py-2 text-center">Students</th>
+                            <th className="px-3 py-2 text-right">Rate</th>
+                            <th className="px-3 py-2 text-right">Subtotal</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#E2E6EC]">
+                          {Object.entries(classFeeSummary.map).length === 0 ? (
+                            <tr>
+                              <td colSpan={4} className="p-4 text-center text-[#94A3B8]">
+                                কোনো শিক্ষার্থী যুক্ত করা হয়নি।
+                              </td>
+                            </tr>
+                          ) : (
+                            Object.entries(classFeeSummary.map).map(([cls, row]) => (
+                              <tr key={cls}>
+                                <td className="px-3 py-2 font-semibold">Class {cls}</td>
+                                <td className="px-3 py-2 text-center font-mono-num">{row.count}</td>
+                                <td className="px-3 py-2 text-right font-mono-num">
+                                  ৳{row.feePerStudent}
+                                </td>
+                                <td className="px-3 py-2 text-right font-mono-num font-bold">
+                                  ৳{row.subtotal}
+                                </td>
+                              </tr>
+                            ))
+                          )}
+                        </tbody>
+                        <tfoot className="bg-[#0B192C] text-white">
+                          <tr>
+                            <td colSpan={3} className="px-3 py-2.5 text-xs font-semibold">
+                              Total Payable ({students.length} students)
+                            </td>
+                            <td className="px-3 py-2.5 text-right font-mono-num text-sm font-bold text-[#C59B27]">
+                              ৳{classFeeSummary.total}
+                            </td>
+                          </tr>
+                        </tfoot>
+                      </table>
+                    </div>
+
+                    <form onSubmit={handlePaymentSubmit} className="space-y-3 pt-2">
+                      <div className="grid grid-cols-3 gap-2">
+                        {(['bKash', 'Nagad', 'Rocket'] as PaymentMethod[]).map((m) => (
+                          <button
+                            key={m}
+                            type="button"
+                            onClick={() => setPayMethod(m)}
+                            className={`rounded-md border py-2 text-xs font-bold ${
+                              payMethod === m
+                                ? 'border-[#0B192C] bg-[#0B192C] text-[#C59B27]'
+                                : 'border-[#CBD5E1] text-[#475569]'
+                            }`}
+                          >
+                            {m}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="rounded-md border border-[#E2E6EC] bg-[#FAF8F3] px-3 py-2 text-xs font-mono-num">
+                        {PAYMENT_CHANNELS[payMethod].label}:{' '}
+                        <strong>{PAYMENT_CHANNELS[payMethod].number}</strong> (Send Money)
+                      </div>
+                      <input
+                        type="tel"
+                        required
+                        value={paySender}
+                        onChange={(e) => setPaySender(e.target.value)}
+                        placeholder="Sender Phone (01XXXXXXXXX)"
+                        className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 font-mono-num text-sm"
+                      />
+                      <input
+                        type="text"
+                        required
+                        value={payTxId}
+                        onChange={(e) => setPayTxId(e.target.value.toUpperCase())}
+                        placeholder="Transaction ID (TxID)"
+                        className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 font-mono-num text-sm uppercase"
+                      />
+                      {payMsg && (
+                        <p
+                          className={`rounded-md px-3 py-2 font-bn text-xs ${
+                            payMsg.kind === 'success'
+                              ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                              : 'bg-red-50 text-red-800 border border-red-200'
+                          }`}
+                        >
+                          {payMsg.text}
+                        </p>
+                      )}
+                      <button
+                        type="submit"
+                        disabled={payBusy || students.length === 0}
+                        className="w-full rounded-md bg-[#C59B27] px-4 py-2.5 text-sm font-bold text-[#0B192C] disabled:opacity-50"
+                      >
+                        {payBusy
+                          ? 'Submitting...'
+                          : resubmitPayId
+                          ? 'Resubmit Corrected Payment'
+                          : `Submit Payment (৳${classFeeSummary.total})`}
+                      </button>
+                    </form>
+                  </div>
+
+                  <div className="lg:col-span-7 rounded-xl border border-[#E2E6EC] bg-white overflow-hidden">
+                    <div className="border-b border-[#E2E6EC] px-5 py-4">
+                      <h2 className="font-display text-xl font-semibold text-[#0B192C]">
+                        Payment History ({payments.length})
+                      </h2>
+                    </div>
+                    {payments.length === 0 ? (
+                      <div className="p-10 text-center font-bn text-sm text-[#64748B]">
+                        এখনো কোনো পেমেন্ট জমা দেওয়া হয়নি।
+                      </div>
+                    ) : (
+                      <ul className="divide-y divide-[#E2E6EC]">
+                        {payments.map((p) => (
+                          <li key={p.id} className="p-4 flex flex-wrap items-center justify-between gap-3">
+                            <div className="space-y-0.5">
+                              <p className="font-mono-num text-sm font-bold text-[#0B192C]">
+                                ৳{p.totalAmount} · {p.method} · {p.txId}
+                              </p>
+                              <p className="text-xs text-[#64748B]">
+                                {p.studentCount} students · Sender: {p.senderPhone} · {p.submittedAt}
+                              </p>
+                              {p.rejectReason && (
+                                <p className="font-bn text-xs text-red-700">
+                                  কারণ: {p.rejectReason}
+                                </p>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <span
+                                className={`rounded px-2 py-0.5 text-[11px] font-bold ${
+                                  p.status === 'approved'
+                                    ? 'bg-emerald-100 text-emerald-800'
+                                    : p.status === 'rejected'
+                                    ? 'bg-red-100 text-red-800'
+                                    : 'bg-amber-100 text-amber-800'
+                                }`}
+                              >
+                                {p.status}
+                              </span>
+                              {p.status === 'rejected' && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setResubmitPayId(p.id);
+                                    setPayMethod(p.method);
+                                    setPaySender(p.senderPhone);
+                                    setPayTxId(p.txId);
+                                  }}
+                                  className="rounded-md bg-[#0B192C] px-2.5 py-1 text-[11px] font-semibold text-white"
+                                >
+                                  সংশোধন করুন
+                                </button>
+                              )}
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* TAB: SCHOLARSHIP NOTICE BOARD */}
+              {dashTab === 'notices' && (
+                <div className="rounded-xl border border-[#E2E6EC] bg-white overflow-hidden">
+                  <div className="border-b border-[#E2E6EC] px-5 py-4">
+                    <h2 className="font-display text-xl font-semibold text-[#0B192C] flex items-center gap-2">
+                      <Bell className="h-4.5 w-4.5 text-[#A66E12]" />
+                      Scholarship Notice Board ({notices.length})
+                    </h2>
+                    <p className="font-bn text-xs text-[#64748B]">
+                      শুধুমাত্র শিক্ষাবৃত্তি সংক্রান্ত প্রকাশিত নোটিশসমূহ।
+                    </p>
+                  </div>
+                  {notices.length === 0 ? (
+                    <div className="p-10 text-center font-bn text-sm text-[#64748B]">
+                      এখনো কোনো শিক্ষাবৃত্তি নোটিশ প্রকাশিত হয়নি।
+                    </div>
+                  ) : (
+                    <ul className="divide-y divide-[#E2E6EC]">
+                      {notices.map((n) => (
+                        <li key={n.id} className="p-5 space-y-1">
+                          <div className="flex items-center gap-2 text-[11px] text-[#64748B]">
+                            {n.pinned && (
+                              <Pin className="h-3.5 w-3.5 fill-[#C59B27] text-[#A66E12]" />
+                            )}
+                            <span className="font-mono-num">{n.date}</span>
+                          </div>
+                          <h3 className="font-bn text-base font-semibold text-[#0B192C]">
+                            {n.title}
+                          </h3>
+                          <p className="font-bn text-xs sm:text-sm text-[#475569] whitespace-pre-line leading-relaxed">
+                            {n.contentBn}
+                          </p>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+            </>
+          )}
+        </section>
+
+        {printModal && (
+          <PrintableScholarshipAdmitCards
+            students={printModal.students}
+            title={printModal.title}
+            signatureUrl={signatureUrl}
+            onClose={() => setPrintModal(null)}
+          />
+        )}
+      </div>
+    );
+  }
+
+  /* ==================== LOGGED OUT: INSTITUTION AUTH + INDIVIDUAL APPLICATION ==================== */
+  return (
+    <div className="py-12 px-4 sm:px-6 lg:px-8 physics-grid min-h-[75vh]">
+      <div className="mx-auto max-w-2xl space-y-6">
+        <div className="text-center space-y-2">
+          <p className="text-xs font-semibold uppercase tracking-wide text-[#A66E12]">
+            {SITE_INFO.shortName} · শিক্ষাবৃত্তি পোর্টাল
+          </p>
+          <h1 className="font-display text-3xl sm:text-4xl font-semibold text-[#0B192C]">
+            Scholarship Program
+          </h1>
+          <p className="font-bn text-sm text-[#475569]">
+            প্রতিষ্ঠানিক অ্যাকাউন্টে লগইন করে ক্লাস-ভিত্তিক রেজিস্ট্রেশন ও অ্যাডমিট কার্ড ডাউনলোড করুন, অথবা ব্যক্তিগতভাবে আবেদন করুন।
+          </p>
+        </div>
+
+        {/* INSTITUTION SIGN IN / SIGN UP */}
+        {(viewMode === 'login' || viewMode === 'signup') && (
+          <div className="mx-auto max-w-lg rounded-2xl border border-[#E2E6EC] bg-white p-6 sm:p-8 shadow-sm space-y-5">
+            <div className="grid grid-cols-2 gap-1 rounded-lg bg-[#F1F5F9] p-1 text-sm">
+              <button
+                type="button"
+                onClick={() => {
+                  setViewMode('login');
+                  setAuthError(null);
+                }}
+                className={`rounded-md py-2 font-semibold ${
+                  viewMode === 'login' ? 'bg-white text-[#0B192C] shadow-xs' : 'text-[#475569]'
+                }`}
+              >
+                Institution Sign In
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setViewMode('signup');
+                  setAuthError(null);
+                }}
+                className={`rounded-md py-2 font-semibold ${
+                  viewMode === 'signup' ? 'bg-white text-[#0B192C] shadow-xs' : 'text-[#475569]'
+                }`}
+              >
+                Open Institution Account
+              </button>
+            </div>
+
+            {viewMode === 'login' ? (
+              <form onSubmit={handleLogin} className="space-y-4">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[#0B192C]">
+                    Mobile Number / School Code (SSP-XXXX) / Email *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={loginId}
+                    onChange={(e) => setLoginId(e.target.value)}
+                    placeholder="017XXXXXXXX অথবা SSP-5432"
+                    className="w-full rounded-md border border-[#CBD5E1] px-3.5 py-2.5 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[#0B192C]">
+                    Password *
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    value={loginPass}
+                    onChange={(e) => setLoginPass(e.target.value)}
+                    className="w-full rounded-md border border-[#CBD5E1] px-3.5 py-2.5 text-sm"
+                  />
+                </div>
+                {authError && (
+                  <p className="rounded-md border border-red-200 bg-red-50 px-3 py-2 font-bn text-xs text-red-800">
+                    {authError}
+                  </p>
+                )}
+                <button
+                  type="submit"
+                  disabled={authBusy}
+                  className="w-full rounded-md bg-[#0B192C] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#132947] disabled:opacity-60"
+                >
+                  {authBusy ? 'Signing In...' : 'Sign In (Institution)'}
+                </button>
+
+                {/* Small button RIGHT BELOW Sign In for Individual Application */}
+                <div className="pt-2 flex flex-col items-center gap-2 border-t border-[#E2E6EC]">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIndSuccess(null);
+                      setIndError(null);
+                      setViewMode('individual');
+                    }}
+                    className="rounded-md border border-[#C59B27]/70 bg-[#FDF6E7] px-3.5 py-1.5 text-xs font-semibold text-[#0B192C] hover:bg-[#FBEAC6] font-bn"
+                  >
+                    ব্যক্তিগতভাবে আবেদন করুন (Individual Application)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLookupResults(null);
+                      setViewMode('lookup');
+                    }}
+                    className="text-[11px] font-medium text-[#475569] hover:text-[#0B192C] hover:underline font-bn"
+                  >
+                    ব্যক্তিগত অ্যাডমিট কার্ড খুঁজুন / ডাউনলোড করুন →
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <form onSubmit={handleSignup} className="space-y-3.5">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[#0B192C]">
+                    প্রতিষ্ঠানের নাম (Institution Name) *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={schoolName}
+                    onChange={(e) => setSchoolName(e.target.value)}
+                    className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[#0B192C]">
+                    ঠিকানা (Address) *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={schoolAddress}
+                    onChange={(e) => setSchoolAddress(e.target.value)}
+                    className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 text-sm"
+                  />
+                </div>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-[#0B192C]">
+                      মোবাইল নম্বর *
+                    </label>
+                    <input
+                      type="tel"
+                      required
+                      value={schoolPhone}
+                      onChange={(e) => setSchoolPhone(e.target.value)}
+                      placeholder="01XXXXXXXXX"
+                      className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 font-mono-num text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-[#0B192C]">
+                      ইমেইল (Optional)
+                    </label>
+                    <input
+                      type="email"
+                      value={schoolEmail}
+                      onChange={(e) => setSchoolEmail(e.target.value)}
+                      placeholder="ঐচ্ছিক (না দিলেও হবে)"
+                      className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 text-sm"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-[#0B192C]">
+                      কোন ক্লাস থেকে (Min: One)
+                    </label>
+                    <select
+                      value={classFrom}
+                      onChange={(e) => setClassFrom(e.target.value as ScholarshipClass)}
+                      className="w-full rounded-md border border-[#CBD5E1] bg-white px-3 py-2 text-sm"
+                    >
+                      {SCHOLARSHIP_CLASSES.map((c) => (
+                        <option key={c} value={c}>
+                          Class {c}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-[#0B192C]">
+                      কোন ক্লাস পর্যন্ত (Max: Ten)
+                    </label>
+                    <select
+                      value={classTo}
+                      onChange={(e) => setClassTo(e.target.value as ScholarshipClass)}
+                      className="w-full rounded-md border border-[#CBD5E1] bg-white px-3 py-2 text-sm"
+                    >
+                      {SCHOLARSHIP_CLASSES.map((c) => (
+                        <option key={c} value={c}>
+                          Class {c}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[#0B192C]">
+                    পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর) *
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    minLength={6}
+                    value={signupPass}
+                    onChange={(e) => setSignupPass(e.target.value)}
+                    className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 text-sm"
+                  />
+                </div>
+                {authError && (
+                  <p className="rounded-md border border-red-200 bg-red-50 px-3 py-2 font-bn text-xs text-red-800">
+                    {authError}
+                  </p>
+                )}
+                <button
+                  type="submit"
+                  disabled={authBusy}
+                  className="w-full rounded-md bg-[#C59B27] px-4 py-2.5 text-sm font-bold text-[#0B192C] disabled:opacity-60"
+                >
+                  {authBusy ? 'Creating Account...' : 'Create Institution Account'}
+                </button>
+              </form>
+            )}
+          </div>
+        )}
+
+        {/* INDIVIDUAL APPLICATION FORM */}
+        {viewMode === 'individual' && (
+          <div className="rounded-2xl border border-[#E2E6EC] bg-white p-6 sm:p-8 shadow-sm space-y-5">
+            <div className="flex items-center justify-between border-b border-[#E2E6EC] pb-3">
+              <div>
+                <h2 className="font-display text-2xl font-semibold text-[#0B192C]">
+                  Individual Scholarship Application
+                </h2>
+                <p className="font-bn text-xs text-[#64748B]">
+                  প্রতিষ্ঠান ছাড়াই ব্যক্তিগতভাবে শিক্ষাবৃত্তি পরীক্ষার জন্য আবেদন করুন।
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setViewMode('login')}
+                className="inline-flex items-center gap-1 rounded-md border border-[#CBD5E1] px-3 py-1.5 text-xs font-medium"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                Back
+              </button>
+            </div>
+
+            {indSuccess ? (
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-6 text-center space-y-3">
+                <CheckCircle2 className="mx-auto h-10 w-10 text-emerald-700" />
+                <h3 className="font-bn text-lg font-bold text-[#0B192C]">
+                  আবেদন সফলভাবে জমা হয়েছে!
+                </h3>
+                <p className="font-bn text-sm text-[#334155]">
+                  আপনার আবেদনটি বর্তমানে <strong>Pending</strong> অবস্থায় আছে। অ্যাডমিন রোল নম্বর দিয়ে অ্যাপ্রুভ করার পর মোবাইল নম্বর (<strong>{indSuccess.phone}</strong>) দিয়ে অ্যাডমিট কার্ড ডাউনলোড করতে পারবেন।
+                </p>
+                <div className="flex flex-wrap justify-center gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('lookup')}
+                    className="rounded-md bg-[#0B192C] px-4 py-2 text-xs font-semibold text-white"
+                  >
+                    Check Admit Card Status
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIndSuccess(null)}
+                    className="rounded-md border border-[#CBD5E1] bg-white px-4 py-2 text-xs font-semibold"
+                  >
+                    Apply Another
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <form onSubmit={handleIndividualSubmit} className="space-y-4">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-[#0B192C]">
+                      Class *
+                    </label>
+                    <select
+                      value={indClass}
+                      onChange={(e) => setIndClass(e.target.value as ScholarshipClass)}
+                      className="w-full rounded-md border border-[#CBD5E1] bg-white px-3 py-2 text-sm"
+                    >
+                      {SCHOLARSHIP_CLASSES.map((c) => (
+                        <option key={c} value={c}>
+                          Class {c} (Fee: ৳{feeConfig.fees[c]?.individualFee || 0})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-[#0B192C]">
+                      প্রার্থীর নাম (Student Name) *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={indName}
+                      onChange={(e) => setIndName(e.target.value)}
+                      className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 text-sm"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-[#0B192C]">
+                      পিতার নাম (Father&apos;s Name) *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={indFather}
+                      onChange={(e) => setIndFather(e.target.value)}
+                      className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-[#0B192C]">
+                      মাতার নাম (Mother&apos;s Name) *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={indMother}
+                      onChange={(e) => setIndMother(e.target.value)}
+                      className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 text-sm"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-[#0B192C]">
+                      জন্ম তারিখ (Date of Birth) *
+                    </label>
+                    <input
+                      type="date"
+                      required
+                      value={indDob}
+                      onChange={(e) => setIndDob(e.target.value)}
+                      className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-[#0B192C]">
+                      ফোন নম্বর (Phone Number) *
+                    </label>
+                    <input
+                      type="tel"
+                      required
+                      value={indPhone}
+                      onChange={(e) => setIndPhone(e.target.value)}
+                      placeholder="01XXXXXXXXX"
+                      className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 font-mono-num text-sm"
+                    />
+                  </div>
+                </div>
+
+                <PhotoCropper50KB
+                  label="প্রার্থীর ছবি (300×350, Max 50 KB) *"
+                  fileNamePrefix="ssp_individual"
+                  onCropped={({ dataUrl }: { dataUrl: string }) => setIndPhoto(dataUrl)}
+                />
+
+                {/* Class Proof Document Upload */}
+                <div className="rounded-xl border border-[#E2E6EC] bg-[#FAF8F3] p-4 space-y-2.5">
+                  <label className="block text-xs font-semibold text-[#0B192C]">
+                    ক্লাস প্রমাণের নথির ছবি (Class Proof Document) *
+                  </label>
+                  <p className="font-bn text-[11px] text-[#64748B]">
+                    আইডি কার্ড, প্রত্যয়নপত্র বা মার্কশিটের পরিষ্কার ছবি আপলোড করুন (PNG/JPG/WebP)।
+                  </p>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md bg-[#0B192C] px-3.5 py-2 text-xs font-semibold text-white">
+                      {indProofBusy ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Upload className="h-3.5 w-3.5 text-[#C59B27]" />
+                      )}
+                      {indProof ? 'Change Document' : 'Upload Proof Photo'}
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        onChange={handleProofFileChange}
+                        className="sr-only"
+                      />
+                    </label>
+                    {indProof && (
+                      <img
+                        src={indProof}
+                        alt="Class proof preview"
+                        className="h-14 w-auto rounded border border-[#CBD5E1] bg-white object-contain"
+                      />
+                    )}
+                  </div>
+                </div>
+
+                {indError && (
+                  <p className="rounded-md border border-red-200 bg-red-50 px-3 py-2 font-bn text-xs text-red-800 flex items-center gap-1.5">
+                    <AlertCircle className="h-4 w-4 shrink-0" />
+                    {indError}
+                  </p>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={indBusy || indProofBusy}
+                  className="w-full rounded-md bg-[#C59B27] px-4 py-3 text-sm font-bold text-[#0B192C] disabled:opacity-60"
+                >
+                  {indBusy ? 'Submitting...' : 'Submit Individual Application'}
+                </button>
+              </form>
+            )}
+          </div>
+        )}
+
+        {/* INDIVIDUAL ADMIT CARD LOOKUP */}
+        {viewMode === 'lookup' && (
+          <div className="mx-auto max-w-lg rounded-2xl border border-[#E2E6EC] bg-white p-6 sm:p-8 shadow-sm space-y-5">
+            <div className="flex items-center justify-between border-b border-[#E2E6EC] pb-3">
+              <div>
+                <h2 className="font-display text-2xl font-semibold text-[#0B192C]">
+                  Individual Admit Card
+                </h2>
+                <p className="font-bn text-xs text-[#64748B]">
+                  মোবাইল নম্বর অথবা রোল নম্বর লিখে আপনার অ্যাডমিট কার্ড খুঁজুন।
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setViewMode('login')}
+                className="inline-flex items-center gap-1 rounded-md border border-[#CBD5E1] px-3 py-1.5 text-xs font-medium"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                Back
+              </button>
+            </div>
+
+            <form onSubmit={handleLookup} className="flex gap-2">
+              <input
+                type="text"
+                required
+                value={lookupQuery}
+                onChange={(e) => setLookupQuery(e.target.value)}
+                placeholder="01XXXXXXXXX বা Roll No"
+                className="flex-1 rounded-md border border-[#CBD5E1] px-3.5 py-2 text-sm"
+              />
+              <button
+                type="submit"
+                disabled={lookupBusy}
+                className="inline-flex items-center gap-1.5 rounded-md bg-[#0B192C] px-4 py-2 text-sm font-semibold text-white"
+              >
+                <Search className="h-4 w-4 text-[#C59B27]" />
+                Find
+              </button>
+            </form>
+
+            {lookupResults !== null && (
+              lookupResults.length === 0 ? (
+                <p className="text-center font-bn text-sm text-[#64748B] py-4">
+                  এই তথ্যে কোনো ব্যক্তিগত আবেদন পাওয়া যায়নি।
+                </p>
+              ) : (
+                <ul className="divide-y divide-[#E2E6EC] rounded-lg border border-[#E2E6EC]">
+                  {lookupResults.map((s) => (
+                    <li key={s.id} className="p-4 flex items-center justify-between gap-3">
+                      <div>
+                        <p className="font-semibold text-[#0B192C]">{s.studentName}</p>
+                        <p className="text-xs text-[#64748B]">
+                          Class {s.studentClass} · Status: <strong>{s.status}</strong>
+                          {s.rollNo ? ` · Roll: ${s.rollNo}` : ''}
+                        </p>
+                      </div>
+                      {s.status === 'approved' ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPrintModal({
+                              students: [s],
+                              title: `Admit Card — ${s.studentName} (${s.rollNo})`,
+                            })
+                          }
+                          className="inline-flex items-center gap-1 rounded-md bg-[#C59B27] px-3 py-1.5 text-xs font-bold text-[#0B192C]"
+                        >
+                          <Printer className="h-3.5 w-3.5" />
+                          Admit Card
+                        </button>
+                      ) : (
+                        <span className="text-[11px] font-medium text-amber-700">Pending</span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )
+            )}
+          </div>
+        )}
+      </div>
+
+      {printModal && (
+        <PrintableScholarshipAdmitCards
+          students={printModal.students}
+          title={printModal.title}
+          signatureUrl={signatureUrl}
+          onClose={() => setPrintModal(null)}
+        />
+      )}
+    </div>
+  );
+}
