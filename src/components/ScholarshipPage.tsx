@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   Clock,
   CreditCard,
+  Download,
   Loader2,
   Lock,
   LogOut,
@@ -40,6 +41,7 @@ import {
 } from '../lib/firebaseService';
 import {
   DEFAULT_SCHOLARSHIP_FEES,
+  downloadScholarshipNoticeAttachment,
   fetchScholarshipFeeConfig,
   fetchScholarshipNotices,
   fetchSchoolPayments,
@@ -1097,7 +1099,7 @@ export function ScholarshipPage() {
                   ) : (
                     <ul className="divide-y divide-[#E2E6EC]">
                       {notices.map((n) => (
-                        <li key={n.id} className="p-5 space-y-1">
+                        <li key={n.id} className="p-5 space-y-1.5">
                           <div className="flex items-center gap-2 text-[11px] text-[#64748B]">
                             {n.pinned && (
                               <Pin className="h-3.5 w-3.5 fill-[#C59B27] text-[#A66E12]" />
@@ -1110,6 +1112,18 @@ export function ScholarshipPage() {
                           <p className="font-bn text-xs sm:text-sm text-[#475569] whitespace-pre-line leading-relaxed">
                             {n.contentBn}
                           </p>
+                          {(n.fileData || n.fileUrl) && (
+                            <div className="pt-1">
+                              <button
+                                type="button"
+                                onClick={() => downloadScholarshipNoticeAttachment(n)}
+                                className="inline-flex items-center gap-1.5 rounded-md border border-[#C59B27]/70 bg-[#FDF6E7] px-3 py-1.5 text-xs font-semibold text-[#0B192C] hover:bg-[#FBEAC6]"
+                              >
+                                <Download className="h-3.5 w-3.5 text-[#A66E12]" />
+                                {n.fileName || 'Download / Open Attachment'}
+                              </button>
+                            </div>
+                          )}
                         </li>
                       ))}
                     </ul>
@@ -1227,9 +1241,9 @@ export function ScholarshipPage() {
                       setIndError(null);
                       setViewMode('individual');
                     }}
-                    className="rounded-md border border-[#C59B27]/70 bg-[#FDF6E7] px-3.5 py-1.5 text-xs font-semibold text-[#0B192C] hover:bg-[#FBEAC6] font-bn"
+                    className="rounded-md border border-[#C59B27]/70 bg-[#FDF6E7] px-3.5 py-1.5 text-xs font-semibold text-[#0B192C] hover:bg-[#FBEAC6]"
                   >
-                    ব্যক্তিগতভাবে আবেদন করুন (Individual Application)
+                    Individual Application
                   </button>
                   <button
                     type="button"
@@ -1247,19 +1261,20 @@ export function ScholarshipPage() {
               <form onSubmit={handleSignup} className="space-y-3.5">
                 <div>
                   <label className="mb-1 block text-xs font-medium text-[#0B192C]">
-                    প্রতিষ্ঠানের নাম (Institution Name) *
+                    Institution Name *
                   </label>
                   <input
                     type="text"
                     required
                     value={schoolName}
                     onChange={(e) => setSchoolName(e.target.value)}
+                    placeholder="e.g. ABC Government College"
                     className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 text-sm"
                   />
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-medium text-[#0B192C]">
-                    ঠিকানা (Address) *
+                    Address *
                   </label>
                   <input
                     type="text"
@@ -1272,7 +1287,7 @@ export function ScholarshipPage() {
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
                     <label className="mb-1 block text-xs font-medium text-[#0B192C]">
-                      মোবাইল নম্বর *
+                      Mobile Number *
                     </label>
                     <input
                       type="tel"
@@ -1285,13 +1300,13 @@ export function ScholarshipPage() {
                   </div>
                   <div>
                     <label className="mb-1 block text-xs font-medium text-[#0B192C]">
-                      ইমেইল (Optional)
+                      Email Address (Optional)
                     </label>
                     <input
                       type="email"
                       value={schoolEmail}
                       onChange={(e) => setSchoolEmail(e.target.value)}
-                      placeholder="ঐচ্ছিক (না দিলেও হবে)"
+                      placeholder="Official organization email (leave blank if N/A)"
                       className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 text-sm"
                     />
                   </div>
@@ -1299,7 +1314,7 @@ export function ScholarshipPage() {
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="mb-1 block text-xs font-medium text-[#0B192C]">
-                      কোন ক্লাস থেকে (Min: One)
+                      Starting Class (Min: Class 1)
                     </label>
                     <select
                       value={classFrom}
@@ -1315,7 +1330,7 @@ export function ScholarshipPage() {
                   </div>
                   <div>
                     <label className="mb-1 block text-xs font-medium text-[#0B192C]">
-                      কোন ক্লাস পর্যন্ত (Max: Ten)
+                      Ending Class (Max: Class 10)
                     </label>
                     <select
                       value={classTo}
@@ -1332,7 +1347,7 @@ export function ScholarshipPage() {
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-medium text-[#0B192C]">
-                    পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর) *
+                    Password (Min. 6 characters) *
                   </label>
                   <input
                     type="password"
@@ -1436,6 +1451,7 @@ export function ScholarshipPage() {
                       required
                       value={indName}
                       onChange={(e) => setIndName(e.target.value)}
+                      placeholder="e.g. Nazmul Rana"
                       className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 text-sm"
                     />
                   </div>
