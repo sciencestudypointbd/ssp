@@ -234,10 +234,10 @@ export function AdmissionSection({
   return (
     <section
       id="admission-section"
-      className="border-t border-[#E2E6EC] bg-[#FFFFFF]/70 scroll-mt-20"
+      className="border-t border-[#E2E6EC] bg-[#FFFFFF]/70 scroll-mt-20 print:border-0 print:bg-white"
     >
-      <div className="mx-auto max-w-4xl px-4 py-16 sm:px-6 lg:px-8 lg:py-20">
-        <div className="mb-10 max-w-2xl">
+      <div className="mx-auto max-w-4xl px-4 py-16 sm:px-6 lg:px-8 lg:py-20 print:max-w-none print:px-0 print:py-0">
+        <div className="mb-10 max-w-2xl print-hidden">
           <p className="text-xs font-medium tracking-wide text-[#A66E12]">
             Verified Admission Portal · {SITE_INFO.shortName}
           </p>
@@ -699,8 +699,8 @@ export function AdmissionSection({
                 </div>
               </div>
 
-              <div className="p-6 sm:p-8 flex flex-col-reverse sm:flex-row gap-6 justify-between">
-                <div className="flex-1 grid grid-cols-1 gap-4 sm:grid-cols-2 text-sm">
+              <div className="p-6 sm:p-8 flex flex-col-reverse sm:flex-row print:flex-row gap-6 justify-between">
+                <div className="flex-1 grid grid-cols-1 gap-4 sm:grid-cols-2 print:grid-cols-2 text-sm">
                   <div>
                     <p className="text-xs text-[#64748B]">Registration No</p>
                     <p className="mt-0.5 font-mono-num font-semibold text-[#0B1220]">
