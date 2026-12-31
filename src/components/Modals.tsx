@@ -518,7 +518,7 @@ export function RegisterModal({
                 . Save this number safely—you will need it to verify inside the Courses page.
               </p>
               <p className="text-xs font-medium text-emerald-800">
-                Saved securely in Firebase Firestore.
+                Saved securely.
               </p>
             </div>
           </div>
@@ -634,7 +634,7 @@ export function RegisterModal({
                 type="text"
                 value={studentName}
                 onChange={(e) => setStudentName(e.target.value)}
-                placeholder="e.g. Tanvir Ahmed"
+                placeholder="e.g. Nazmul Rana"
                 className="w-full rounded-md border border-[#CBD5E1] px-3.5 py-2 text-sm text-[#0B1220] focus:border-[#0B1220] focus:outline-none focus:ring-2 focus:ring-[#D99A26]/30"
               />
             </div>
@@ -669,7 +669,7 @@ export function RegisterModal({
               type="text"
               value={institution}
               onChange={(e) => setInstitution(e.target.value)}
-              placeholder="e.g. Kurigram Government College"
+              placeholder="e.g. ABC Government College"
               className="w-full rounded-md border border-[#CBD5E1] px-3.5 py-2 text-sm text-[#0B1220] focus:border-[#0B1220] focus:outline-none focus:ring-2 focus:ring-[#D99A26]/30"
             />
           </div>
