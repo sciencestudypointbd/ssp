@@ -1718,7 +1718,7 @@ export function ScholarshipPage() {
                     }}
                     className="text-[11px] font-medium text-[#475569] hover:text-[#0B192C] hover:underline font-bn"
                   >
-                    আবেদনের অবস্থা যাচাই করুন / Admit ডাউনলোড করুন →
+                    আবেদনের অবস্থা যাচাই / Admit ডাউনলোড করুন →
                   </button>
                 </div>
               </form>
