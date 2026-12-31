@@ -92,20 +92,55 @@ function ModalShell({
 /* ---------- 1. Course Detail Modal ---------- */
 export function CourseDetailModal({
   course,
+  isUnlocked = false,
+  isPending = false,
+  onBuy,
+  onOpenPortal,
   onClose,
   onEnroll,
 }: {
   course: CourseItem;
+  isUnlocked?: boolean;
+  isPending?: boolean;
+  onBuy?: (course: CourseItem) => void;
+  onOpenPortal?: () => void;
   onClose: () => void;
   onEnroll: (programId: ProgramId, subjectTitle: string) => void;
 }) {
   return (
     <ModalShell
       title={course.title}
-      subtitle={`${course.programTitle} · ${course.code}`}
+      subtitle={`${course.programTitle}${course.subject ? ` › ${course.subject}` : ''}${course.batchName ? ` › ${course.batchName}` : ''} · ${course.code}`}
       onClose={onClose}
     >
       <div className="space-y-6">
+        <div className="flex flex-wrap items-center gap-2">
+          {course.batchName && (
+            <span className="rounded bg-[#F1F5F9] border border-[#CBD5E1] px-2.5 py-0.5 text-xs font-semibold text-[#0B192C]">
+              {course.batchName}
+            </span>
+          )}
+          {course.isPaid ? (
+            <span className="rounded bg-[#0B192C] px-2.5 py-0.5 text-xs font-bold text-[#C59B27] font-mono-num">
+              Paid Batch · ৳{course.price || 0}
+            </span>
+          ) : (
+            <span className="rounded bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-xs font-semibold text-emerald-800">
+              Free Curriculum
+            </span>
+          )}
+          {isUnlocked && (
+            <span className="rounded bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-900">
+              ✓ Enrolled / Unlocked
+            </span>
+          )}
+          {!isUnlocked && isPending && (
+            <span className="rounded bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-900">
+              Payment Pending (যাচাই চলছে)
+            </span>
+          )}
+        </div>
+
         <div className="space-y-2">
           <p className="font-bn text-base font-medium text-[#A66E12]">
             {course.bnTitle}
@@ -118,24 +153,26 @@ export function CourseDetailModal({
           </p>
         </div>
 
-        <div className="border-t border-[#E2E6EC] pt-5">
-          <h3 className="text-sm font-semibold text-[#0B1220] mb-3">
-            Key Syllabus Topics
-          </h3>
-          <ul className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-            {course.topics.map((topic, idx) => (
-              <li
-                key={topic}
-                className="flex items-start gap-2.5 text-sm text-[#334155]"
-              >
-                <span className="font-mono-num text-xs text-[#A66E12] mt-0.5 shrink-0">
-                  {String(idx + 1).padStart(2, '0')}.
-                </span>
-                <span>{topic}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
+        {course.topics && course.topics.length > 0 && (
+          <div className="border-t border-[#E2E6EC] pt-5">
+            <h3 className="text-sm font-semibold text-[#0B1220] mb-3">
+              Key Syllabus Topics
+            </h3>
+            <ul className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              {course.topics.map((topic, idx) => (
+                <li
+                  key={topic}
+                  className="flex items-start gap-2.5 text-sm text-[#334155]"
+                >
+                  <span className="font-mono-num text-xs text-[#A66E12] mt-0.5 shrink-0">
+                    {String(idx + 1).padStart(2, '0')}.
+                  </span>
+                  <span>{topic}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 border-t border-[#E2E6EC] pt-5 text-sm">
           <div>
@@ -156,14 +193,55 @@ export function CourseDetailModal({
           >
             Close
           </button>
-          <button
-            type="button"
-            onClick={() => onEnroll(course.programId, course.title)}
-            className="inline-flex items-center gap-2 rounded-md bg-[#0B1220] px-5 py-2 text-sm font-medium text-white hover:bg-[#1E293B] transition-colors"
-          >
-            Register for {course.title}
-            <ArrowRight className="h-4 w-4" />
-          </button>
+
+          {course.isPaid ? (
+            isUnlocked ? (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenPortal?.();
+                }}
+                className="inline-flex items-center gap-2 rounded-md bg-emerald-700 px-5 py-2 text-sm font-semibold text-white hover:bg-emerald-800 transition-colors"
+              >
+                Open Recorded Classes in User Panel
+                <ArrowRight className="h-4 w-4" />
+              </button>
+            ) : isPending ? (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenPortal?.();
+                }}
+                className="inline-flex items-center gap-2 rounded-md bg-amber-600 px-5 py-2 text-sm font-semibold text-white hover:bg-amber-700 transition-colors"
+              >
+                View Pending Payment
+                <ArrowRight className="h-4 w-4" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onBuy?.(course);
+                }}
+                className="inline-flex items-center gap-2 rounded-md bg-[#C59B27] px-5 py-2 text-sm font-bold text-[#0B192C] hover:bg-[#b58d21] transition-colors"
+              >
+                Buy Batch (৳{course.price || 0})
+                <ArrowRight className="h-4 w-4" />
+              </button>
+            )
+          ) : (
+            <button
+              type="button"
+              onClick={() => onEnroll(course.programId, course.title)}
+              className="inline-flex items-center gap-2 rounded-md bg-[#0B1220] px-5 py-2 text-sm font-medium text-white hover:bg-[#1E293B] transition-colors"
+            >
+              Register for {course.title}
+              <ArrowRight className="h-4 w-4" />
+            </button>
+          )}
         </div>
       </div>
     </ModalShell>
@@ -373,7 +451,7 @@ export function RegisterModal({
               Already Registered for {activeProgram.title}
             </h3>
             <p className="font-bn text-sm text-[#334155] leading-relaxed">
-              এই মোবাইল নম্বর দিয়ে <strong>{activeProgram.title}</strong>-এ ইতিমধ্যেই রেজিস্ট্রেশন করা আছে। তবে অন্য Program (যেমন SSC / HSC / Undergraduate)-এ একই নম্বর দিয়ে আলাদাভাবে রেজিস্ট্রেশন করতে পারবেন।
+              এই মোবাইল নম্বর দিয়ে <strong>{activeProgram.title}</strong>-এ ইতিমধ্যেই রেজিস্ট্রেশন করা আছে।
             </p>
             <div className="mt-3 rounded-md border border-[#D99A26]/40 bg-white px-4 py-3 flex items-center justify-between gap-3">
               <div>
