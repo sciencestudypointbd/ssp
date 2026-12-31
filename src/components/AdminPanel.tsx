@@ -92,6 +92,7 @@ import {
 import { AdminCoursesTab } from './AdminCoursesTab';
 import { AdminExamsTab, AdminPaymentsTab, AdminUsersPanel } from './AdminExtraTabs';
 import { PrintableAdmissionForm, PrintableCertificate } from './AdminPrintViews';
+import { AdminScholarshipTab } from './AdminScholarshipTab';
 import { BUILTIN_SIM_META } from './PresentationPage';
 
 type AdminTab =
@@ -100,6 +101,7 @@ type AdminTab =
   | 'exams'
   | 'registrations'
   | 'courses'
+  | 'scholarship'
   | 'notices'
   | 'presentations'
   | 'notes';
@@ -1043,7 +1045,7 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
                   autoComplete="email"
                   value={loginEmail}
                   onChange={(e) => setLoginEmail(e.target.value)}
-                  placeholder="sciencestudypointbd@gmail.com"
+                  placeholder="nazmulhuda.physics@gmail.com"
                   className="w-full rounded-md border border-[#CBD5E1] px-3.5 py-2.5 text-sm text-[#0B1220] focus:border-[#0B1220] focus:outline-none focus:ring-2 focus:ring-[#D99A26]/30"
                 />
               </div>
@@ -1236,6 +1238,7 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
               { id: 'exams', label: 'Exams & Results', icon: FileText },
               { id: 'registrations', label: 'Registrations & Users', icon: ClipboardList },
               { id: 'courses', label: 'Courses', icon: GraduationCap },
+              { id: 'scholarship', label: 'Scholarship', icon: Award },
               { id: 'notices', label: 'Notices', icon: Bell },
               { id: 'presentations', label: 'Presentations', icon: FileCode2 },
               { id: 'notes', label: 'Notes & Suggestion', icon: BookOpen },
@@ -2824,6 +2827,14 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
             hiddenCourseIds={hiddenCourseIds}
             onRefresh={loadAllData}
             onContentChanged={onContentChanged}
+            flash={flash}
+          />
+        )}
+
+        {/* ==================== TAB: SCHOLARSHIP (STANDALONE) ==================== */}
+        {activeTab === 'scholarship' && (
+          <AdminScholarshipTab
+            signatureUrl={adminSignatureBase64}
             flash={flash}
           />
         )}
