@@ -46,10 +46,8 @@ const ACADEMIC_HIGHLIGHTS = [
 
 export function AboutPage({ mentors, onOpenRegister }: AboutPageProps) {
   const [brokenPhotos, setBrokenPhotos] = useState<Record<string, boolean>>({});
-  const activeMentors = (mentors && mentors.length > 0 ? mentors : DEFAULT_MENTORS).filter(
-    (m) => m.active !== false
-  );
-  const displayMentors = activeMentors.length > 0 ? activeMentors : DEFAULT_MENTORS;
+  const sourceMentors = mentors !== undefined ? mentors : DEFAULT_MENTORS;
+  const displayMentors = sourceMentors.filter((m) => m.active !== false);
 
   return (
     <div className="pb-16">
@@ -113,72 +111,8 @@ export function AboutPage({ mentors, onOpenRegister }: AboutPageProps) {
         </div>
       </section>
 
-      {/* Our Mentors (Synced live from Admin Panel) */}
-      <section className="mx-auto max-w-[1440px] px-4 py-16 sm:px-6 lg:px-8">
-        <div className="flex flex-wrap items-end justify-between gap-4 mb-10">
-          <div className="max-w-2xl">
-            <p className="text-xs font-semibold uppercase tracking-widest text-[#A66E12]">
-              Faculty &amp; Subject Specialists
-            </p>
-            <h2 className="mt-2 font-display text-3xl sm:text-4xl font-semibold text-[#0B1220]">
-              Our Mentors
-            </h2>
-            <p className="mt-2 font-bn text-sm text-[#475569]">
-              অভিজ্ঞ বিষয়ভিত্তিক মেন্টরদের তত্ত্বাবধানে নিয়মিত ক্লাস, প্রশ্ন সমাধান ও পরীক্ষা মূল্যায়ন পরিচালিত হয়।
-            </p>
-          </div>
-          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#64748B]">
-            <ShieldCheck className="h-4 w-4 text-[#A66E12]" />
-            Verified Academic Team
-          </span>
-        </div>
-
-        <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
-          {displayMentors.map((mentor) => (
-            <article
-              key={mentor.id}
-              className="rounded-2xl border border-[#E2E6EC] bg-white p-6 flex flex-col gap-4 transition-colors hover:border-[#0B1220]/25"
-            >
-              <div className="flex items-center gap-4">
-                {mentor.photoBase64 && !brokenPhotos[mentor.id] ? (
-                  <img
-                    src={mentor.photoBase64}
-                    alt={`${mentor.name} — ${mentor.subject} Mentor`}
-                    referrerPolicy="no-referrer"
-                    onError={() =>
-                      setBrokenPhotos((prev) => ({ ...prev, [mentor.id]: true }))
-                    }
-                    className="h-20 w-20 rounded-full object-cover object-top border-2 border-[#D99A26]/40 shrink-0 bg-[#F1F5F9]"
-                  />
-                ) : (
-                  <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-full bg-[#0B1220] text-lg font-display font-semibold text-[#D99A26] border-2 border-[#D99A26]/40">
-                    {mentor.name.slice(0, 2).toUpperCase()}
-                  </div>
-                )}
-                <div className="min-w-0 space-y-1">
-                  <span className="inline-block rounded bg-[#FDF6E7] border border-[#D99A26]/40 px-2 py-0.5 text-[11px] font-semibold text-[#A66E12]">
-                    {mentor.subject}
-                  </span>
-                  <h3 className="font-display text-xl font-semibold text-[#0B1220] leading-snug">
-                    {mentor.name}
-                  </h3>
-                  <p className="text-xs font-medium text-[#475569]">
-                    {mentor.title}
-                  </p>
-                </div>
-              </div>
-              {mentor.bio && (
-                <p className="text-sm leading-relaxed text-[#475569] border-t border-[#E2E6EC] pt-4">
-                  {mentor.bio}
-                </p>
-              )}
-            </article>
-          ))}
-        </div>
-      </section>
-
       {/* Teaching Philosophy */}
-      <section className="border-y border-[#E2E6EC] bg-[#FAF8F3]">
+      <section className="border-b border-[#E2E6EC] bg-[#FAF8F3]">
         <div className="mx-auto max-w-[1440px] px-4 py-16 sm:px-6 lg:px-8">
           <div className="max-w-2xl mb-10">
             <p className="text-xs font-semibold uppercase tracking-widest text-[#A66E12]">
@@ -210,6 +144,72 @@ export function AboutPage({ mentors, onOpenRegister }: AboutPageProps) {
           </div>
         </div>
       </section>
+
+      {/* Our Mentors (Synced live from Admin Panel) */}
+      {displayMentors.length > 0 && (
+        <section className="mx-auto max-w-[1440px] px-4 py-16 sm:px-6 lg:px-8 border-b border-[#E2E6EC]">
+          <div className="flex flex-wrap items-end justify-between gap-4 mb-10">
+            <div className="max-w-2xl">
+              <p className="text-xs font-semibold uppercase tracking-widest text-[#A66E12]">
+                Faculty &amp; Subject Specialists
+              </p>
+              <h2 className="mt-2 font-display text-3xl sm:text-4xl font-semibold text-[#0B1220]">
+                Our Mentors
+              </h2>
+              <p className="mt-2 font-bn text-sm text-[#475569]">
+                অভিজ্ঞ বিষয়ভিত্তিক মেন্টরদের তত্ত্বাবধানে নিয়মিত ক্লাস, প্রশ্ন সমাধান ও পরীক্ষা মূল্যায়ন পরিচালিত হয়।
+              </p>
+            </div>
+            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#64748B]">
+              <ShieldCheck className="h-4 w-4 text-[#A66E12]" />
+              Verified Academic Team
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+            {displayMentors.map((mentor) => (
+              <article
+                key={mentor.id}
+                className="rounded-2xl border border-[#E2E6EC] bg-white p-6 flex flex-col gap-4 transition-colors hover:border-[#0B1220]/25"
+              >
+                <div className="flex items-center gap-4">
+                  {mentor.photoBase64 && !brokenPhotos[mentor.id] ? (
+                    <img
+                      src={mentor.photoBase64}
+                      alt={`${mentor.name} — ${mentor.subject} Mentor`}
+                      referrerPolicy="no-referrer"
+                      onError={() =>
+                        setBrokenPhotos((prev) => ({ ...prev, [mentor.id]: true }))
+                      }
+                      className="h-20 w-20 rounded-full object-cover object-top border-2 border-[#D99A26]/40 shrink-0 bg-[#F1F5F9]"
+                    />
+                  ) : (
+                    <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-full bg-[#0B1220] text-lg font-display font-semibold text-[#D99A26] border-2 border-[#D99A26]/40">
+                      {mentor.name.slice(0, 2).toUpperCase()}
+                    </div>
+                  )}
+                  <div className="min-w-0 space-y-1">
+                    <span className="inline-block rounded bg-[#FDF6E7] border border-[#D99A26]/40 px-2 py-0.5 text-[11px] font-semibold text-[#A66E12]">
+                      {mentor.subject}
+                    </span>
+                    <h3 className="font-display text-xl font-semibold text-[#0B1220] leading-snug">
+                      {mentor.name}
+                    </h3>
+                    <p className="text-xs font-medium text-[#475569]">
+                      {mentor.title}
+                    </p>
+                  </div>
+                </div>
+                {mentor.bio && (
+                  <p className="text-sm leading-relaxed text-[#475569] border-t border-[#E2E6EC] pt-4">
+                    {mentor.bio}
+                  </p>
+                )}
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Founder Academic Profile */}
       <section className="mx-auto max-w-[1440px] px-4 py-14 sm:px-6 lg:px-8">
