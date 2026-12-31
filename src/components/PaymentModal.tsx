@@ -138,7 +138,12 @@ export function PaymentModal({
         <div className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-[#E2E6EC] bg-white px-6 py-4">
           <div>
             <p className="text-[11px] font-semibold uppercase tracking-wide text-[#A66E12]">
-              Manual Payment · {targetType === 'note' ? 'PDF Note' : 'Exam Course'}
+              Manual Payment ·{' '}
+              {targetType === 'note'
+                ? 'PDF Note'
+                : targetType === 'course'
+                ? 'Course Batch'
+                : 'Exam Course'}
             </p>
             <h2 className="font-display text-xl sm:text-2xl font-semibold text-[#0B1220]">
               {targetTitle}
