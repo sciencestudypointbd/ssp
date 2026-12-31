@@ -411,7 +411,7 @@ export function UserPanel({
               Student Portal · {SITE_INFO.shortName}
             </p>
             <h1 className="font-display text-3xl sm:text-4xl font-semibold text-[#0B1220]">
-              Sign in
+              Student's Profile
             </h1>
             <p className="font-bn text-sm text-[#475569]">
               পেইড PDF, পেমেন্ট স্ট্যাটাস এবং পরীক্ষার রেজাল্ট দেখতে লগইন করুন। প্রতিটি অ্যাকাউন্ট একসাথে শুধু ১টি ডিভাইসেই ব্যবহার করা যাবে।
