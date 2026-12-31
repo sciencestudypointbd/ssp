@@ -81,6 +81,7 @@ export function AdminScholarshipTab({
     applicationOpen: true,
     startDate: '',
     endDate: '',
+    examDate: '',
   });
   const [savingSettings, setSavingSettings] = useState(false);
   const [fees, setFees] = useState<Record<ScholarshipClass, ScholarshipClassFee>>(
@@ -361,6 +362,91 @@ export function AdminScholarshipTab({
         >
           Refresh
         </button>
+      </div>
+
+      {/* Prominent Application Window & Exam Date Bar (Always visible under sub-tabs) */}
+      <div className="rounded-xl border border-[#E2E6EC] bg-[#FAF8F3] px-4 py-3.5">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          {/* Left: Apply Open/Close + Start Date + End Date */}
+          <div className="flex flex-wrap items-end gap-3">
+            <div>
+              <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-[#64748B]">
+                Scholarship Apply
+              </label>
+              <label className="inline-flex h-[34px] items-center gap-2 rounded-md border border-[#CBD5E1] bg-white px-3 text-xs font-semibold cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={settings.applicationOpen}
+                  onChange={(e) =>
+                    setSettings((prev) => ({ ...prev, applicationOpen: e.target.checked }))
+                  }
+                  className="h-3.5 w-3.5 accent-[#0B192C]"
+                />
+                <span className={settings.applicationOpen ? 'text-emerald-700' : 'text-red-700'}>
+                  {settings.applicationOpen ? 'OPEN (চালু)' : 'CLOSED (বন্ধ)'}
+                </span>
+              </label>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-[#64748B]">
+                Start Date (শুরু)
+              </label>
+              <input
+                type="date"
+                value={settings.startDate}
+                onChange={(e) =>
+                  setSettings((prev) => ({ ...prev, startDate: e.target.value }))
+                }
+                className="h-[34px] rounded-md border border-[#CBD5E1] bg-white px-2.5 text-xs"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-[#64748B]">
+                End Date (শেষ)
+              </label>
+              <input
+                type="date"
+                value={settings.endDate}
+                onChange={(e) =>
+                  setSettings((prev) => ({ ...prev, endDate: e.target.value }))
+                }
+                className="h-[34px] rounded-md border border-[#CBD5E1] bg-white px-2.5 text-xs"
+              />
+            </div>
+          </div>
+
+          {/* Right: Exam Date + Save button */}
+          <div className="flex flex-wrap items-end gap-3">
+            <div>
+              <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-[#A66E12]">
+                Exam Date (পরীক্ষার তারিখ)
+              </label>
+              <input
+                type="date"
+                value={settings.examDate || ''}
+                onChange={(e) =>
+                  setSettings((prev) => ({ ...prev, examDate: e.target.value }))
+                }
+                className="h-[34px] rounded-md border border-[#D99A26]/70 bg-white px-2.5 text-xs font-medium text-[#0B192C]"
+              />
+            </div>
+
+            <button
+              type="button"
+              disabled={savingSettings}
+              onClick={handleSaveSettings}
+              className="inline-flex h-[34px] items-center gap-1.5 rounded-md bg-[#0B192C] px-4 text-xs font-semibold text-white hover:bg-[#132947] disabled:opacity-60"
+            >
+              <Save className="h-3.5 w-3.5 text-[#C59B27]" />
+              {savingSettings ? 'Saving...' : 'Save Dates'}
+            </button>
+          </div>
+        </div>
+        <p className="mt-2 font-bn text-[11px] text-[#64748B]">
+          আবেদন বন্ধ (Closed) থাকলে ব্যক্তিগত আবেদন বন্ধ থাকবে এবং প্রতিষ্ঠানগুলো Draft সেভ করতে পারবে। <strong>Exam Date</strong> সেভ করলে সকল শিক্ষার্থীর Admit Card-এ স্বয়ংক্রিয়ভাবে বসে যাবে।
+        </p>
       </div>
 
       {loading ? (
@@ -917,71 +1003,6 @@ export function AdminScholarshipTab({
                 </table>
               </div>
 
-              {/* Application Open / Close & Schedule Settings */}
-              <div className="border-t border-[#E2E6EC] bg-[#FAF8F3] p-5 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <h3 className="font-display text-lg font-semibold text-[#0B192C] flex items-center gap-2">
-                      <Calendar className="h-4 w-4 text-[#A66E12]" />
-                      Scholarship Application Window
-                    </h3>
-                    <p className="font-bn text-xs text-[#64748B]">
-                      চালু (Open) থাকলে ব্যক্তিগত শিক্ষার্থীরা আবেদন ও প্রতিষ্ঠানগুলো Draft পাঠাতে পারবে। বন্ধ থাকলে প্রতিষ্ঠান শুধু Draft সেভ করে রাখতে পারবে।
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={savingSettings}
-                    onClick={handleSaveSettings}
-                    className="inline-flex items-center gap-1.5 rounded-md bg-[#0B192C] px-4 py-2 text-xs font-semibold text-white disabled:opacity-60"
-                  >
-                    <Save className="h-3.5 w-3.5 text-[#C59B27]" />
-                    {savingSettings ? 'Saving...' : 'Save Window Settings'}
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                  <label className="flex items-center gap-2.5 rounded-lg border border-[#CBD5E1] bg-white px-3.5 py-2.5 text-xs font-semibold cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={settings.applicationOpen}
-                      onChange={(e) =>
-                        setSettings((prev) => ({ ...prev, applicationOpen: e.target.checked }))
-                      }
-                      className="h-4 w-4 accent-[#0B192C]"
-                    />
-                    <span className={settings.applicationOpen ? 'text-emerald-800' : 'text-red-700'}>
-                      {settings.applicationOpen ? 'Application OPEN (চালু)' : 'Application CLOSED (বন্ধ)'}
-                    </span>
-                  </label>
-                  <div>
-                    <label className="mb-1 block text-[11px] font-medium text-[#475569]">
-                      Start Date (কবে শুরু)
-                    </label>
-                    <input
-                      type="date"
-                      value={settings.startDate}
-                      onChange={(e) =>
-                        setSettings((prev) => ({ ...prev, startDate: e.target.value }))
-                      }
-                      className="w-full rounded-md border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-1 block text-[11px] font-medium text-[#475569]">
-                      End Date (কবে শেষ)
-                    </label>
-                    <input
-                      type="date"
-                      value={settings.endDate}
-                      onChange={(e) =>
-                        setSettings((prev) => ({ ...prev, endDate: e.target.value }))
-                      }
-                      className="w-full rounded-md border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs"
-                    />
-                  </div>
-                </div>
-              </div>
             </div>
           )}
 
@@ -1426,6 +1447,7 @@ export function AdminScholarshipTab({
           students={printModal.students}
           title={printModal.title}
           signatureUrl={signatureUrl}
+          examDate={settings.examDate}
           onClose={() => setPrintModal(null)}
         />
       )}
