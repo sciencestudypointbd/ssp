@@ -191,7 +191,11 @@ export function AdminPaymentsTab({
                   <td className="px-4 py-3.5">
                     <p className="font-semibold text-[#0B1220]">{p.targetTitle}</p>
                     <p className="text-[11px] text-[#64748B]">
-                      {p.targetType === 'note' ? 'PDF Note' : 'Exam Course'}
+                      {p.targetType === 'note'
+                        ? 'PDF Note'
+                        : p.targetType === 'course'
+                        ? 'Course Batch'
+                        : 'Exam Course'}
                       {p.studentClass && p.studentClass !== 'All'
                         ? ` · ${p.studentClass} ${p.subject || ''}`
                         : ''}
@@ -1626,7 +1630,7 @@ export function AdminUsersPanel({ users, onRefresh, flash }: AdminUsersPanelProp
             User Panel Accounts &amp; Single-Device Lock ({users.length})
           </h3>
           <p className="font-bn text-[11px] text-[#64748B]">
-            কোনো শিক্ষার্থী ফোন হারালে বা অন্য ডিভাইসে লগইন করতে আটকে গেলে Reset Device ক্লিক করুন।
+            অন্য ডিভাইসে লগইন করলে আগের ডিভাইস অটো লগআউট হয়। চাইলে এখান থেকেও যেকোনো শিক্ষার্থীর সেশন রিসেট করতে পারবেন।
           </p>
         </div>
       </div>
