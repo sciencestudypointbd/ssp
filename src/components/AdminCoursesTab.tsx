@@ -1,20 +1,40 @@
 import {
+  ArrowDown,
+  ArrowUp,
+  Bell,
   BookOpen,
+  ExternalLink,
   Loader2,
   Pencil,
+  Pin,
+  PlayCircle,
   Plus,
   RotateCcw,
+  Save,
   Trash2,
   X,
 } from 'lucide-react';
-import { FormEvent, useMemo, useState } from 'react';
-import { CourseItem, ProgramId, PROGRAMS } from '../data/siteData';
+import { FormEvent, useEffect, useMemo, useState } from 'react';
+import {
+  CourseItem,
+  CourseNoticeItem,
+  ProgramId,
+  PROGRAMS,
+  RecordedClassItem,
+} from '../data/siteData';
 import { mergeCoursesWithDefaults } from '../lib/contentStore';
 import {
   deleteCourseInFirestore,
   saveCourseInFirestore,
   updateSiteConfigInFirestore,
 } from '../lib/firebaseService';
+import {
+  deleteCourseNoticeByAdmin,
+  fetchCourseNotices,
+  fetchProtectedCourseAsset,
+  saveCourseNoticeByAdmin,
+  saveProtectedCourseAssetByAdmin,
+} from '../lib/platformService';
 
 interface AdminCoursesTabProps {
   remoteCourses: CourseItem[];
@@ -29,6 +49,14 @@ const PROGRAM_OPTIONS = PROGRAMS.map((p) => ({
   title: p.title,
 }));
 
+function todayShort(): string {
+  return new Date().toLocaleDateString('en-GB', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
 export function AdminCoursesTab({
   remoteCourses,
   hiddenCourseIds,
@@ -36,9 +64,14 @@ export function AdminCoursesTab({
   onContentChanged,
   flash,
 }: AdminCoursesTabProps) {
+  const [subTab, setSubTab] = useState<'courses' | 'notices'>('courses');
+
+  // Courses CRUD state
   const [filterProgram, setFilterProgram] = useState<'all' | ProgramId>('all');
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [programId, setProgramId] = useState<ProgramId>('hsc');
+  const [programId, setProgramId] = useState<ProgramId>('ssc');
+  const [subject, setSubject] = useState('');
+  const [batchName, setBatchName] = useState('Batch 01');
   const [title, setTitle] = useState('');
   const [bnTitle, setBnTitle] = useState('');
   const [code, setCode] = useState('');
@@ -47,9 +80,31 @@ export function AdminCoursesTab({
   const [topicsText, setTopicsText] = useState('');
   const [focus, setFocus] = useState('');
   const [medium, setMedium] = useState('Bangla & English');
+  const [isPaid, setIsPaid] = useState(false);
+  const [price, setPrice] = useState<number>(0);
+  const [pinned, setPinned] = useState(false);
   const [saving, setSaving] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [busyDeleteId, setBusyDeleteId] = useState<string | null>(null);
+
+  // Recorded Classes editor modal state
+  const [recordingCourse, setRecordingCourse] = useState<CourseItem | null>(null);
+  const [recordings, setRecordings] = useState<RecordedClassItem[]>([]);
+  const [loadingRecordings, setLoadingRecordings] = useState(false);
+  const [savingRecordings, setSavingRecordings] = useState(false);
+  const [newRecTitle, setNewRecTitle] = useState('');
+  const [newRecUrl, setNewRecUrl] = useState('');
+
+  // Batch Notices state (completely separate from general site Notices)
+  const [batchNotices, setBatchNotices] = useState<CourseNoticeItem[]>([]);
+  const [loadingNotices, setLoadingNotices] = useState(false);
+  const [noticeEditingId, setNoticeEditingId] = useState<string | null>(null);
+  const [noticeCourseId, setNoticeCourseId] = useState('');
+  const [noticeTitle, setNoticeTitle] = useState('');
+  const [noticeBody, setNoticeBody] = useState('');
+  const [noticePinned, setNoticePinned] = useState(false);
+  const [savingNotice, setSavingNotice] = useState(false);
+  const [confirmDeleteNoticeId, setConfirmDeleteNoticeId] = useState<string | null>(null);
 
   const defaultCourseIds = useMemo(() => {
     const ids = new Set<string>();
@@ -62,6 +117,12 @@ export function AdminCoursesTab({
     [remoteCourses, hiddenCourseIds]
   );
 
+  const allCoursesFlat = useMemo(() => {
+    const list: CourseItem[] = [];
+    mergedPrograms.forEach((p) => p.courses.forEach((c) => list.push(c)));
+    return list;
+  }, [mergedPrograms]);
+
   const visibleCourses = useMemo(() => {
     const list: CourseItem[] = [];
     mergedPrograms.forEach((p) => {
@@ -72,9 +133,33 @@ export function AdminCoursesTab({
     return list;
   }, [filterProgram, mergedPrograms]);
 
+  const loadBatchNotices = async () => {
+    setLoadingNotices(true);
+    try {
+      const list = await fetchCourseNotices();
+      setBatchNotices(list);
+    } finally {
+      setLoadingNotices(false);
+    }
+  };
+
+  useEffect(() => {
+    if (subTab === 'notices') {
+      loadBatchNotices();
+    }
+  }, [subTab]);
+
+  useEffect(() => {
+    if (!noticeCourseId && allCoursesFlat.length > 0) {
+      setNoticeCourseId(allCoursesFlat[0].id);
+    }
+  }, [allCoursesFlat, noticeCourseId]);
+
   const resetForm = () => {
     setEditingId(null);
-    setProgramId('hsc');
+    setProgramId('ssc');
+    setSubject('');
+    setBatchName('Batch 01');
     setTitle('');
     setBnTitle('');
     setCode('');
@@ -83,11 +168,16 @@ export function AdminCoursesTab({
     setTopicsText('');
     setFocus('');
     setMedium('Bangla & English');
+    setIsPaid(false);
+    setPrice(0);
+    setPinned(false);
   };
 
   const handleEdit = (course: CourseItem) => {
     setEditingId(course.id);
     setProgramId(course.programId);
+    setSubject(course.subject || '');
+    setBatchName(course.batchName || 'Batch 01');
     setTitle(course.title);
     setBnTitle(course.bnTitle || '');
     setCode(course.code || '');
@@ -96,7 +186,33 @@ export function AdminCoursesTab({
     setTopicsText((course.topics || []).join('\n'));
     setFocus(course.focus || '');
     setMedium(course.medium || 'Bangla & English');
+    setIsPaid(Boolean(course.isPaid));
+    setPrice(Number(course.price || 0));
+    setPinned(Boolean(course.pinned));
+    setSubTab('courses');
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleTogglePin = async (course: CourseItem) => {
+    try {
+      await saveCourseInFirestore(
+        {
+          ...course,
+          pinned: !course.pinned,
+        },
+        course.id
+      );
+      await onRefresh();
+      onContentChanged?.();
+      flash(
+        'success',
+        !course.pinned
+          ? `"${course.title}" পিন করা হয়েছে।`
+          : `"${course.title}" আনপিন করা হয়েছে।`
+      );
+    } catch (err) {
+      flash('error', err instanceof Error ? err.message : 'পিন আপডেট করা যায়নি।');
+    }
   };
 
   const handleSubmit = async (e: FormEvent) => {
@@ -105,7 +221,8 @@ export function AdminCoursesTab({
       flash('error', 'Course Title লিখুন।');
       return;
     }
-    const programMeta = PROGRAM_OPTIONS.find((p) => p.id === programId) || PROGRAM_OPTIONS[0];
+    const programMeta =
+      PROGRAM_OPTIONS.find((p) => p.id === programId) || PROGRAM_OPTIONS[0];
     const topics = topicsText
       .split('\n')
       .map((line) => line.trim())
@@ -117,19 +234,23 @@ export function AdminCoursesTab({
         {
           programId,
           programTitle: programMeta.title,
+          subject: subject.trim() || title.trim(),
+          batchName: batchName.trim() || 'Batch 01',
           title: title.trim(),
           bnTitle: (bnTitle || title).trim(),
-          code: code.trim() || `${programId.toUpperCase()}-COURSE`,
+          code: code.trim() || `${programId.toUpperCase()}-BATCH`,
           summary: summary.trim() || `${title.trim()} program module.`,
           bnSummary: (bnSummary || summary).trim(),
           topics,
           focus: focus.trim() || 'Concept clarity & structured problem solving',
           medium: medium.trim() || 'Bangla & English',
+          isPaid,
+          price: isPaid ? Math.max(0, Number(price || 0)) : 0,
+          pinned,
         },
         editingId || undefined
       );
 
-      // If editing a previously hidden default course, unhide it
       if (editingId && hiddenCourseIds.includes(editingId)) {
         await updateSiteConfigInFirestore({
           hiddenCourseIds: hiddenCourseIds.filter((id) => id !== editingId),
@@ -156,7 +277,6 @@ export function AdminCoursesTab({
     setBusyDeleteId(course.id);
     try {
       if (defaultCourseIds.has(course.id)) {
-        // Hide default course AND remove any override doc if one exists
         const nextHidden = Array.from(new Set([...hiddenCourseIds, course.id]));
         await updateSiteConfigInFirestore({ hiddenCourseIds: nextHidden });
         await deleteCourseInFirestore(course.id).catch(() => {});
@@ -189,316 +309,930 @@ export function AdminCoursesTab({
     }
   };
 
+  /* ==================== RECORDED CLASSES MODAL ==================== */
+
+  const openRecordingsModal = async (course: CourseItem) => {
+    setRecordingCourse(course);
+    setNewRecTitle('');
+    setNewRecUrl('');
+    setLoadingRecordings(true);
+    try {
+      const asset = await fetchProtectedCourseAsset(course.id);
+      const list = (asset?.recordedClasses || []).sort(
+        (a, b) => (a.order || 0) - (b.order || 0)
+      );
+      setRecordings(list);
+    } finally {
+      setLoadingRecordings(false);
+    }
+  };
+
+  const handleAddRecording = () => {
+    const t = newRecTitle.trim();
+    const u = newRecUrl.trim();
+    if (!t || !u) {
+      flash('error', 'ক্লাসের শিরোনাম এবং YouTube / Google Drive লিংক দিন।');
+      return;
+    }
+    setRecordings((prev) => [
+      ...prev,
+      {
+        id: `rec_${Date.now()}`,
+        order: prev.length + 1,
+        title: t,
+        url: u.startsWith('http') ? u : `https://${u}`,
+        addedAt: todayShort(),
+      },
+    ]);
+    setNewRecTitle('');
+    setNewRecUrl('');
+  };
+
+  const moveRecording = (idx: number, dir: -1 | 1) => {
+    const target = idx + dir;
+    if (target < 0 || target >= recordings.length) return;
+    setRecordings((prev) => {
+      const copy = [...prev];
+      const [item] = copy.splice(idx, 1);
+      copy.splice(target, 0, item);
+      return copy.map((r, i) => ({ ...r, order: i + 1 }));
+    });
+  };
+
+  const handleSaveRecordings = async () => {
+    if (!recordingCourse) return;
+    setSavingRecordings(true);
+    try {
+      await saveProtectedCourseAssetByAdmin({
+        courseId: recordingCourse.id,
+        recordedClasses: recordings,
+      });
+      flash(
+        'success',
+        `"${recordingCourse.title}" ব্যাচের ${recordings.length}টি রেকর্ড ক্লাস লিংক সংরক্ষিত হয়েছে।`
+      );
+      setRecordingCourse(null);
+    } catch (err) {
+      flash(
+        'error',
+        err instanceof Error ? err.message : 'রেকর্ড ক্লাস সংরক্ষণ করা যায়নি।'
+      );
+    } finally {
+      setSavingRecordings(false);
+    }
+  };
+
+  /* ==================== BATCH NOTICES ==================== */
+
+  const resetNoticeForm = () => {
+    setNoticeEditingId(null);
+    setNoticeTitle('');
+    setNoticeBody('');
+    setNoticePinned(false);
+  };
+
+  const handleNoticeSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!noticeCourseId) {
+      flash('error', 'প্রথমে একটি ব্যাচ নির্বাচন করুন।');
+      return;
+    }
+    if (!noticeTitle.trim() || !noticeBody.trim()) {
+      flash('error', 'নোটিশের শিরোনাম ও বিবরণ লিখুন।');
+      return;
+    }
+    const course = allCoursesFlat.find((c) => c.id === noticeCourseId);
+    if (!course) {
+      flash('error', 'নির্বাচিত ব্যাচটি পাওয়া যায়নি।');
+      return;
+    }
+    setSavingNotice(true);
+    try {
+      await saveCourseNoticeByAdmin(
+        {
+          courseId: course.id,
+          courseTitle: course.title,
+          batchName: course.batchName || 'Batch 01',
+          title: noticeTitle.trim(),
+          contentBn: noticeBody.trim(),
+          date: todayShort(),
+          pinned: noticePinned,
+        },
+        noticeEditingId || undefined
+      );
+      flash(
+        'success',
+        noticeEditingId
+          ? 'ব্যাচ নোটিশ আপডেট হয়েছে।'
+          : `"${course.title} (${course.batchName || 'Batch 01'})" ব্যাচের জন্য নোটিশ প্রকাশিত হয়েছে।`
+      );
+      resetNoticeForm();
+      await loadBatchNotices();
+    } catch (err) {
+      flash('error', err instanceof Error ? err.message : 'নোটিশ সেভ করা যায়নি।');
+    } finally {
+      setSavingNotice(false);
+    }
+  };
+
+  const handleDeleteNotice = async (id: string) => {
+    try {
+      await deleteCourseNoticeByAdmin(id);
+      setConfirmDeleteNoticeId(null);
+      if (noticeEditingId === id) resetNoticeForm();
+      await loadBatchNotices();
+      flash('success', 'ব্যাচ নোটিশ ডিলিট করা হয়েছে।');
+    } catch (err) {
+      flash('error', err instanceof Error ? err.message : 'ডিলিট করা যায়নি।');
+    }
+  };
+
   return (
-    <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
-      {/* Left: Create / Edit Course Form */}
-      <form
-        onSubmit={handleSubmit}
-        className="lg:col-span-5 rounded-xl border border-[#E2E6EC] bg-white p-6 space-y-4"
-      >
-        <div className="flex items-start justify-between gap-2 border-b border-[#E2E6EC] pb-3">
-          <div>
-            <h2 className="font-display text-xl font-semibold text-[#0B1220]">
-              {editingId ? 'Edit Course' : 'Add New Course'}
-            </h2>
-            <p className="font-bn text-xs text-[#64748B]">
-              {editingId
-                ? 'ডিফল্ট বা কাস্টম কোর্সের তথ্য সংশোধন করুন।'
-                : 'SSC, HSC বা Undergraduate প্রোগ্রামে নতুন কোর্স যোগ করুন।'}
-            </p>
-          </div>
-          {editingId && (
-            <button
-              type="button"
-              onClick={resetForm}
-              className="rounded-md p-1.5 text-[#64748B] hover:bg-[#F1F5F9]"
-              aria-label="Cancel edit"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          )}
-        </div>
+    <div className="space-y-5">
+      {/* Inner Sub-Tabs inside Courses Tab */}
+      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[#E2E6EC] bg-white p-1.5 w-fit">
+        <button
+          type="button"
+          onClick={() => setSubTab('courses')}
+          className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs sm:text-sm font-semibold transition-colors ${
+            subTab === 'courses'
+              ? 'bg-[#0B192C] text-white'
+              : 'text-[#475569] hover:bg-[#F1F5F9]'
+          }`}
+        >
+          <BookOpen className="h-4 w-4 text-[#C59B27]" />
+          Courses &amp; Batches ({allCoursesFlat.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setSubTab('notices')}
+          className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs sm:text-sm font-semibold transition-colors ${
+            subTab === 'notices'
+              ? 'bg-[#0B192C] text-white'
+              : 'text-[#475569] hover:bg-[#F1F5F9]'
+          }`}
+        >
+          <Bell className="h-4 w-4 text-[#C59B27]" />
+          Batch Notices ({batchNotices.length})
+        </button>
+      </div>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div>
-            <label className="mb-1 block text-xs font-medium text-[#0B1220]">
-              Program *
-            </label>
-            <select
-              value={programId}
-              onChange={(e) => setProgramId(e.target.value as ProgramId)}
-              className="w-full rounded-md border border-[#CBD5E1] bg-white px-3 py-2 text-sm focus:border-[#0B1220] focus:outline-none"
-            >
-              {PROGRAM_OPTIONS.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.title}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-medium text-[#0B1220]">
-              Course Code
-            </label>
-            <input
-              type="text"
-              value={code}
-              onChange={(e) => setCode(e.target.value)}
-              placeholder="e.g. HSC-PHY-1"
-              className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 font-mono-num text-sm focus:border-[#0B1220] focus:outline-none"
-            />
-          </div>
-        </div>
-
-        <div>
-          <label className="mb-1 block text-xs font-medium text-[#0B1220]">
-            Course Title (English) *
-          </label>
-          <input
-            type="text"
-            required
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            placeholder="e.g. Physics 1st Paper"
-            className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 text-sm focus:border-[#0B1220] focus:outline-none"
-          />
-        </div>
-
-        <div>
-          <label className="mb-1 block text-xs font-medium text-[#0B1220]">
-            Course Title (Bangla)
-          </label>
-          <input
-            type="text"
-            value={bnTitle}
-            onChange={(e) => setBnTitle(e.target.value)}
-            placeholder="যেমন: পদার্থবিজ্ঞান ১ম পত্র"
-            className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 font-bn text-sm focus:border-[#0B1220] focus:outline-none"
-          />
-        </div>
-
-        <div>
-          <label className="mb-1 block text-xs font-medium text-[#0B1220]">
-            Summary (English)
-          </label>
-          <textarea
-            rows={2}
-            value={summary}
-            onChange={(e) => setSummary(e.target.value)}
-            placeholder="Short overview of this course..."
-            className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 text-sm focus:border-[#0B1220] focus:outline-none resize-none"
-          />
-        </div>
-
-        <div>
-          <label className="mb-1 block text-xs font-medium text-[#0B1220]">
-            Summary (Bangla)
-          </label>
-          <textarea
-            rows={2}
-            value={bnSummary}
-            onChange={(e) => setBnSummary(e.target.value)}
-            placeholder="কোর্সটির সংক্ষিপ্ত বাংলা বিবরণ..."
-            className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 font-bn text-sm focus:border-[#0B1220] focus:outline-none resize-none"
-          />
-        </div>
-
-        <div>
-          <label className="mb-1 block text-xs font-medium text-[#0B1220]">
-            Key Topics / Chapters (প্রতি লাইনে একটি)
-          </label>
-          <textarea
-            rows={4}
-            value={topicsText}
-            onChange={(e) => setTopicsText(e.target.value)}
-            placeholder={'Vector & Calculus\nNewtonian Mechanics\nWork, Energy & Power'}
-            className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 font-bn text-sm focus:border-[#0B1220] focus:outline-none"
-          />
-        </div>
-
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div>
-            <label className="mb-1 block text-xs font-medium text-[#0B1220]">
-              Focus
-            </label>
-            <input
-              type="text"
-              value={focus}
-              onChange={(e) => setFocus(e.target.value)}
-              placeholder="Board & Admission"
-              className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 text-sm focus:border-[#0B1220] focus:outline-none"
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-[#0B1220]">
-              Medium
-            </label>
-            <input
-              type="text"
-              value={medium}
-              onChange={(e) => setMedium(e.target.value)}
-              placeholder="Bangla & English"
-              className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 text-sm focus:border-[#0B1220] focus:outline-none"
-            />
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2 pt-2">
-          <button
-            type="submit"
-            disabled={saving}
-            className="flex-1 inline-flex items-center justify-center gap-2 rounded-md bg-[#0B1220] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#1E293B] disabled:opacity-60"
+      {/* ==================== SUB-TAB 1: COURSES & BATCHES ==================== */}
+      {subTab === 'courses' && (
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
+          {/* Left: Create / Edit Course Batch Form */}
+          <form
+            onSubmit={handleSubmit}
+            className="lg:col-span-5 rounded-xl border border-[#E2E6EC] bg-white p-6 space-y-4"
           >
-            {saving ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
+            <div className="flex items-start justify-between gap-2 border-b border-[#E2E6EC] pb-3">
+              <div>
+                <h2 className="font-display text-xl font-semibold text-[#0B192C]">
+                  {editingId ? 'Edit Course / Batch' : 'Add New Course / Batch'}
+                </h2>
+                <p className="font-bn text-xs text-[#64748B]">
+                  Class → Subject → Batch ও পেইড মূল্য নির্ধারণ করুন।
+                </p>
+              </div>
+              {editingId && (
+                <button
+                  type="button"
+                  onClick={resetForm}
+                  className="rounded-md p-1.5 text-[#64748B] hover:bg-[#F1F5F9]"
+                  aria-label="Cancel edit"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-[#0B192C]">
+                  Class / Program *
+                </label>
+                <select
+                  value={programId}
+                  onChange={(e) => setProgramId(e.target.value as ProgramId)}
+                  className="w-full rounded-md border border-[#CBD5E1] bg-white px-3 py-2 text-sm focus:border-[#0B192C] focus:outline-none"
+                >
+                  {PROGRAM_OPTIONS.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.title}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-medium text-[#0B192C]">
+                  Batch Name *
+                </label>
+                <input
+                  type="text"
+                  value={batchName}
+                  onChange={(e) => setBatchName(e.target.value)}
+                  placeholder="e.g. Batch 01"
+                  className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 text-sm focus:border-[#0B192C] focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-[#0B192C]">
+                  Subject *
+                </label>
+                <input
+                  type="text"
+                  value={subject}
+                  onChange={(e) => setSubject(e.target.value)}
+                  placeholder="e.g. Physics"
+                  className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 text-sm focus:border-[#0B192C] focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-[#0B192C]">
+                  Course Code
+                </label>
+                <input
+                  type="text"
+                  value={code}
+                  onChange={(e) => setCode(e.target.value)}
+                  placeholder="e.g. SSC-PHY-B01"
+                  className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 font-mono-num text-sm focus:border-[#0B192C] focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[#0B192C]">
+                Course Title (English) *
+              </label>
+              <input
+                type="text"
+                required
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="e.g. Physics 1st Paper (Batch 01)"
+                className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 text-sm focus:border-[#0B192C] focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[#0B192C]">
+                Course Title (Bangla)
+              </label>
+              <input
+                type="text"
+                value={bnTitle}
+                onChange={(e) => setBnTitle(e.target.value)}
+                placeholder="যেমন: পদার্থবিজ্ঞান ১ম পত্র — ব্যাচ ০১"
+                className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 font-bn text-sm focus:border-[#0B192C] focus:outline-none"
+              />
+            </div>
+
+            {/* Paid & Pin Controls */}
+            <div className="rounded-lg border border-[#E2E6EC] bg-[#FAF8F3] p-3.5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-[#0B192C]">
+                  <input
+                    type="checkbox"
+                    checked={isPaid}
+                    onChange={(e) => setIsPaid(e.target.checked)}
+                    className="h-4 w-4 accent-[#0B192C]"
+                  />
+                  Paid Batch Course (পেইড ব্যাচ)
+                </label>
+
+                <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-[#A66E12]">
+                  <input
+                    type="checkbox"
+                    checked={pinned}
+                    onChange={(e) => setPinned(e.target.checked)}
+                    className="h-4 w-4 accent-[#C59B27]"
+                  />
+                  <Pin className="h-3.5 w-3.5" />
+                  Pin to Top
+                </label>
+              </div>
+
+              {isPaid && (
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[#0B192C]">
+                    Batch Price / Cost (৳ BDT) *
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={price}
+                    onChange={(e) => setPrice(Number(e.target.value) || 0)}
+                    placeholder="e.g. 1200"
+                    className="w-full rounded-md border border-[#CBD5E1] bg-white px-3 py-2 font-mono-num text-sm focus:border-[#0B192C] focus:outline-none"
+                  />
+                </div>
+              )}
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[#0B192C]">
+                Summary (English)
+              </label>
+              <textarea
+                rows={2}
+                value={summary}
+                onChange={(e) => setSummary(e.target.value)}
+                placeholder="Short overview of this batch..."
+                className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 text-sm focus:border-[#0B192C] focus:outline-none resize-none"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[#0B192C]">
+                Summary (Bangla)
+              </label>
+              <textarea
+                rows={2}
+                value={bnSummary}
+                onChange={(e) => setBnSummary(e.target.value)}
+                placeholder="ব্যাচটির সংক্ষিপ্ত বাংলা বিবরণ..."
+                className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 font-bn text-sm focus:border-[#0B192C] focus:outline-none resize-none"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[#0B192C]">
+                Key Topics / Chapters (প্রতি লাইনে একটি)
+              </label>
+              <textarea
+                rows={3}
+                value={topicsText}
+                onChange={(e) => setTopicsText(e.target.value)}
+                placeholder={'Vector & Calculus\nNewtonian Mechanics\nWork, Energy & Power'}
+                className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 font-bn text-sm focus:border-[#0B192C] focus:outline-none"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-[#0B192C]">
+                  Focus
+                </label>
+                <input
+                  type="text"
+                  value={focus}
+                  onChange={(e) => setFocus(e.target.value)}
+                  placeholder="Board & Admission"
+                  className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 text-sm focus:border-[#0B192C] focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-[#0B192C]">
+                  Medium
+                </label>
+                <input
+                  type="text"
+                  value={medium}
+                  onChange={(e) => setMedium(e.target.value)}
+                  placeholder="Bangla & English"
+                  className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 text-sm focus:border-[#0B192C] focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 pt-2">
+              <button
+                type="submit"
+                disabled={saving}
+                className="flex-1 inline-flex items-center justify-center gap-2 rounded-md bg-[#0B192C] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#132947] disabled:opacity-60"
+              >
+                {saving ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Plus className="h-4 w-4 text-[#C59B27]" />
+                )}
+                {editingId ? 'Update Course' : 'Add Course / Batch'}
+              </button>
+              {editingId && (
+                <button
+                  type="button"
+                  onClick={resetForm}
+                  className="rounded-md border border-[#CBD5E1] px-4 py-2.5 text-sm text-[#475569] hover:bg-[#F8F9FB]"
+                >
+                  Cancel
+                </button>
+              )}
+            </div>
+          </form>
+
+          {/* Right: All Courses & Batches List */}
+          <div className="lg:col-span-7 rounded-xl border border-[#E2E6EC] bg-white overflow-hidden">
+            <div className="border-b border-[#E2E6EC] p-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h2 className="font-display text-xl font-semibold text-[#0B192C] flex items-center gap-2">
+                  <BookOpen className="h-4.5 w-4.5 text-[#A66E12]" />
+                  Manage Courses &amp; Batches ({visibleCourses.length})
+                </h2>
+                <p className="font-bn text-xs text-[#64748B]">
+                  পিন করা কোর্স সবার উপরে দেখাবে। “Recordings” থেকে ব্যাচভিত্তিক ভিডিও লিংক দিন।
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {hiddenCourseIds.length > 0 && (
+                  <button
+                    type="button"
+                    disabled={busyDeleteId === 'restore-all'}
+                    onClick={handleRestoreDefaults}
+                    className="inline-flex items-center gap-1 rounded-md border border-[#C59B27]/50 bg-[#FDF6E7] px-2.5 py-1.5 text-xs font-medium text-[#A66E12] hover:bg-[#FBEAC6]"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    Restore ({hiddenCourseIds.length})
+                  </button>
+                )}
+                <div className="inline-flex rounded-lg bg-[#F1F5F9] p-1 text-xs">
+                  {(['all', 'ssc', 'hsc', 'undergraduate'] as const).map((pid) => (
+                    <button
+                      key={pid}
+                      type="button"
+                      onClick={() => setFilterProgram(pid)}
+                      className={`rounded-md px-2.5 py-1 font-medium capitalize ${
+                        filterProgram === pid
+                          ? 'bg-white text-[#0B192C] shadow-xs'
+                          : 'text-[#475569]'
+                      }`}
+                    >
+                      {pid === 'all'
+                        ? 'All'
+                        : pid === 'undergraduate'
+                        ? 'UG'
+                        : pid.toUpperCase()}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {visibleCourses.length === 0 ? (
+              <div className="p-10 text-center font-bn text-sm text-[#64748B]">
+                এই প্রোগ্রামে কোনো কোর্স নেই। বাম পাশের ফর্ম থেকে নতুন কোর্স/ব্যাচ যোগ করুন।
+              </div>
             ) : (
-              <Plus className="h-4 w-4 text-[#D99A26]" />
+              <ul className="divide-y divide-[#E2E6EC]">
+                {visibleCourses.map((course) => {
+                  const isDefault = defaultCourseIds.has(course.id);
+                  const isOverridden =
+                    isDefault && remoteCourses.some((rc) => rc.id === course.id);
+                  return (
+                    <li
+                      key={course.id}
+                      className={`p-4 sm:p-5 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between hover:bg-[#F8F9FB]/60 ${
+                        course.pinned ? 'bg-[#FAF8F3]/60' : ''
+                      }`}
+                    >
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                          {course.pinned && (
+                            <span className="inline-flex items-center gap-1 rounded bg-[#FDF6E7] border border-[#C59B27]/50 px-1.5 py-0.5 text-[10px] font-bold text-[#A66E12]">
+                              <Pin className="h-2.5 w-2.5 fill-[#C59B27]" />
+                              Pinned
+                            </span>
+                          )}
+                          <span className="font-mono-num font-semibold text-[#A66E12]">
+                            {course.code}
+                          </span>
+                          <span className="text-[#CBD5E1]">·</span>
+                          <span className="font-medium text-[#475569]">
+                            {course.programTitle}
+                            {course.subject ? ` › ${course.subject}` : ''}
+                            {course.batchName ? ` › ${course.batchName}` : ''}
+                          </span>
+                          {course.isPaid ? (
+                            <span className="rounded bg-[#0B192C] px-1.5 py-0.5 text-[10px] font-bold text-[#C59B27] font-mono-num">
+                              Paid · ৳{course.price || 0}
+                            </span>
+                          ) : (
+                            <span className="rounded bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800">
+                              Free
+                            </span>
+                          )}
+                          <span
+                            className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                              isDefault
+                                ? isOverridden
+                                  ? 'bg-blue-50 text-blue-800 border border-blue-200'
+                                  : 'bg-[#F1F5F9] text-[#475569] border border-[#E2E6EC]'
+                                : 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                            }`}
+                          >
+                            {isDefault
+                              ? isOverridden
+                                ? 'Edited'
+                                : 'Default'
+                              : 'Custom'}
+                          </span>
+                        </div>
+                        <h3 className="text-sm sm:text-base font-semibold text-[#0B192C]">
+                          {course.title}
+                        </h3>
+                        <p className="font-bn text-xs text-[#64748B]">{course.bnTitle}</p>
+                        <p className="font-bn text-xs text-[#475569] leading-relaxed">
+                          {course.bnSummary || course.summary}
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => openRecordingsModal(course)}
+                          title="Manage Recorded Classes"
+                          className="inline-flex items-center gap-1 rounded-md border border-[#C59B27]/50 bg-[#FDF6E7] px-2.5 py-1.5 text-xs font-semibold text-[#0B192C] hover:bg-[#FBEAC6]"
+                        >
+                          <PlayCircle className="h-3.5 w-3.5 text-[#A66E12]" />
+                          Recordings
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleTogglePin(course)}
+                          title={course.pinned ? 'Unpin course' : 'Pin course'}
+                          className={`rounded-md border p-1.5 transition-colors ${
+                            course.pinned
+                              ? 'border-[#C59B27] bg-[#FDF6E7] text-[#A66E12]'
+                              : 'border-[#CBD5E1] bg-white text-[#64748B] hover:text-[#0B192C]'
+                          }`}
+                        >
+                          <Pin className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleEdit(course)}
+                          title="Edit course"
+                          className="inline-flex items-center gap-1 rounded-md border border-[#CBD5E1] bg-white px-2.5 py-1.5 text-xs font-medium text-[#0B192C] hover:bg-[#F1F5F9]"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                          Edit
+                        </button>
+                        {confirmDeleteId === course.id ? (
+                          <button
+                            type="button"
+                            disabled={busyDeleteId === course.id}
+                            onClick={() => handleDelete(course)}
+                            className="rounded-md bg-red-700 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-red-800 disabled:opacity-60"
+                          >
+                            {busyDeleteId === course.id ? '...' : 'Confirm'}
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(course.id)}
+                            title="Delete course"
+                            aria-label="Delete course"
+                            className="rounded-md border border-[#E2E6EC] bg-white p-1.5 text-[#64748B] hover:border-red-200 hover:bg-red-50 hover:text-red-700"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
             )}
-            {editingId ? 'Update Course' : 'Add Course'}
-          </button>
-          {editingId && (
-            <button
-              type="button"
-              onClick={resetForm}
-              className="rounded-md border border-[#CBD5E1] px-4 py-2.5 text-sm text-[#475569] hover:bg-[#F8F9FB]"
-            >
-              Cancel
-            </button>
-          )}
-        </div>
-      </form>
-
-      {/* Right: All Courses List (Default + Custom) */}
-      <div className="lg:col-span-7 rounded-xl border border-[#E2E6EC] bg-white overflow-hidden">
-        <div className="border-b border-[#E2E6EC] p-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h2 className="font-display text-xl font-semibold text-[#0B1220] flex items-center gap-2">
-              <BookOpen className="h-4.5 w-4.5 text-[#A66E12]" />
-              Manage Courses ({visibleCourses.length})
-            </h2>
-            <p className="font-bn text-xs text-[#64748B]">
-              ডিফল্ট ও কাস্টম সব কোর্স এডিট বা ডিলিট করতে পারবেন।
-            </p>
           </div>
+        </div>
+      )}
 
-          <div className="flex flex-wrap items-center gap-2">
-            {hiddenCourseIds.length > 0 && (
+      {/* ==================== SUB-TAB 2: BATCH-SPECIFIC NOTICES ==================== */}
+      {subTab === 'notices' && (
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
+          <form
+            onSubmit={handleNoticeSubmit}
+            className="lg:col-span-5 rounded-xl border border-[#E2E6EC] bg-white p-6 space-y-4"
+          >
+            <div className="border-b border-[#E2E6EC] pb-3">
+              <h2 className="font-display text-xl font-semibold text-[#0B192C]">
+                {noticeEditingId ? 'Edit Batch Notice' : 'Publish Batch Notice'}
+              </h2>
+              <p className="font-bn text-xs text-[#64748B]">
+                এই নোটিশ শুধু নির্বাচিত ব্যাচের শিক্ষার্থীরা তাদের User Panel-এ দেখতে পাবে (সাধারণ Notice Board-এ যাবে না)।
+              </p>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[#0B192C]">
+                Select Batch / Course *
+              </label>
+              <select
+                required
+                value={noticeCourseId}
+                onChange={(e) => setNoticeCourseId(e.target.value)}
+                className="w-full rounded-md border border-[#CBD5E1] bg-white px-3 py-2 text-sm focus:border-[#0B192C] focus:outline-none"
+              >
+                {allCoursesFlat.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.programTitle} › {c.subject || c.title} › {c.batchName || 'Batch 01'} ({c.title})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[#0B192C]">
+                Notice Title *
+              </label>
+              <input
+                type="text"
+                required
+                value={noticeTitle}
+                onChange={(e) => setNoticeTitle(e.target.value)}
+                placeholder="যেমন: আগামীকাল রাত ৮টায় ভেক্টর ক্লাস"
+                className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 font-bn text-sm focus:border-[#0B192C] focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[#0B192C]">
+                Details (ক্লাসের সময়, লিংক ও নির্দেশনা) *
+              </label>
+              <textarea
+                rows={4}
+                required
+                value={noticeBody}
+                onChange={(e) => setNoticeBody(e.target.value)}
+                placeholder="ক্লাস কীভাবে হবে, সময়সূচি, Zoom/Meet/Drive নির্দেশনা লিখুন..."
+                className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 font-bn text-sm focus:border-[#0B192C] focus:outline-none"
+              />
+            </div>
+
+            <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-[#A66E12]">
+              <input
+                type="checkbox"
+                checked={noticePinned}
+                onChange={(e) => setNoticePinned(e.target.checked)}
+                className="h-4 w-4 accent-[#C59B27]"
+              />
+              <Pin className="h-3.5 w-3.5" />
+              Pin this batch notice
+            </label>
+
+            <div className="flex items-center gap-2 pt-2">
+              <button
+                type="submit"
+                disabled={savingNotice}
+                className="flex-1 inline-flex items-center justify-center gap-2 rounded-md bg-[#0B192C] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#132947] disabled:opacity-60"
+              >
+                {savingNotice ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Bell className="h-4 w-4 text-[#C59B27]" />
+                )}
+                {noticeEditingId ? 'Update Batch Notice' : 'Publish to Batch'}
+              </button>
+              {noticeEditingId && (
+                <button
+                  type="button"
+                  onClick={resetNoticeForm}
+                  className="rounded-md border border-[#CBD5E1] px-4 py-2.5 text-sm"
+                >
+                  Cancel
+                </button>
+              )}
+            </div>
+          </form>
+
+          <div className="lg:col-span-7 rounded-xl border border-[#E2E6EC] bg-white overflow-hidden">
+            <div className="border-b border-[#E2E6EC] p-5 flex items-center justify-between">
+              <h2 className="font-display text-xl font-semibold text-[#0B192C]">
+                Published Batch Notices ({batchNotices.length})
+              </h2>
               <button
                 type="button"
-                disabled={busyDeleteId === 'restore-all'}
-                onClick={handleRestoreDefaults}
-                className="inline-flex items-center gap-1 rounded-md border border-[#D99A26]/50 bg-[#FDF6E7] px-2.5 py-1.5 text-xs font-medium text-[#A66E12] hover:bg-[#FBEAC6]"
+                onClick={loadBatchNotices}
+                className="text-xs font-semibold text-[#A66E12] hover:underline"
               >
-                <RotateCcw className="h-3 w-3" />
-                Restore defaults ({hiddenCourseIds.length})
+                Refresh
               </button>
+            </div>
+
+            {loadingNotices ? (
+              <div className="p-10 text-center text-sm text-[#64748B]">Loading...</div>
+            ) : batchNotices.length === 0 ? (
+              <div className="p-10 text-center font-bn text-sm text-[#64748B]">
+                এখনো কোনো ব্যাচ-ভিত্তিক নোটিশ প্রকাশিত হয়নি।
+              </div>
+            ) : (
+              <ul className="divide-y divide-[#E2E6EC]">
+                {batchNotices.map((n) => (
+                  <li key={n.id} className="p-4 sm:p-5 flex items-start justify-between gap-3">
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                        {n.pinned && (
+                          <span className="rounded bg-[#FDF6E7] border border-[#C59B27]/50 px-1.5 py-0.5 text-[10px] font-bold text-[#A66E12]">
+                            Pinned
+                          </span>
+                        )}
+                        <span className="rounded bg-[#0B192C] px-2 py-0.5 text-[10px] font-semibold text-[#C59B27]">
+                          {n.courseTitle} · {n.batchName}
+                        </span>
+                        <span className="text-[#64748B] font-mono-num">{n.date}</span>
+                      </div>
+                      <h3 className="font-bn text-sm sm:text-base font-semibold text-[#0B192C]">
+                        {n.title}
+                      </h3>
+                      <p className="font-bn text-xs text-[#475569] whitespace-pre-line leading-relaxed">
+                        {n.contentBn}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNoticeEditingId(n.id);
+                          setNoticeCourseId(n.courseId);
+                          setNoticeTitle(n.title);
+                          setNoticeBody(n.contentBn);
+                          setNoticePinned(Boolean(n.pinned));
+                        }}
+                        className="rounded-md border border-[#CBD5E1] p-1.5 hover:bg-[#F1F5F9]"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                      {confirmDeleteNoticeId === n.id ? (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteNotice(n.id)}
+                          className="rounded-md bg-red-700 px-2.5 py-1 text-xs font-medium text-white"
+                        >
+                          Confirm
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteNoticeId(n.id)}
+                          className="rounded-md border border-[#E2E6EC] p-1.5 text-[#64748B] hover:bg-red-50 hover:text-red-700"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
             )}
-            <div className="inline-flex rounded-lg bg-[#F1F5F9] p-1 text-xs">
-              {(['all', 'ssc', 'hsc', 'undergraduate'] as const).map((pid) => (
+          </div>
+        </div>
+      )}
+
+      {/* ==================== RECORDED CLASSES MODAL ==================== */}
+      {recordingCourse && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B192C]/75 p-4 backdrop-blur-xs"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setRecordingCourse(null);
+          }}
+        >
+          <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl border border-[#E2E6EC] bg-white shadow-2xl">
+            <div className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-[#E2E6EC] bg-white px-6 py-4">
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-[#A66E12]">
+                  Recorded Class Links · Protected Batch Content
+                </p>
+                <h3 className="font-display text-xl font-semibold text-[#0B192C]">
+                  {recordingCourse.title}{' '}
+                  <span className="text-sm font-normal text-[#64748B]">
+                    ({recordingCourse.batchName || 'Batch 01'})
+                  </span>
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRecordingCourse(null)}
+                className="rounded-md p-1.5 hover:bg-[#F1F5F9]"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-5">
+              {/* Add New Recording */}
+              <div className="rounded-xl border border-[#E2E6EC] bg-[#FAF8F3] p-4 space-y-3">
+                <p className="font-bn text-xs font-semibold text-[#0B192C]">
+                  নতুন রেকর্ড ক্লাস লিংক যুক্ত করুন (Google Drive / YouTube)
+                </p>
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  <input
+                    type="text"
+                    value={newRecTitle}
+                    onChange={(e) => setNewRecTitle(e.target.value)}
+                    placeholder="যেমন: Class 01 — ভেক্টর পরিচিতি"
+                    className="rounded-md border border-[#CBD5E1] bg-white px-3 py-2 font-bn text-sm focus:border-[#0B192C] focus:outline-none"
+                  />
+                  <input
+                    type="url"
+                    value={newRecUrl}
+                    onChange={(e) => setNewRecUrl(e.target.value)}
+                    placeholder="https://youtube.com/... বা drive.google.com/..."
+                    className="rounded-md border border-[#CBD5E1] bg-white px-3 py-2 text-sm focus:border-[#0B192C] focus:outline-none"
+                  />
+                </div>
                 <button
-                  key={pid}
                   type="button"
-                  onClick={() => setFilterProgram(pid)}
-                  className={`rounded-md px-2.5 py-1 font-medium capitalize ${
-                    filterProgram === pid
-                      ? 'bg-white text-[#0B1220] shadow-xs'
-                      : 'text-[#475569]'
-                  }`}
+                  onClick={handleAddRecording}
+                  className="inline-flex items-center gap-1.5 rounded-md bg-[#0B192C] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#132947]"
                 >
-                  {pid === 'all' ? 'All' : pid === 'undergraduate' ? 'UG' : pid.toUpperCase()}
+                  <Plus className="h-3.5 w-3.5 text-[#C59B27]" />
+                  Add to Sequence
                 </button>
-              ))}
+              </div>
+
+              {/* Existing Sequence */}
+              {loadingRecordings ? (
+                <div className="py-8 text-center text-sm text-[#64748B]">Loading...</div>
+              ) : recordings.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-[#CBD5E1] py-8 text-center font-bn text-xs text-[#64748B]">
+                  এই ব্যাচে এখনো কোনো রেকর্ড ক্লাস যোগ করা হয়নি।
+                </div>
+              ) : (
+                <ul className="divide-y divide-[#E2E6EC] rounded-xl border border-[#E2E6EC]">
+                  {recordings.map((rec, idx) => (
+                    <li key={rec.id} className="p-3.5 flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#0B192C] text-[11px] font-bold text-[#C59B27] font-mono-num">
+                          {String(idx + 1).padStart(2, '0')}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="font-bn text-sm font-semibold text-[#0B192C] truncate">
+                            {rec.title}
+                          </p>
+                          <a
+                            href={rec.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-[11px] text-blue-700 hover:underline truncate max-w-[300px]"
+                          >
+                            {rec.url}
+                            <ExternalLink className="h-3 w-3 shrink-0" />
+                          </a>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => moveRecording(idx, -1)}
+                          disabled={idx === 0}
+                          className="rounded border border-[#E2E6EC] p-1 text-[#475569] disabled:opacity-30"
+                        >
+                          <ArrowUp className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => moveRecording(idx, 1)}
+                          disabled={idx === recordings.length - 1}
+                          className="rounded border border-[#E2E6EC] p-1 text-[#475569] disabled:opacity-30"
+                        >
+                          <ArrowDown className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setRecordings((prev) => prev.filter((item) => item.id !== rec.id))
+                          }
+                          className="rounded border border-red-200 p-1 text-red-700 hover:bg-red-50"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              <div className="flex justify-end gap-2 border-t border-[#E2E6EC] pt-4">
+                <button
+                  type="button"
+                  onClick={() => setRecordingCourse(null)}
+                  className="rounded-md border border-[#CBD5E1] px-4 py-2 text-xs font-semibold text-[#475569]"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={savingRecordings}
+                  onClick={handleSaveRecordings}
+                  className="inline-flex items-center gap-1.5 rounded-md bg-[#C59B27] px-5 py-2 text-xs font-bold text-[#0B192C] hover:bg-[#b58d21] disabled:opacity-60"
+                >
+                  {savingRecordings ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Save className="h-3.5 w-3.5" />
+                  )}
+                  Save Recordings
+                </button>
+              </div>
             </div>
           </div>
         </div>
-
-        {visibleCourses.length === 0 ? (
-          <div className="p-10 text-center font-bn text-sm text-[#64748B]">
-            এই প্রোগ্রামে কোনো কোর্স নেই। বাম পাশের ফর্ম থেকে নতুন কোর্স যোগ করুন।
-          </div>
-        ) : (
-          <ul className="divide-y divide-[#E2E6EC]">
-            {visibleCourses.map((course) => {
-              const isDefault = defaultCourseIds.has(course.id);
-              const isOverridden = isDefault && remoteCourses.some((rc) => rc.id === course.id);
-              return (
-                <li
-                  key={course.id}
-                  className="p-4 sm:p-5 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between hover:bg-[#F8F9FB]/60"
-                >
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                      <span className="font-mono-num font-semibold text-[#A66E12]">
-                        {course.code}
-                      </span>
-                      <span className="text-[#CBD5E1]">·</span>
-                      <span className="font-medium text-[#475569]">
-                        {course.programTitle}
-                      </span>
-                      <span
-                        className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
-                          isDefault
-                            ? isOverridden
-                              ? 'bg-blue-50 text-blue-800 border border-blue-200'
-                              : 'bg-[#F1F5F9] text-[#475569] border border-[#E2E6EC]'
-                            : 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                        }`}
-                      >
-                        {isDefault ? (isOverridden ? 'Default (Edited)' : 'Default') : 'Custom'}
-                      </span>
-                    </div>
-                    <h3 className="text-sm sm:text-base font-semibold text-[#0B1220]">
-                      {course.title}
-                    </h3>
-                    <p className="font-bn text-xs text-[#64748B]">{course.bnTitle}</p>
-                    <p className="font-bn text-xs text-[#475569] leading-relaxed">
-                      {course.bnSummary || course.summary}
-                    </p>
-                    {course.topics && course.topics.length > 0 && (
-                      <p className="text-[11px] text-[#64748B]">
-                        <strong>{course.topics.length}</strong> topics
-                      </p>
-                    )}
-                  </div>
-
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => handleEdit(course)}
-                      title="Edit course"
-                      className="inline-flex items-center gap-1 rounded-md border border-[#CBD5E1] bg-white px-2.5 py-1.5 text-xs font-medium text-[#0B1220] hover:bg-[#F1F5F9]"
-                    >
-                      <Pencil className="h-3.5 w-3.5" />
-                      Edit
-                    </button>
-                    {confirmDeleteId === course.id ? (
-                      <button
-                        type="button"
-                        disabled={busyDeleteId === course.id}
-                        onClick={() => handleDelete(course)}
-                        className="rounded-md bg-red-700 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-red-800 disabled:opacity-60"
-                      >
-                        {busyDeleteId === course.id ? 'Deleting...' : 'Confirm'}
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDeleteId(course.id)}
-                        title="Delete course"
-                        aria-label="Delete course"
-                        className="rounded-md border border-[#E2E6EC] bg-white p-1.5 text-[#64748B] hover:border-red-200 hover:bg-red-50 hover:text-red-700"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    )}
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </div>
+      )}
     </div>
   );
 }
