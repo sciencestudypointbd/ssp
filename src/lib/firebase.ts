@@ -73,10 +73,10 @@ export function formatFirestoreError(
 
   const msg = errInfo.error.toLowerCase();
   if (msg.includes('permission') || msg.includes('insufficient')) {
-    return 'Firestore অনুমতি পাওয়া যায়নি (Permission Denied)। Firebase Console-এ firestore.rules আপডেট করা আছে কি না যাচাই করুন।';
+    return 'অনুমতি পাওয়া যায়নি (Permission Denied)। অনুগ্রহ করে অ্যাডমিনের সাথে যোগাযোগ করুন।';
   }
   if (msg.includes('offline') || msg.includes('unavailable')) {
-    return 'নেটওয়ার্ক সমস্যার কারণে Firestore-এ সংযোগ করা যায়নি। ইন্টারনেট সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।';
+    return 'নেটওয়ার্ক সমস্যার কারণে সংযোগ করা যায়নি। ইন্টারনেট সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।';
   }
   return errInfo.error;
 }
