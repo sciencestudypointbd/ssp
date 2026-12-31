@@ -1718,7 +1718,7 @@ export function ScholarshipPage() {
                     }}
                     className="text-[11px] font-medium text-[#475569] hover:text-[#0B192C] hover:underline font-bn"
                   >
-                    আবেদনের অবস্থা যাচাই / Admit ডাউনলোড করুন →
+                    আবেদনের অবস্থা যাচাই ও Admit ডাউনলোড করুন →
                   </button>
                 </div>
               </form>
@@ -2163,7 +2163,7 @@ export function ScholarshipPage() {
             <div className="flex items-start justify-between gap-3 border-b border-[#E2E6EC] pb-3">
               <div>
                 <h2 className="font-bn text-lg sm:text-xl font-bold leading-snug text-[#0B192C]">
-                  আবেদনের অবস্থা যাচাই / Admit Card ডাউনলোড করুন
+                  আবেদনের অবস্থা যাচাই ও Admit ডাউনলোড করুন
                 </h2>
                 <p className="font-bn text-xs text-[#64748B]">
                   মোবাইল নম্বর অথবা রোল নম্বর লিখে আপনার অ্যাডমিট কার্ড খুঁজুন।
