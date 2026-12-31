@@ -43,6 +43,7 @@ export interface SiteConfig {
   pinnedPresentationIds: string[];
   hiddenNoteIds: string[];
   hiddenCourseIds: string[];
+  hiddenMentorIds: string[];
   adminSignatureBase64?: string;
 }
 
@@ -293,6 +294,7 @@ export async function fetchSiteConfigFromFirestore(): Promise<SiteConfig> {
         pinnedPresentationIds: [],
         hiddenNoteIds: [],
         hiddenCourseIds: [],
+        hiddenMentorIds: [],
         adminSignatureBase64: '',
       };
     }
@@ -307,6 +309,9 @@ export async function fetchSiteConfigFromFirestore(): Promise<SiteConfig> {
       hiddenCourseIds: Array.isArray(data.hiddenCourseIds)
         ? data.hiddenCourseIds.map(String)
         : [],
+      hiddenMentorIds: Array.isArray(data.hiddenMentorIds)
+        ? data.hiddenMentorIds.map(String)
+        : [],
       adminSignatureBase64:
         typeof data.adminSignatureBase64 === 'string'
           ? data.adminSignatureBase64
@@ -317,6 +322,7 @@ export async function fetchSiteConfigFromFirestore(): Promise<SiteConfig> {
       pinnedPresentationIds: [],
       hiddenNoteIds: [],
       hiddenCourseIds: [],
+      hiddenMentorIds: [],
       adminSignatureBase64: '',
     };
   }
