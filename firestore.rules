@@ -201,7 +201,11 @@ service cloud.firestore {
 
     match /exams/{examId} {
       allow read: if true;
-      allow create, update, delete: if isAdmin();
+      allow create, update: if isAdmin()
+        || ('createdByMentorId' in request.resource.data
+            && request.resource.data.createdByMentorId is string
+            && exists(/databases/$(database)/documents/mentors/$(request.resource.data.createdByMentorId)));
+      allow delete: if isAdmin();
     }
 
     // Exam Submissions (Free by Reg No, Paid by Verified User + Admission Roll)
@@ -257,9 +261,36 @@ service cloud.firestore {
     match /courseNotices/{noticeId} {
       allow get: if isAdmin()
         || (isVerifiedUser()
-            && exists(/databases/$(database)/documents/entitlements/$(request.auth.uid + '__course__' + resource.data.courseId)));
-      allow list: if isAdmin() || isVerifiedUser();
+            && exists(/databases/$(database)/documents/entitlements/$(request.auth.uid + '__course__' + resource.data.courseId)))
+        || ('createdByMentorId' in resource.data);
+      allow list: if true;
+      allow create, update: if isAdmin()
+        || ('createdByMentorId' in request.resource.data
+            && request.resource.data.createdByMentorId is string
+            && exists(/databases/$(database)/documents/mentors/$(request.resource.data.createdByMentorId)));
+      allow delete: if isAdmin();
+    }
+
+    /* ==================== MENTOR SYSTEM RULES ==================== */
+
+    match /mentors/{mentorId} {
+      allow read: if true;
       allow create, update, delete: if isAdmin();
+    }
+
+    match /mentorCredentials/{credKey} {
+      allow get: if true;
+      allow list: if isAdmin();
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /mentorDeleteRequests/{reqId} {
+      allow read: if isAdmin() || ('mentorId' in resource.data);
+      allow create: if 'mentorId' in request.resource.data
+        && request.resource.data.mentorId is string
+        && exists(/databases/$(database)/documents/mentors/$(request.resource.data.mentorId))
+        && request.resource.data.status == 'pending';
+      allow update, delete: if isAdmin();
     }
 
     /* ==================== SCHOLARSHIP (শিক্ষাবৃত্তি) RULES ==================== */
@@ -311,11 +342,32 @@ service cloud.firestore {
           isSignedIn()
           && request.resource.data.type == 'institutional'
           && request.resource.data.schoolUid == request.auth.uid
-          && request.resource.data.status == 'pending'
+          && request.resource.data.status in ['draft', 'pending']
           && request.resource.data.rollNo == ''
           && get(/databases/$(database)/documents/scholarshipSchools/$(request.auth.uid)).data.status == 'approved'
         );
-      allow update, delete: if isAdmin();
+      allow update: if isAdmin()
+        || (
+          isSignedIn()
+          && resource.data.type == 'institutional'
+          && resource.data.schoolUid == request.auth.uid
+          && !(resource.data.status == 'approved' && resource.data.rollNo != '')
+          && request.resource.data.schoolUid == resource.data.schoolUid
+          && request.resource.data.rollNo == resource.data.rollNo
+          && request.resource.data.status in ['draft', 'pending']
+        );
+      allow delete: if isAdmin()
+        || (
+          isSignedIn()
+          && resource.data.type == 'institutional'
+          && resource.data.schoolUid == request.auth.uid
+          && resource.data.status == 'draft'
+        );
+    }
+
+    match /scholarshipWinners/{winnerId} {
+      allow read: if true;
+      allow create, update, delete: if isAdmin();
     }
 
     match /scholarshipPayments/{paymentId} {
