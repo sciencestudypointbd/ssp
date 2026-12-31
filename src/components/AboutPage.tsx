@@ -8,6 +8,7 @@ import {
   Microscope,
   ShieldCheck,
 } from 'lucide-react';
+import { useState } from 'react';
 import {
   DEFAULT_MENTORS,
   MentorProfile,
@@ -44,6 +45,7 @@ const ACADEMIC_HIGHLIGHTS = [
 ];
 
 export function AboutPage({ mentors, onOpenRegister }: AboutPageProps) {
+  const [brokenPhotos, setBrokenPhotos] = useState<Record<string, boolean>>({});
   const activeMentors = (mentors && mentors.length > 0 ? mentors : DEFAULT_MENTORS).filter(
     (m) => m.active !== false
   );
@@ -138,11 +140,14 @@ export function AboutPage({ mentors, onOpenRegister }: AboutPageProps) {
               className="rounded-2xl border border-[#E2E6EC] bg-white p-6 flex flex-col gap-4 transition-colors hover:border-[#0B1220]/25"
             >
               <div className="flex items-center gap-4">
-                {mentor.photoBase64 ? (
+                {mentor.photoBase64 && !brokenPhotos[mentor.id] ? (
                   <img
                     src={mentor.photoBase64}
                     alt={`${mentor.name} — ${mentor.subject} Mentor`}
                     referrerPolicy="no-referrer"
+                    onError={() =>
+                      setBrokenPhotos((prev) => ({ ...prev, [mentor.id]: true }))
+                    }
                     className="h-20 w-20 rounded-full object-cover object-top border-2 border-[#D99A26]/40 shrink-0 bg-[#F1F5F9]"
                   />
                 ) : (
