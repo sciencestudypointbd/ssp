@@ -106,7 +106,7 @@ export function AdmissionSection({
 
       setVerifiedReg(null);
       setVerifyError(
-        'এই রেজিস্ট্রেশন নম্বরটি ডাটাবেজে পাওয়া যায়নি। আগে রেজিস্ট্রেশন সম্পন্ন করুন।'
+        'এই রেজিস্ট্রেশন নম্বরটি পাওয়া যায়নি। আগে রেজিস্ট্রেশন সম্পন্ন করুন।'
       );
     } finally {
       setVerifying(false);
@@ -418,7 +418,7 @@ export function AdmissionSection({
             <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#E2E6EC] pb-4">
               <div>
                 <p className="text-xs font-medium text-emerald-800">
-                  Verified (Firebase Database) · Reg No:{' '}
+                  Verified Registration · Reg No:{' '}
                   <span className="font-mono-num font-semibold">
                     {verifiedReg.refId}
                   </span>
@@ -466,7 +466,7 @@ export function AdmissionSection({
                 </span>
               </div>
               <p className="mt-2 font-bn text-xs text-[#64748B]">
-                রেজিস্ট্রেশন করার সময় যে Program সিলেক্ট করেছেন অ্যাডমিশনেও সেটিই স্বয়ংক্রিয়ভাবে নির্ধারিত হয়েছে — পরিবর্তন করা যাবে না। একটি রেজিস্ট্রেশন দিয়ে একবারই অ্যাডমিশন হবে।
+                রেজিস্ট্রেশন করার সময় যে প্রোগ্রাম বাছাই করেছেন ভর্তিতেও সেটিই স্বয়ংক্রিয়ভাবে নির্ধারিত হবে । একটি ক্লাসে একবার অ্যাডমিশন হওয়াই ওই ক্লাসের সকল কাজের জন্য যথেষ্ট ।
               </p>
             </div>
 
@@ -584,7 +584,7 @@ export function AdmissionSection({
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="student@example.com"
+                placeholder="example@gmail.com"
                 className="w-full rounded-md border border-[#CBD5E1] bg-white px-3.5 py-2.5 text-sm text-[#0B1220] focus:border-[#0B1220] focus:outline-none focus:ring-2 focus:ring-[#D99A26]/30"
               />
               <p className="mt-1 font-bn text-xs text-[#64748B]">
@@ -665,7 +665,7 @@ export function AdmissionSection({
                 </p>
                 {syncInfo?.savedToFirestore && (
                   <p className="text-xs font-medium text-emerald-800">
-                    Saved in Firebase Firestore (Status: Pending).
+                    Saved securely (Status: Pending).
                   </p>
                 )}
               </div>
