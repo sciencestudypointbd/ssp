@@ -26,7 +26,9 @@ import {
   ScholarshipNotice,
   ScholarshipPayment,
   ScholarshipSchool,
+  ScholarshipSettings,
   ScholarshipStudent,
+  ScholarshipWinner,
 } from '../data/siteData';
 import { auth, db } from './firebase';
 import { cleanBdPhone } from './firebaseService';
@@ -38,6 +40,7 @@ export const SCH_COLLECTIONS = {
   students: 'scholarshipStudents',
   payments: 'scholarshipPayments',
   notices: 'scholarshipNotices',
+  winners: 'scholarshipWinners',
 } as const;
 
 export const DEFAULT_SCHOLARSHIP_FEES: Record<ScholarshipClass, ScholarshipClassFee> = {
@@ -101,6 +104,35 @@ export async function saveScholarshipFeeConfig(
 ): Promise<void> {
   await setDoc(doc(db, SCH_COLLECTIONS.config, 'fees'), {
     fees,
+    updatedAtMs: Date.now(),
+  });
+}
+
+export async function fetchScholarshipSettings(): Promise<ScholarshipSettings> {
+  try {
+    const snap = await getDoc(doc(db, SCH_COLLECTIONS.config, 'settings'));
+    if (!snap.exists()) {
+      return { applicationOpen: true, startDate: '', endDate: '' };
+    }
+    const data = snap.data() as Partial<ScholarshipSettings>;
+    return {
+      applicationOpen: data.applicationOpen !== false,
+      startDate: data.startDate || '',
+      endDate: data.endDate || '',
+      updatedAtMs: data.updatedAtMs,
+    };
+  } catch {
+    return { applicationOpen: true, startDate: '', endDate: '' };
+  }
+}
+
+export async function saveScholarshipSettings(
+  settings: Omit<ScholarshipSettings, 'updatedAtMs'>
+): Promise<void> {
+  await setDoc(doc(db, SCH_COLLECTIONS.config, 'settings'), {
+    applicationOpen: Boolean(settings.applicationOpen),
+    startDate: settings.startDate || '',
+    endDate: settings.endDate || '',
     updatedAtMs: Date.now(),
   });
 }
@@ -323,6 +355,7 @@ export async function submitInstitutionalStudent(params: {
   dateOfBirth: string;
   phone: string;
   photoBase64: string;
+  initialStatus?: 'draft' | 'pending';
 }): Promise<ScholarshipStudent> {
   const ref = doc(collection(db, SCH_COLLECTIONS.students));
   const payload: ScholarshipStudent = {
@@ -339,7 +372,7 @@ export async function submitInstitutionalStudent(params: {
     phone: cleanBdPhone(params.phone) || params.phone.trim(),
     photoBase64: params.photoBase64,
     rollNo: '',
-    status: 'pending',
+    status: params.initialStatus || 'pending',
     submittedAt: todayDisplay(),
     createdAtMs: Date.now(),
   };
@@ -347,20 +380,64 @@ export async function submitInstitutionalStudent(params: {
   return payload;
 }
 
+export async function updateInstitutionalStudent(
+  studentId: string,
+  updates: {
+    studentClass: ScholarshipClass;
+    studentName: string;
+    fatherName: string;
+    motherName: string;
+    dateOfBirth: string;
+    phone: string;
+    photoBase64?: string;
+  }
+): Promise<void> {
+  const payload: Record<string, unknown> = {
+    studentClass: updates.studentClass,
+    studentName: updates.studentName.trim(),
+    fatherName: updates.fatherName.trim(),
+    motherName: updates.motherName.trim(),
+    dateOfBirth: updates.dateOfBirth,
+    phone: cleanBdPhone(updates.phone) || updates.phone.trim(),
+  };
+  if (updates.photoBase64) {
+    payload.photoBase64 = updates.photoBase64;
+  }
+  await updateDoc(doc(db, SCH_COLLECTIONS.students, studentId), payload);
+}
+
+export async function submitDraftStudentsForRegistration(
+  draftIds: string[]
+): Promise<void> {
+  const nowStr = todayDisplay();
+  for (const id of draftIds) {
+    await updateDoc(doc(db, SCH_COLLECTIONS.students, id), {
+      status: 'pending',
+      submittedAt: nowStr,
+    });
+  }
+}
+
 export async function submitIndividualScholarshipApplication(params: {
   studentClass: ScholarshipClass;
   studentName: string;
+  institutionName: string;
   fatherName: string;
   motherName: string;
   dateOfBirth: string;
   phone: string;
   photoBase64: string;
   proofDocBase64: string;
+  paymentMethod?: PaymentMethod;
+  paymentSenderPhone?: string;
+  paymentTxId?: string;
+  feeAmount?: number;
 }): Promise<ScholarshipStudent> {
   const ref = doc(collection(db, SCH_COLLECTIONS.students));
   const payload: ScholarshipStudent = {
     id: ref.id,
     type: 'individual',
+    institutionName: params.institutionName.trim(),
     studentClass: params.studentClass,
     studentName: params.studentName.trim(),
     fatherName: params.fatherName.trim(),
@@ -369,6 +446,14 @@ export async function submitIndividualScholarshipApplication(params: {
     phone: cleanBdPhone(params.phone) || params.phone.trim(),
     photoBase64: params.photoBase64,
     proofDocBase64: params.proofDocBase64,
+    ...(params.paymentMethod ? { paymentMethod: params.paymentMethod } : {}),
+    ...(params.paymentSenderPhone
+      ? { paymentSenderPhone: cleanBdPhone(params.paymentSenderPhone) || params.paymentSenderPhone.trim() }
+      : {}),
+    ...(params.paymentTxId
+      ? { paymentTxId: params.paymentTxId.trim().toUpperCase().replace(/\s+/g, '') }
+      : {}),
+    ...(typeof params.feeAmount === 'number' ? { feeAmount: params.feeAmount } : {}),
     rollNo: '',
     status: 'pending',
     submittedAt: todayDisplay(),
@@ -705,4 +790,69 @@ export async function saveScholarshipNoticeByAdmin(
 
 export async function deleteScholarshipNoticeByAdmin(id: string): Promise<void> {
   await deleteDoc(doc(db, SCH_COLLECTIONS.notices, id));
+}
+
+/* ==================== SCHOLARSHIP WINNERS / RESULTS ==================== */
+
+export async function fetchScholarshipWinners(): Promise<ScholarshipWinner[]> {
+  try {
+    const q = query(
+      collection(db, SCH_COLLECTIONS.winners),
+      orderBy('createdAtMs', 'desc'),
+      limit(1000)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => ({ ...(d.data() as ScholarshipWinner), id: d.id }));
+  } catch {
+    return [];
+  }
+}
+
+export async function lookupScholarshipResultByRoll(
+  rollNo: string,
+  year?: string
+): Promise<ScholarshipWinner | null> {
+  const cleanRoll = rollNo.trim().toUpperCase();
+  if (!cleanRoll) return null;
+  const all = await fetchScholarshipWinners();
+  return (
+    all.find((w) => {
+      const matchRoll = w.rollNo.trim().toUpperCase() === cleanRoll;
+      const matchYear = year ? w.year.trim() === year.trim() : true;
+      return matchRoll && matchYear;
+    }) || null
+  );
+}
+
+export async function saveScholarshipWinnerByAdmin(
+  payload: Omit<ScholarshipWinner, 'id' | 'createdAtMs'>,
+  existingId?: string
+): Promise<void> {
+  const cleanRoll = payload.rollNo.trim().toUpperCase();
+  if (!cleanRoll) throw new Error('রোল নম্বর লিখুন।');
+  if (!payload.studentName.trim()) throw new Error('শিক্ষার্থীর নাম লিখুন।');
+  if (!payload.year.trim()) throw new Error('পরীক্ষার সাল / ব্যাচ লিখুন।');
+  if (!payload.scholarshipType.trim()) throw new Error('বৃত্তির ধরন লিখুন।');
+
+  const colRef = collection(db, SCH_COLLECTIONS.winners);
+  const ref = existingId ? doc(colRef, existingId) : doc(colRef);
+  await setDoc(
+    ref,
+    {
+      id: ref.id,
+      rollNo: cleanRoll,
+      studentName: payload.studentName.trim(),
+      studentClass: payload.studentClass,
+      year: payload.year.trim(),
+      scholarshipType: payload.scholarshipType.trim(),
+      schoolCode: (payload.schoolCode || '').trim().toUpperCase(),
+      schoolName: (payload.schoolName || '').trim(),
+      createdAtMs: Date.now(),
+    },
+    { merge: Boolean(existingId) }
+  );
+}
+
+export async function deleteScholarshipWinnerByAdmin(id: string): Promise<void> {
+  await deleteDoc(doc(db, SCH_COLLECTIONS.winners, id));
 }
