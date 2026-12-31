@@ -302,6 +302,10 @@ export async function loginStudentSingleDevice(params: {
   }
 
   const profile = snap.data() as UserProfile;
+  if (profile.blocked) {
+    await signOut(auth).catch(() => {});
+    throw new Error('আপনার অ্যাকাউন্টটি অ্যাডমিন কর্তৃক ব্লক করা হয়েছে। অনুগ্রহ করে অ্যাডমিনের সাথে যোগাযোগ করুন।');
+  }
   const localSess = getLocalSessionId();
 
   // Single Active Session with Auto-Logout on older devices:
@@ -396,6 +400,10 @@ export async function verifySessionMatchesDevice(user: User): Promise<{
   }
   const profile = await fetchUserProfile(user.uid);
   if (!profile) return { valid: true, profile: null };
+  if (profile.blocked) {
+    await signOut(auth).catch(() => {});
+    return { valid: false, profile };
+  }
   const localSess = getLocalSessionId();
   if (!profile.activeSessionId || profile.activeSessionId !== localSess) {
     return { valid: false, profile };
@@ -434,6 +442,47 @@ export async function adminResetUserDeviceLock(uid: string): Promise<void> {
         `${PLATFORM_COLLECTIONS.users}/${uid}`
       )
     );
+  }
+}
+
+export async function adminSetUserBlocked(uid: string, blocked: boolean): Promise<void> {
+  try {
+    await updateDoc(doc(db, PLATFORM_COLLECTIONS.users, uid), {
+      blocked,
+      ...(blocked ? { activeSessionId: '', activeDeviceInfo: '' } : {}),
+      activeAtMs: Date.now(),
+    });
+  } catch (err) {
+    throw new Error(
+      formatFirestoreError(
+        err,
+        OperationType.UPDATE,
+        `${PLATFORM_COLLECTIONS.users}/${uid}`
+      )
+    );
+  }
+}
+
+export async function adminDeleteUserAccount(user: UserProfile): Promise<void> {
+  try {
+    await deleteDoc(doc(db, PLATFORM_COLLECTIONS.users, user.uid));
+    if (user.regNo) {
+      await deleteDoc(doc(db, PLATFORM_COLLECTIONS.regUserIndex, user.regNo.trim().toUpperCase())).catch(() => {});
+    }
+  } catch (err) {
+    throw new Error(
+      formatFirestoreError(
+        err,
+        OperationType.DELETE,
+        `${PLATFORM_COLLECTIONS.users}/${user.uid}`
+      )
+    );
+  }
+}
+
+export async function adminClearAllUserAccounts(users: UserProfile[]): Promise<void> {
+  for (const u of users) {
+    await adminDeleteUserAccount(u);
   }
 }
 
@@ -723,10 +772,14 @@ export async function saveCourseNoticeByAdmin(
     courseId: payload.courseId,
     courseTitle: payload.courseTitle,
     batchName: payload.batchName,
+    ...(payload.subject ? { subject: payload.subject } : {}),
     title: payload.title.trim(),
     contentBn: payload.contentBn.trim(),
     date: payload.date || formatNowDisplay(),
     pinned: Boolean(payload.pinned),
+    ...(payload.createdByMentorId ? { createdByMentorId: payload.createdByMentorId } : {}),
+    ...(payload.createdByMentorName ? { createdByMentorName: payload.createdByMentorName } : {}),
+    ...(payload.pendingDelete !== undefined ? { pendingDelete: payload.pendingDelete } : {}),
     createdAtMs: Date.now(),
   };
 
@@ -993,6 +1046,9 @@ export async function saveExamByAdmin(
     isDemo: Boolean(exam.isDemo),
     mcqQuestions: exam.type === 'MCQ' ? exam.mcqQuestions || [] : [],
     cqQuestions: exam.type === 'CQ' ? exam.cqQuestions || [] : [],
+    ...(exam.createdByMentorId ? { createdByMentorId: exam.createdByMentorId } : {}),
+    ...(exam.createdByMentorName ? { createdByMentorName: exam.createdByMentorName } : {}),
+    ...(exam.pendingDelete !== undefined ? { pendingDelete: exam.pendingDelete } : {}),
     createdAtMs: exam.createdAtMs || Date.now(),
     updatedAt: serverTimestamp(),
   };
