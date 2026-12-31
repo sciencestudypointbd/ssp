@@ -172,8 +172,7 @@ export function NotesPage({
             {item.summary}
           </p>
         </div>
-        <div className="flex items-center justify-between border-t border-[#E2E6EC] pt-3.5 text-xs font-medium text-[#0B1220]">
-          <span className="font-mono-num text-[#64748B]">{item.date}</span>
+        <div className="flex items-center justify-end border-t border-[#E2E6EC] pt-3.5 text-xs font-medium text-[#0B1220]">
           <span className="inline-flex items-center gap-1 group-hover:text-[#A66E12]">
             {isPaidItem
               ? isUnlocked
