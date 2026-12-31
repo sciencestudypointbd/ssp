@@ -61,6 +61,7 @@ import {
   lookupScholarshipResultByRoll,
   registerInstitutionAccount,
   resubmitScholarshipPayment,
+  resubmitIndividualScholarshipApplication,
   submitDraftStudentsForRegistration,
   submitIndividualScholarshipApplication,
   submitInstitutionalStudent,
@@ -84,6 +85,7 @@ export function ScholarshipPage() {
     applicationOpen: true,
     startDate: '',
     endDate: '',
+    examDate: '',
   });
   const [winners, setWinners] = useState<ScholarshipWinner[]>([]);
 
@@ -132,6 +134,7 @@ export function ScholarshipPage() {
   const [indBusy, setIndBusy] = useState(false);
   const [indSuccess, setIndSuccess] = useState<ScholarshipStudent | null>(null);
   const [indError, setIndError] = useState<string | null>(null);
+  const [indEditingId, setIndEditingId] = useState<string | null>(null);
 
   // Individual Admit Card Lookup
   const [lookupQuery, setLookupQuery] = useState('');
@@ -392,22 +395,39 @@ export function ScholarshipPage() {
     setIndBusy(true);
     try {
       const feeAmount = feeConfig.fees[indClass]?.individualFee || 0;
-      const saved = await submitIndividualScholarshipApplication({
-        studentClass: indClass,
-        studentName: indName,
-        institutionName: indInstitution,
-        fatherName: indFather,
-        motherName: indMother,
-        dateOfBirth: indDob,
-        phone: indPhone,
-        photoBase64: indPhoto,
-        proofDocBase64: indProof,
-        paymentMethod: indPayMethod,
-        paymentSenderPhone: indPaySender,
-        paymentTxId: indPayTxId,
-        feeAmount,
-      });
+      const saved = indEditingId
+        ? await resubmitIndividualScholarshipApplication(indEditingId, {
+            studentClass: indClass,
+            studentName: indName,
+            institutionName: indInstitution,
+            fatherName: indFather,
+            motherName: indMother,
+            dateOfBirth: indDob,
+            phone: indPhone,
+            photoBase64: indPhoto,
+            proofDocBase64: indProof,
+            paymentMethod: indPayMethod,
+            paymentSenderPhone: indPaySender,
+            paymentTxId: indPayTxId,
+            feeAmount,
+          })
+        : await submitIndividualScholarshipApplication({
+            studentClass: indClass,
+            studentName: indName,
+            institutionName: indInstitution,
+            fatherName: indFather,
+            motherName: indMother,
+            dateOfBirth: indDob,
+            phone: indPhone,
+            photoBase64: indPhoto,
+            proofDocBase64: indProof,
+            paymentMethod: indPayMethod,
+            paymentSenderPhone: indPaySender,
+            paymentTxId: indPayTxId,
+            feeAmount,
+          });
       setIndSuccess(saved);
+      setIndEditingId(null);
       setIndStep('info');
       setIndName('');
       setIndInstitution('');
@@ -1444,6 +1464,7 @@ export function ScholarshipPage() {
             students={printModal.students}
             title={printModal.title}
             signatureUrl={signatureUrl}
+            examDate={settings.examDate}
             onClose={() => setPrintModal(null)}
           />
         )}
@@ -1676,10 +1697,14 @@ export function ScholarshipPage() {
                   <button
                     type="button"
                     onClick={() => {
+                      setIndEditingId(null);
                       setIndSuccess(null);
                       setIndError(null);
                       setIndStep('info');
                       setViewMode('individual');
+                      fetchScholarshipSettings()
+                        .then(setSettings)
+                        .catch(() => {});
                     }}
                     className="rounded-md border border-[#C59B27]/70 bg-[#FDF6E7] px-3.5 py-1.5 text-xs font-semibold text-[#0B192C] hover:bg-[#FBEAC6]"
                   >
@@ -1829,7 +1854,10 @@ export function ScholarshipPage() {
               </div>
               <button
                 type="button"
-                onClick={() => setViewMode('login')}
+                onClick={() => {
+                  setIndEditingId(null);
+                  setViewMode('login');
+                }}
                 className="inline-flex items-center gap-1 rounded-md border border-[#CBD5E1] px-3 py-1.5 text-xs font-medium"
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
@@ -1837,7 +1865,7 @@ export function ScholarshipPage() {
               </button>
             </div>
 
-            {!settings.applicationOpen ? (
+            {!settings.applicationOpen && !indEditingId ? (
               <div className="rounded-xl border border-orange-200 bg-orange-50 p-6 text-center space-y-2">
                 <Clock className="mx-auto h-9 w-9 text-orange-700" />
                 <h3 className="font-bn text-base font-bold text-orange-950">
@@ -1869,8 +1897,12 @@ export function ScholarshipPage() {
                   <button
                     type="button"
                     onClick={() => {
+                      setIndEditingId(null);
                       setIndSuccess(null);
                       setIndStep('info');
+                      fetchScholarshipSettings()
+                        .then(setSettings)
+                        .catch(() => {});
                     }}
                     className="rounded-md border border-[#CBD5E1] bg-white px-4 py-2 text-xs font-semibold"
                   >
@@ -2114,7 +2146,11 @@ export function ScholarshipPage() {
                   disabled={indBusy}
                   className="w-full rounded-md bg-[#C59B27] px-4 py-3 text-sm font-bold text-[#0B192C] disabled:opacity-60"
                 >
-                  {indBusy ? 'Submitting...' : 'Submit Application'}
+                  {indBusy
+                    ? 'Submitting...'
+                    : indEditingId
+                    ? 'Resubmit Application'
+                    : 'Submit Application'}
                 </button>
               </form>
             )}
@@ -2204,6 +2240,40 @@ export function ScholarshipPage() {
                           আপনার আবেদন গৃহীত হয়েছে, কেন্দ্রবিন্যাস ও রোল যুক্ত হলে Admit Card ডাউনলোড করতে পারবেন। পরিক্ষার নির্দিষ্ট তারিখ সম্পর্কিত তথ্য SMS এর মাধ্যমে জানিয়ে দেয়া হবে। অনুগ্রহ করে আবেদন পত্রে উল্লেখিত নম্বরটি সচল রাখুন।
                         </div>
                       )}
+                      {s.status === 'rejected' && (
+                        <div className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-3 space-y-2.5">
+                          <p className="font-bn text-xs leading-relaxed text-red-900">
+                            <strong>রিজেক্টের কারণ:</strong>{' '}
+                            {s.rejectReason ||
+                              'প্রদত্ত তথ্যে বা পেমেন্টে ত্রুটি ছিল। অনুগ্রহ করে সংশোধন করে পুনরায় জমা দিন।'}
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIndEditingId(s.id);
+                              setIndSuccess(null);
+                              setIndError(null);
+                              setIndStep('info');
+                              setIndClass(s.studentClass);
+                              setIndName(s.studentName);
+                              setIndInstitution(s.institutionName || '');
+                              setIndFather(s.fatherName);
+                              setIndMother(s.motherName);
+                              setIndDob(s.dateOfBirth);
+                              setIndPhone(s.phone);
+                              setIndPhoto(s.photoBase64 || '');
+                              setIndProof(s.proofDocBase64 || '');
+                              setIndPayMethod(s.paymentMethod || 'bKash');
+                              setIndPaySender(s.paymentSenderPhone || s.phone);
+                              setIndPayTxId(s.paymentTxId || '');
+                              setViewMode('individual');
+                            }}
+                            className="inline-flex items-center gap-1.5 rounded-md bg-[#0B192C] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#132947]"
+                          >
+                            Edit &amp; Resubmit Application
+                          </button>
+                        </div>
+                      )}
                     </li>
                   ))}
                 </ul>
@@ -2218,6 +2288,7 @@ export function ScholarshipPage() {
           students={printModal.students}
           title={printModal.title}
           signatureUrl={signatureUrl}
+          examDate={settings.examDate}
           onClose={() => setPrintModal(null)}
         />
       )}
