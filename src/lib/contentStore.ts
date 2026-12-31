@@ -96,9 +96,15 @@ export function mergeCoursesWithDefaults(
     // Keep only courses whose effective programId matches this program
     const keptDefaults = visibleDefaults.filter((c) => c.programId === program.id);
 
+    const combined = [...keptDefaults, ...movedInDefaults].sort((a, b) => {
+      const aPin = a.pinned ? 1 : 0;
+      const bPin = b.pinned ? 1 : 0;
+      return bPin - aPin;
+    });
+
     return {
       ...program,
-      courses: [...keptDefaults, ...movedInDefaults],
+      courses: combined,
     };
   });
 }
