@@ -333,6 +333,8 @@ service cloud.firestore {
           && request.resource.data.status == 'pending'
           && request.resource.data.rollNo == ''
           && request.resource.data.studentName is string
+          && (!exists(/databases/$(database)/documents/scholarshipConfig/settings)
+              || get(/databases/$(database)/documents/scholarshipConfig/settings).data.applicationOpen == true)
           && (!('photoBase64' in request.resource.data)
               || request.resource.data.photoBase64.size() <= 85000)
           && (!('proofDocBase64' in request.resource.data)
@@ -355,6 +357,17 @@ service cloud.firestore {
           && request.resource.data.schoolUid == resource.data.schoolUid
           && request.resource.data.rollNo == resource.data.rollNo
           && request.resource.data.status in ['draft', 'pending']
+        )
+        || (
+          resource.data.type == 'individual'
+          && resource.data.status == 'rejected'
+          && request.resource.data.type == 'individual'
+          && request.resource.data.status == 'pending'
+          && request.resource.data.rollNo == ''
+          && (!('photoBase64' in request.resource.data)
+              || request.resource.data.photoBase64.size() <= 85000)
+          && (!('proofDocBase64' in request.resource.data)
+              || request.resource.data.proofDocBase64.size() <= 120000)
         );
       allow delete: if isAdmin()
         || (
