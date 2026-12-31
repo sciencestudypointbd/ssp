@@ -1,3 +1,5 @@
+import { useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { Printer, X } from 'lucide-react';
 import { ScholarshipStudent, SITE_INFO } from '../data/siteData';
 
@@ -82,9 +84,9 @@ function AdmitCardSheet({
         </div>
 
         {/* Body: Details + Photo */}
-        <div className="relative mt-4 grid grid-cols-1 gap-4 sm:grid-cols-12 items-start">
-          <div className="sm:col-span-9 grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-2.5 text-xs">
-            <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-2 items-center rounded-md border border-[#C59B27]/60 bg-[#FAF6E8] px-3 py-2">
+        <div className="relative mt-4 grid grid-cols-1 gap-4 sm:grid-cols-12 print:grid-cols-12 items-start">
+          <div className="sm:col-span-9 print:col-span-9 grid grid-cols-1 sm:grid-cols-2 print:grid-cols-2 gap-x-5 gap-y-2.5 text-xs">
+            <div className="sm:col-span-2 print:col-span-2 grid grid-cols-1 sm:grid-cols-2 print:grid-cols-2 gap-x-5 gap-y-2 items-center rounded-md border border-[#C59B27]/60 bg-[#FAF6E8] px-3 py-2">
               <div>
                 <p className="text-[9px] font-bold uppercase tracking-wider text-[#8C6D1F]">
                   Roll Number
@@ -157,7 +159,7 @@ function AdmitCardSheet({
             </div>
           </div>
 
-          <div className="sm:col-span-3 flex flex-col items-center">
+          <div className="sm:col-span-3 print:col-span-3 flex flex-col items-center">
             <div className="h-[132px] w-[112px] overflow-hidden rounded border-2 border-[#0B192C] bg-white flex items-center justify-center">
               {student.photoBase64 ? (
                 <img
@@ -217,9 +219,16 @@ export function PrintableScholarshipAdmitCards({
   examDate?: string;
   onClose: () => void;
 }) {
-  return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-[#0B192C]/85 p-4 backdrop-blur-xs print-overlay">
-      <div className="mx-auto max-w-[820px] space-y-4">
+  useEffect(() => {
+    document.body.classList.add('ssp-printing-portal');
+    return () => {
+      document.body.classList.remove('ssp-printing-portal');
+    };
+  }, []);
+
+  const modal = (
+    <div className="fixed inset-0 z-50 overflow-y-auto bg-[#0B192C]/85 p-4 backdrop-blur-xs print-overlay print-portal print-admit-portal">
+      <div className="mx-auto max-w-[820px] print:max-w-none space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-white px-4 py-2.5 shadow-lg print-hidden">
           <div>
             <p className="text-sm font-semibold text-[#0B192C]">{title}</p>
@@ -246,7 +255,7 @@ export function PrintableScholarshipAdmitCards({
           </div>
         </div>
 
-        <div className="space-y-5">
+        <div className="space-y-5 print:space-y-6">
           {students.map((s) => (
             <AdmitCardSheet
               key={s.id}
@@ -259,4 +268,6 @@ export function PrintableScholarshipAdmitCards({
       </div>
     </div>
   );
+
+  return createPortal(modal, document.body);
 }
