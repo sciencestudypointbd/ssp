@@ -4,6 +4,8 @@ import {
   CheckCircle2,
   Coins,
   CreditCard,
+  Download,
+  FileText,
   Loader2,
   Lock,
   Pencil,
@@ -11,10 +13,12 @@ import {
   Printer,
   Save,
   Trash2,
+  Upload,
   Users,
+  X,
   XCircle,
 } from 'lucide-react';
-import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import { ChangeEvent, FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   SCHOLARSHIP_CLASSES,
   ScholarshipClass,
@@ -30,11 +34,13 @@ import {
   deleteScholarshipPaymentByAdmin,
   deleteScholarshipStudentByAdmin,
   deleteSchoolByAdmin,
+  downloadScholarshipNoticeAttachment,
   fetchAllScholarshipPaymentsForAdmin,
   fetchAllScholarshipStudentsForAdmin,
   fetchAllSchoolsForAdmin,
   fetchScholarshipFeeConfig,
   fetchScholarshipNotices,
+  readScholarshipNoticeFile,
   saveScholarshipFeeConfig,
   saveScholarshipNoticeByAdmin,
   updateScholarshipPaymentByAdmin,
@@ -83,6 +89,11 @@ export function AdminScholarshipTab({
   const [noticeTitle, setNoticeTitle] = useState('');
   const [noticeBody, setNoticeBody] = useState('');
   const [noticePinned, setNoticePinned] = useState(false);
+  const [noticeFileData, setNoticeFileData] = useState('');
+  const [noticeFileName, setNoticeFileName] = useState('');
+  const [noticeFileType, setNoticeFileType] = useState('');
+  const [noticeFileUrl, setNoticeFileUrl] = useState('');
+  const [readingNoticeFile, setReadingNoticeFile] = useState(false);
   const [savingNotice, setSavingNotice] = useState(false);
 
   // Proof document preview & print modal
@@ -141,6 +152,36 @@ export function AdminScholarshipTab({
     }
   };
 
+  const resetNoticeForm = () => {
+    setEditingNoticeId(null);
+    setNoticeTitle('');
+    setNoticeBody('');
+    setNoticePinned(false);
+    setNoticeFileData('');
+    setNoticeFileName('');
+    setNoticeFileType('');
+    setNoticeFileUrl('');
+  };
+
+  const handleNoticeFileUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setReadingNoticeFile(true);
+    try {
+      const parsed = await readScholarshipNoticeFile(file);
+      setNoticeFileData(parsed.fileData);
+      setNoticeFileName(parsed.fileName);
+      setNoticeFileType(parsed.fileType);
+      setNoticeFileUrl('');
+      flash('success', `ফাইল যুক্ত হয়েছে: ${parsed.fileName}`);
+    } catch (err) {
+      flash('error', err instanceof Error ? err.message : 'ফাইল আপলোড করা যায়নি।');
+    } finally {
+      setReadingNoticeFile(false);
+    }
+  };
+
   const handleNoticeSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!noticeTitle.trim() || !noticeBody.trim()) return;
@@ -156,13 +197,14 @@ export function AdminScholarshipTab({
             year: 'numeric',
           }),
           pinned: noticePinned,
+          fileData: noticeFileData,
+          fileName: noticeFileName,
+          fileType: noticeFileType,
+          fileUrl: noticeFileUrl,
         },
         editingNoticeId || undefined
       );
-      setEditingNoticeId(null);
-      setNoticeTitle('');
-      setNoticeBody('');
-      setNoticePinned(false);
+      resetNoticeForm();
       await loadAll();
       flash('success', 'শিক্ষাবৃত্তি নোটিশ সংরক্ষিত হয়েছে।');
     } catch (err) {
@@ -806,20 +848,86 @@ export function AdminScholarshipTab({
                   placeholder="শিক্ষাবৃত্তি সংক্রান্ত বিস্তারিত..."
                   className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 font-bn text-sm"
                 />
-                <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-[#A66E12]">
+                <div className="rounded-lg border border-[#E2E6EC] bg-[#FAF8F3] p-3.5 space-y-2.5">
+                  <p className="text-xs font-semibold text-[#0B192C]">
+                    Attach File (Optional) · PDF / Image (Max 700 KB)
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md bg-[#0B192C] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#132947]">
+                      {readingNoticeFile ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Upload className="h-3.5 w-3.5 text-[#C59B27]" />
+                      )}
+                      {noticeFileData ? 'Change File' : 'Upload File'}
+                      <input
+                        type="file"
+                        accept=".pdf,application/pdf,image/png,image/jpeg,image/webp"
+                        onChange={handleNoticeFileUpload}
+                        className="sr-only"
+                      />
+                    </label>
+                    {noticeFileData && (
+                      <div className="inline-flex items-center gap-1.5 rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-medium text-emerald-800 max-w-full">
+                        <FileText className="h-3.5 w-3.5 shrink-0" />
+                        <span className="truncate max-w-[160px]">
+                          {noticeFileName || 'Attached file'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setNoticeFileData('');
+                            setNoticeFileName('');
+                            setNoticeFileType('');
+                          }}
+                          className="text-emerald-700 hover:text-red-600"
+                          aria-label="Remove attached file"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
                   <input
-                    type="checkbox"
-                    checked={noticePinned}
-                    onChange={(e) => setNoticePinned(e.target.checked)}
-                    className="h-4 w-4 accent-[#C59B27]"
+                    type="url"
+                    value={noticeFileUrl}
+                    onChange={(e) => {
+                      setNoticeFileUrl(e.target.value);
+                      if (e.target.value.trim()) {
+                        setNoticeFileData('');
+                        setNoticeFileName('');
+                        setNoticeFileType('');
+                      }
+                    }}
+                    placeholder="Or paste PDF / Google Drive link (https://...)"
+                    className="w-full rounded-md border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs"
                   />
-                  <Pin className="h-3.5 w-3.5" />
-                  Pin Notice
-                </label>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-[#A66E12]">
+                    <input
+                      type="checkbox"
+                      checked={noticePinned}
+                      onChange={(e) => setNoticePinned(e.target.checked)}
+                      className="h-4 w-4 accent-[#C59B27]"
+                    />
+                    <Pin className="h-3.5 w-3.5" />
+                    Pin Notice
+                  </label>
+                  {editingNoticeId && (
+                    <button
+                      type="button"
+                      onClick={resetNoticeForm}
+                      className="text-xs font-medium text-[#64748B] hover:text-[#0B192C]"
+                    >
+                      Cancel Edit
+                    </button>
+                  )}
+                </div>
                 <button
                   type="submit"
-                  disabled={savingNotice}
-                  className="w-full rounded-md bg-[#0B192C] px-4 py-2.5 text-sm font-semibold text-white"
+                  disabled={savingNotice || readingNoticeFile}
+                  className="w-full rounded-md bg-[#0B192C] px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
                 >
                   {savingNotice ? 'Saving...' : editingNoticeId ? 'Update Notice' : 'Publish Notice'}
                 </button>
@@ -837,32 +945,48 @@ export function AdminScholarshipTab({
                   </div>
                 ) : (
                   <ul className="divide-y divide-[#E2E6EC]">
-                    {notices.map((n) => (
-                      <li key={n.id} className="p-4 flex items-start justify-between gap-3">
-                        <div className="space-y-1">
-                          <div className="flex items-center gap-2 text-[11px] text-[#64748B]">
-                            {n.pinned && <Pin className="h-3 w-3 fill-[#C59B27] text-[#A66E12]" />}
-                            <span className="font-mono-num">{n.date}</span>
+                    {notices.map((n) => {
+                      const hasAttachment = Boolean(n.fileData || n.fileUrl);
+                      return (
+                        <li key={n.id} className="p-4 flex items-start justify-between gap-3">
+                          <div className="space-y-1.5">
+                            <div className="flex items-center gap-2 text-[11px] text-[#64748B]">
+                              {n.pinned && <Pin className="h-3 w-3 fill-[#C59B27] text-[#A66E12]" />}
+                              <span className="font-mono-num">{n.date}</span>
+                            </div>
+                            <p className="font-bn text-sm font-semibold text-[#0B192C]">{n.title}</p>
+                            <p className="font-bn text-xs text-[#475569] whitespace-pre-line">
+                              {n.contentBn}
+                            </p>
+                            {hasAttachment && (
+                              <button
+                                type="button"
+                                onClick={() => downloadScholarshipNoticeAttachment(n)}
+                                className="inline-flex items-center gap-1.5 rounded-md border border-[#C59B27]/60 bg-[#FDF6E7] px-2.5 py-1 text-[11px] font-semibold text-[#0B192C] hover:bg-[#FBEAC6]"
+                              >
+                                <Download className="h-3 w-3 text-[#A66E12]" />
+                                {n.fileName || 'Download / Open Attachment'}
+                              </button>
+                            )}
                           </div>
-                          <p className="font-bn text-sm font-semibold text-[#0B192C]">{n.title}</p>
-                          <p className="font-bn text-xs text-[#475569] whitespace-pre-line">
-                            {n.contentBn}
-                          </p>
-                        </div>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingNoticeId(n.id);
-                              setNoticeTitle(n.title);
-                              setNoticeBody(n.contentBn);
-                              setNoticePinned(Boolean(n.pinned));
-                            }}
-                            className="rounded border border-[#CBD5E1] p-1.5"
-                          >
-                            <Pencil className="h-3.5 w-3.5" />
-                          </button>
-                          <button
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingNoticeId(n.id);
+                                setNoticeTitle(n.title);
+                                setNoticeBody(n.contentBn);
+                                setNoticePinned(Boolean(n.pinned));
+                                setNoticeFileData(n.fileData || '');
+                                setNoticeFileName(n.fileName || '');
+                                setNoticeFileType(n.fileType || '');
+                                setNoticeFileUrl(n.fileUrl || '');
+                              }}
+                              className="rounded border border-[#CBD5E1] p-1.5"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </button>
+                            <button
                             type="button"
                             onClick={async () => {
                               await deleteScholarshipNoticeByAdmin(n.id);
@@ -875,7 +999,8 @@ export function AdminScholarshipTab({
                           </button>
                         </div>
                       </li>
-                    ))}
+                      );
+                    })}
                   </ul>
                 )}
               </div>
