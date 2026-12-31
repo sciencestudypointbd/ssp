@@ -258,6 +258,7 @@ export interface ScholarshipSettings {
   applicationOpen: boolean;
   startDate: string;
   endDate: string;
+  examDate?: string;
   updatedAtMs?: number;
 }
 
