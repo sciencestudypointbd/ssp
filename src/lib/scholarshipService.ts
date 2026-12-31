@@ -112,17 +112,18 @@ export async function fetchScholarshipSettings(): Promise<ScholarshipSettings> {
   try {
     const snap = await getDoc(doc(db, SCH_COLLECTIONS.config, 'settings'));
     if (!snap.exists()) {
-      return { applicationOpen: true, startDate: '', endDate: '' };
+      return { applicationOpen: true, startDate: '', endDate: '', examDate: '' };
     }
     const data = snap.data() as Partial<ScholarshipSettings>;
     return {
       applicationOpen: data.applicationOpen !== false,
       startDate: data.startDate || '',
       endDate: data.endDate || '',
+      examDate: data.examDate || '',
       updatedAtMs: data.updatedAtMs,
     };
   } catch {
-    return { applicationOpen: true, startDate: '', endDate: '' };
+    return { applicationOpen: true, startDate: '', endDate: '', examDate: '' };
   }
 }
 
@@ -133,6 +134,7 @@ export async function saveScholarshipSettings(
     applicationOpen: Boolean(settings.applicationOpen),
     startDate: settings.startDate || '',
     endDate: settings.endDate || '',
+    examDate: settings.examDate || '',
     updatedAtMs: Date.now(),
   });
 }
