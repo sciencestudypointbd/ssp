@@ -2,10 +2,12 @@ import { onAuthStateChanged, User } from 'firebase/auth';
 import { doc, onSnapshot } from 'firebase/firestore';
 import {
   AlertCircle,
+  Bell,
   BookOpen,
   CheckCircle2,
   ClipboardCheck,
   Clock,
+  ExternalLink,
   Eye,
   EyeOff,
   FileText,
@@ -15,6 +17,8 @@ import {
   LogOut,
   MailCheck,
   MessageCircle,
+  Pin,
+  PlayCircle,
   RefreshCw,
   ShieldCheck,
   Smartphone,
@@ -24,11 +28,13 @@ import {
 } from 'lucide-react';
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import {
+  CourseNoticeItem,
   ExamSubmission,
   NoteOrSuggestionItem,
   PageView,
   PaymentRequest,
   ProtectedNoteAsset,
+  RecordedClassItem,
   SITE_INFO,
   UserEntitlement,
   UserProfile,
@@ -36,6 +42,8 @@ import {
 import { auth, db } from '../lib/firebase';
 import { verifyRegistrationFromFirestore } from '../lib/firebaseService';
 import {
+  fetchCourseNotices,
+  fetchProtectedCourseAsset,
   fetchProtectedNoteAsset,
   fetchUserEntitlements,
   fetchUserExamSubmissions,
@@ -91,11 +99,19 @@ export function UserPanel({
   const [verifyMsg, setVerifyMsg] = useState<string | null>(null);
 
   // Dashboard data
-  const [activeTab, setActiveTab] = useState<'unlocked' | 'payments' | 'results'>('unlocked');
+  const [activeTab, setActiveTab] = useState<
+    'unlocked' | 'courses' | 'notices' | 'payments' | 'results'
+  >('unlocked');
   const [loadingDash, setLoadingDash] = useState(false);
   const [payments, setPayments] = useState<PaymentRequest[]>([]);
   const [entitlements, setEntitlements] = useState<UserEntitlement[]>([]);
   const [submissions, setSubmissions] = useState<ExamSubmission[]>([]);
+  const [batchNotices, setBatchNotices] = useState<CourseNoticeItem[]>([]);
+  const [selectedCourseId, setSelectedCourseId] = useState<string>('');
+  const [courseRecordingsMap, setCourseRecordingsMap] = useState<
+    Record<string, RecordedClassItem[]>
+  >({});
+  const [loadingRecsFor, setLoadingRecsFor] = useState<string | null>(null);
 
   // Protected PDF modal
   const [pdfModal, setPdfModal] = useState<{
@@ -116,10 +132,48 @@ export function UserPanel({
       setPayments(payList);
       setEntitlements(entList);
       setSubmissions(subList);
+
+      const courseEnts = entList.filter((e) => e.targetType === 'course');
+      const courseIds = courseEnts.map((e) => e.targetId);
+      if (courseIds.length > 0) {
+        setSelectedCourseId((prev) =>
+          prev && courseIds.includes(prev) ? prev : courseIds[0]
+        );
+        const noticeList = await fetchCourseNotices(courseIds);
+        setBatchNotices(noticeList);
+      } else {
+        setBatchNotices([]);
+        setSelectedCourseId('');
+      }
     } finally {
       setLoadingDash(false);
     }
   }, []);
+
+  // Load protected recorded classes when a purchased batch tab is selected
+  useEffect(() => {
+    if (!selectedCourseId || !user || !isEmailVerified) return;
+    if (courseRecordingsMap[selectedCourseId]) return;
+    let cancelled = false;
+    setLoadingRecsFor(selectedCourseId);
+    fetchProtectedCourseAsset(selectedCourseId)
+      .then((asset) => {
+        if (cancelled) return;
+        const list = (asset?.recordedClasses || []).sort(
+          (a, b) => (a.order || 0) - (b.order || 0)
+        );
+        setCourseRecordingsMap((prev) => ({
+          ...prev,
+          [selectedCourseId]: list,
+        }));
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingRecsFor(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedCourseId, user, isEmailVerified, courseRecordingsMap]);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, async (currentUser) => {
@@ -138,7 +192,7 @@ export function UserPanel({
 
       if (!check.valid) {
         setSessionNotice(
-          'এই অ্যাকাউন্টটি অন্য ডিভাইসে লগইন করা আছে অথবা সেশন রিসেট করা হয়েছে। অনুগ্রহ করে আবার লগইন করুন।'
+          'অন্য একটি ডিভাইসে লগইন করা হয়েছে অথবা সেশন রিসেট করা হয়েছে, তাই এই ডিভাইস থেকে অটো লগআউট করা হলো।'
         );
         setLocalSessionId('');
         await auth.signOut();
@@ -160,7 +214,7 @@ export function UserPanel({
     return () => unsub();
   }, [loadDashboard]);
 
-  // Real-time watcher: if Admin resets device lock or session changes elsewhere, sign out immediately
+  // Real-time watcher: if another device signs in (or Admin resets session), auto-logout immediately
   useEffect(() => {
     if (!user) return;
     const unsub = onSnapshot(doc(db, 'users', user.uid), (snap) => {
@@ -170,7 +224,7 @@ export function UserPanel({
       const localSess = getLocalSessionId();
       if (localSess && data.activeSessionId !== localSess) {
         setSessionNotice(
-          'আপনার ডিভাইস সেশন পরিবর্তন বা রিসেট করা হয়েছে। নিরাপত্তার জন্য লগআউট করা হয়েছে।'
+          'অন্য একটি ডিভাইসে আপনার অ্যাকাউন্টে লগইন করা হয়েছে। নিরাপত্তার জন্য এই ডিভাইস থেকে অটো লগআউট করা হলো।'
         );
         setLocalSessionId('');
         auth.signOut();
@@ -324,6 +378,17 @@ export function UserPanel({
 
   const noteEntitlements = entitlements.filter((e) => e.targetType === 'note');
   const examEntitlements = entitlements.filter((e) => e.targetType === 'exam');
+  const courseEntitlements = entitlements.filter((e) => e.targetType === 'course');
+  const selectedCourseEnt =
+    courseEntitlements.find((e) => e.targetId === selectedCourseId) ||
+    courseEntitlements[0] ||
+    null;
+  const selectedBatchNotices = selectedCourseEnt
+    ? batchNotices.filter((n) => n.courseId === selectedCourseEnt.targetId)
+    : [];
+  const selectedBatchRecordings = selectedCourseEnt
+    ? courseRecordingsMap[selectedCourseEnt.targetId] || []
+    : [];
 
   if (!authReady) {
     return (
@@ -569,7 +634,7 @@ export function UserPanel({
             <div className="border-t border-[#E2E6EC] pt-4 flex items-start gap-2 text-[11px] font-bn text-[#64748B]">
               <Smartphone className="h-4 w-4 shrink-0 text-[#A66E12] mt-0.5" />
               <span>
-                সিঙ্গেল ডিভাইস নিরাপত্তা: একটি অ্যাকাউন্ট একসাথে শুধু একটি ডিভাইসে লগইন থাকবে। নতুন ডিভাইসে লগইন করতে হলে আগের ডিভাইস থেকে Logout করতে হবে।
+                সিঙ্গেল ডিভাইস নিরাপত্তা: একসাথে শুধু একটি ডিভাইসে লগইন থাকবে। অন্য কোনো ডিভাইসে লগইন করলে আগের ডিভাইস থেকে স্বয়ংক্রিয়ভাবে লগআউট হয়ে যাবে।
               </span>
             </div>
           </div>
@@ -731,9 +796,11 @@ export function UserPanel({
         {/* Tabs */}
         <div className="inline-flex flex-wrap gap-1 rounded-xl border border-[#E2E6EC] bg-white p-1">
           {[
-            { id: 'unlocked', label: 'Unlocked PDFs & Exams', icon: BookOpen },
-            { id: 'payments', label: `My Payments (${payments.length})`, icon: ClipboardCheck },
-            { id: 'results', label: `Exam Results (${submissions.length})`, icon: GraduationCap },
+            { id: 'unlocked', label: 'PDFs & Exams', icon: BookOpen },
+            { id: 'courses', label: `Courses (${courseEntitlements.length})`, icon: PlayCircle },
+            { id: 'notices', label: `Notices (${batchNotices.length})`, icon: Bell },
+            { id: 'payments', label: `Payments (${payments.length})`, icon: ClipboardCheck },
+            { id: 'results', label: `Results (${submissions.length})`, icon: GraduationCap },
           ].map((tab) => {
             const Icon = tab.icon;
             return (
@@ -862,6 +929,192 @@ export function UserPanel({
           </div>
         )}
 
+        {/* TAB: COURSES (Per-Batch Tabs + Recorded Classes + Batch Notices) */}
+        {activeTab === 'courses' && (
+          <div className="space-y-5">
+            {courseEntitlements.length === 0 ? (
+              <div className="rounded-xl border border-[#E2E6EC] bg-white p-10 text-center space-y-3">
+                <PlayCircle className="h-8 w-8 mx-auto text-[#A66E12]" />
+                <p className="font-bn text-sm text-[#475569]">
+                  এখনো কোনো পেইড কোর্স/ব্যাচ আনলক হয়নি। Courses পেজ থেকে আপনার পছন্দের ব্যাচ কিনুন।
+                </p>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('courses')}
+                  className="inline-flex items-center gap-1.5 rounded-md bg-[#0B192C] px-4 py-2 text-xs font-semibold text-white hover:bg-[#132947]"
+                >
+                  Browse Courses &amp; Batches →
+                </button>
+              </div>
+            ) : (
+              <>
+                {/* Batch Selector Tabs (separate tab for each purchased batch) */}
+                {courseEntitlements.length > 0 && (
+                  <div className="flex flex-wrap gap-2 rounded-xl border border-[#E2E6EC] bg-white p-2">
+                    {courseEntitlements.map((ent) => {
+                      const active = selectedCourseEnt?.targetId === ent.targetId;
+                      return (
+                        <button
+                          key={ent.id}
+                          type="button"
+                          onClick={() => setSelectedCourseId(ent.targetId)}
+                          className={`rounded-lg px-4 py-2 text-xs sm:text-sm font-semibold transition-colors ${
+                            active
+                              ? 'bg-[#0B192C] text-[#C59B27]'
+                              : 'bg-[#F8F9FB] text-[#334155] hover:bg-[#E2E6EC]'
+                          }`}
+                        >
+                          {ent.targetTitle}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {selectedCourseEnt && (
+                  <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+                    {/* Recorded Classes List */}
+                    <div className="lg:col-span-7 rounded-xl border border-[#E2E6EC] bg-white overflow-hidden">
+                      <div className="border-b border-[#E2E6EC] px-5 py-4 flex items-center justify-between">
+                        <div>
+                          <h2 className="font-semibold text-[#0B192C] flex items-center gap-2">
+                            <PlayCircle className="h-4.5 w-4.5 text-[#A66E12]" />
+                            Recorded Classes
+                          </h2>
+                          <p className="text-[11px] text-[#64748B]">
+                            {selectedCourseEnt.targetTitle} — ক্লিক করলে Google Drive / YouTube ওপেন হবে।
+                          </p>
+                        </div>
+                      </div>
+                      {loadingRecsFor === selectedCourseEnt.targetId ? (
+                        <div className="p-8 text-center text-xs text-[#64748B]">
+                          Loading recorded classes...
+                        </div>
+                      ) : selectedBatchRecordings.length === 0 ? (
+                        <div className="p-8 text-center font-bn text-sm text-[#64748B]">
+                          এই ব্যাচে এখনো কোনো রেকর্ড ক্লাস লিংক যুক্ত করা হয়নি।
+                        </div>
+                      ) : (
+                        <ul className="divide-y divide-[#E2E6EC]">
+                          {selectedBatchRecordings.map((rec, idx) => (
+                            <li key={rec.id}>
+                              <a
+                                href={rec.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="flex items-center justify-between gap-3 p-4 hover:bg-[#FAF8F3] transition-colors group"
+                              >
+                                <div className="flex items-center gap-3 min-w-0">
+                                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#0B192C] text-xs font-bold text-[#C59B27] font-mono-num">
+                                    {String(idx + 1).padStart(2, '0')}
+                                  </span>
+                                  <div className="min-w-0">
+                                    <p className="font-bn text-sm font-semibold text-[#0B192C] group-hover:text-[#A66E12] truncate">
+                                      {rec.title}
+                                    </p>
+                                    <p className="text-[11px] text-[#64748B]">
+                                      Added: {rec.addedAt}
+                                    </p>
+                                  </div>
+                                </div>
+                                <span className="inline-flex items-center gap-1 rounded-md border border-[#C59B27]/50 bg-[#FDF6E7] px-2.5 py-1 text-[11px] font-semibold text-[#0B192C] shrink-0">
+                                  Watch
+                                  <ExternalLink className="h-3 w-3 text-[#A66E12]" />
+                                </span>
+                              </a>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+
+                    {/* Notices for this specific batch */}
+                    <div className="lg:col-span-5 rounded-xl border border-[#E2E6EC] bg-white overflow-hidden">
+                      <div className="border-b border-[#E2E6EC] px-5 py-4">
+                        <h2 className="font-semibold text-[#0B192C] flex items-center gap-2">
+                          <Bell className="h-4.5 w-4.5 text-[#A66E12]" />
+                          Batch Notices
+                        </h2>
+                        <p className="font-bn text-[11px] text-[#64748B]">
+                          ক্লাসের সময় ও নির্দেশনা
+                        </p>
+                      </div>
+                      {selectedBatchNotices.length === 0 ? (
+                        <div className="p-8 text-center font-bn text-xs text-[#64748B]">
+                          এই ব্যাচের জন্য এখনো কোনো নোটিশ নেই।
+                        </div>
+                      ) : (
+                        <ul className="divide-y divide-[#E2E6EC]">
+                          {selectedBatchNotices.map((n) => (
+                            <li key={n.id} className="p-4 space-y-1">
+                              <div className="flex items-center gap-1.5 text-[11px] text-[#64748B]">
+                                {n.pinned && (
+                                  <Pin className="h-3 w-3 fill-[#C59B27] text-[#A66E12]" />
+                                )}
+                                <span className="font-mono-num">{n.date}</span>
+                              </div>
+                              <p className="font-bn text-sm font-semibold text-[#0B192C]">
+                                {n.title}
+                              </p>
+                              <p className="font-bn text-xs text-[#475569] whitespace-pre-line leading-relaxed">
+                                {n.contentBn}
+                              </p>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        )}
+
+        {/* TAB: PROFILE NOTICES (Purchased Courses & Exams Only) */}
+        {activeTab === 'notices' && (
+          <div className="rounded-xl border border-[#E2E6EC] bg-white overflow-hidden">
+            <div className="border-b border-[#E2E6EC] px-5 py-4">
+              <h2 className="font-semibold text-[#0B192C] flex items-center gap-2">
+                <Bell className="h-4 w-4 text-[#A66E12]" />
+                My Course &amp; Batch Notices ({batchNotices.length})
+              </h2>
+              <p className="font-bn text-xs text-[#64748B]">
+                শুধু আপনার ক্রয় করা ব্যাচ ও কোর্স সংক্রান্ত নোটিশ এখানে দেখাবে।
+              </p>
+            </div>
+            {batchNotices.length === 0 ? (
+              <div className="p-10 text-center font-bn text-sm text-[#64748B]">
+                আপনার ক্রয় করা ব্যাচ বা কোর্সের কোনো নোটিশ এখনো প্রকাশিত হয়নি।
+              </div>
+            ) : (
+              <ul className="divide-y divide-[#E2E6EC]">
+                {batchNotices.map((n) => (
+                  <li key={n.id} className="p-5 space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                      {n.pinned && (
+                        <span className="rounded bg-[#FDF6E7] border border-[#C59B27]/50 px-1.5 py-0.5 font-bold text-[#A66E12]">
+                          Pinned
+                        </span>
+                      )}
+                      <span className="rounded bg-[#0B192C] px-2 py-0.5 font-semibold text-[#C59B27]">
+                        {n.courseTitle} · {n.batchName}
+                      </span>
+                      <span className="font-mono-num text-[#64748B]">{n.date}</span>
+                    </div>
+                    <h3 className="font-bn text-base font-semibold text-[#0B192C]">
+                      {n.title}
+                    </h3>
+                    <p className="font-bn text-xs sm:text-sm text-[#475569] whitespace-pre-line leading-relaxed">
+                      {n.contentBn}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+
         {/* TAB: PAYMENTS */}
         {activeTab === 'payments' && (
           <div className="rounded-xl border border-[#E2E6EC] bg-white overflow-hidden">
@@ -899,7 +1152,11 @@ export function UserPanel({
                         <td className="px-4 py-3">
                           <p className="font-semibold text-[#0B1220]">{p.targetTitle}</p>
                           <p className="text-[11px] text-[#64748B] uppercase">
-                            {p.targetType === 'note' ? 'PDF Note' : 'Exam Course'}
+                            {p.targetType === 'note'
+                              ? 'PDF Note'
+                              : p.targetType === 'course'
+                              ? 'Course Batch'
+                              : 'Exam Course'}
                           </p>
                         </td>
                         <td className="px-4 py-3 font-mono-num text-xs">
