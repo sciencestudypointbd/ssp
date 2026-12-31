@@ -571,7 +571,7 @@ export function AdminExamsTab({
     try {
       await saveExamByAdmin(DEFAULT_DEMO_EXAM, DEFAULT_DEMO_EXAM.id);
       await onRefresh();
-      flash('success', '২০ মার্কের ২০টি MCQ ডেমো প্রশ্ন Firestore-এ সংরক্ষিত হয়েছে।');
+      flash('success', '২০ মার্কের ২০টি MCQ ডেমো প্রশ্ন সফলভাবে সংরক্ষিত হয়েছে।');
     } catch (err) {
       flash('error', err instanceof Error ? err.message : 'ডেমো প্রশ্ন সেভ হয়নি।');
     } finally {
