@@ -9,6 +9,7 @@ export type PageView =
   | 'portal'
   | 'about'
   | 'notices'
+  | 'scholarship'
   | 'admin';
 
 export interface MoreMenuItem {
@@ -37,12 +38,46 @@ export const MORE_MENU_ITEMS: MoreMenuItem[] = [
     bnLabel: 'পরীক্ষা কেন্দ্র',
     description: 'ফ্রি ও পেইড MCQ/CQ মডেল টেস্ট, সময়সূচি ও ফলাফল',
   },
+  {
+    id: 'scholarship',
+    label: 'Scholarship',
+    bnLabel: 'শিক্ষাবৃত্তি',
+    description: 'প্রতিষ্ঠানিক ও ব্যক্তিগত শিক্ষাবৃত্তি আবেদন, পেমেন্ট ও অ্যাডমিট কার্ড',
+  },
 ];
+
+export interface RecordedClassItem {
+  id: string;
+  order: number;
+  title: string;
+  url: string;
+  addedAt: string;
+}
+
+export interface ProtectedCourseAsset {
+  courseId: string;
+  recordedClasses: RecordedClassItem[];
+  updatedAtMs: number;
+}
+
+export interface CourseNoticeItem {
+  id: string;
+  courseId: string;
+  courseTitle: string;
+  batchName: string;
+  title: string;
+  contentBn: string;
+  date: string;
+  pinned?: boolean;
+  createdAtMs: number;
+}
 
 export interface CourseItem {
   id: string;
   programId: ProgramId;
   programTitle: string;
+  subject?: string;
+  batchName?: string;
   title: string;
   bnTitle: string;
   code: string;
@@ -51,6 +86,9 @@ export interface CourseItem {
   topics: string[];
   focus: string;
   medium: string;
+  isPaid?: boolean;
+  price?: number;
+  pinned?: boolean;
 }
 
 export interface ProgramGroup {
@@ -166,8 +204,99 @@ export interface NoteOrSuggestionItem {
 }
 
 export type PaymentMethod = 'bKash' | 'Nagad' | 'Rocket';
-export type PaymentTargetType = 'note' | 'exam';
+export type PaymentTargetType = 'note' | 'exam' | 'course';
 export type PaymentStatus = 'pending' | 'approved' | 'rejected';
+
+/* ==================== SCHOLARSHIP (শিক্ষাবৃত্তি) TYPES ==================== */
+
+export const SCHOLARSHIP_CLASSES = [
+  'One',
+  'Two',
+  'Three',
+  'Four',
+  'Five',
+  'Six',
+  'Seven',
+  'Eight',
+  'Nine',
+  'Ten',
+] as const;
+
+export type ScholarshipClass = (typeof SCHOLARSHIP_CLASSES)[number];
+
+export interface ScholarshipClassFee {
+  institutionalFee: number;
+  individualFee: number;
+}
+
+export interface ScholarshipFeeConfig {
+  fees: Record<ScholarshipClass, ScholarshipClassFee>;
+  updatedAtMs?: number;
+}
+
+export interface ScholarshipSchool {
+  uid: string;
+  authEmail: string;
+  schoolCode: string; // e.g. SSP-5432
+  schoolName: string;
+  address: string;
+  phone: string;
+  email?: string;
+  classFrom: ScholarshipClass;
+  classTo: ScholarshipClass;
+  status: 'pending' | 'approved' | 'rejected';
+  createdAtMs: number;
+  approvedAt?: string;
+}
+
+export interface ScholarshipStudent {
+  id: string;
+  type: 'institutional' | 'individual';
+  schoolUid?: string;
+  schoolCode?: string;
+  schoolName?: string;
+  studentClass: ScholarshipClass;
+  studentName: string;
+  fatherName: string;
+  motherName: string;
+  dateOfBirth: string;
+  phone: string;
+  photoBase64: string;
+  proofDocBase64?: string; // Required for individual class proof
+  rollNo: string;
+  status: 'pending' | 'approved' | 'rejected';
+  rejectReason?: string;
+  submittedAt: string;
+  createdAtMs: number;
+}
+
+export interface ScholarshipPayment {
+  id: string;
+  schoolUid: string;
+  schoolCode: string;
+  schoolName: string;
+  phone: string;
+  studentCount: number;
+  classBreakdown: Record<string, { count: number; feePerStudent: number; subtotal: number }>;
+  totalAmount: number;
+  method: PaymentMethod;
+  senderPhone: string;
+  txId: string;
+  status: 'pending' | 'approved' | 'rejected';
+  rejectReason?: string;
+  submittedAt: string;
+  reviewedAt?: string;
+  createdAtMs: number;
+}
+
+export interface ScholarshipNotice {
+  id: string;
+  title: string;
+  contentBn: string;
+  date: string;
+  pinned?: boolean;
+  createdAtMs: number;
+}
 
 export interface UserProfile {
   uid: string;
