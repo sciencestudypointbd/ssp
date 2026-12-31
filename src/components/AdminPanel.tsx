@@ -141,9 +141,9 @@ function authErrorMessage(err: unknown): string {
     return 'অতিরিক্ত ভুল চেষ্টার কারণে সাময়িকভাবে লগইন বন্ধ আছে। কিছুক্ষণ পর চেষ্টা করুন।';
   }
   if (raw.includes('auth/operation-not-allowed')) {
-    return 'Firebase Console → Authentication → Sign-in method থেকে Email/Password চালু করুন।';
+    return 'অনুমোদিত Email/Password সাইন-ইন পদ্ধতি বর্তমানে বন্ধ আছে। অনুগ্রহ করে অ্যাডমিনের সাথে যোগাযোগ করুন।';
   }
-  return 'লগইন করা যায়নি। Firebase Auth সেটিংস ও ইন্টারনেট সংযোগ পরীক্ষা করুন।';
+  return 'লগইন করা যায়নি। তথ্য ও ইন্টারনেট সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।';
 }
 
 interface AdminPanelProps {
@@ -842,7 +842,7 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
       );
       flash(
         'success',
-        `${result.record.studentName}-এর ভর্তি কনফার্ম হয়েছে! Roll No: ${result.record.rollNo} — Firebase Firestore-এ সংরক্ষিত হয়েছে।`
+        `${result.record.studentName}-এর ভর্তি কনফার্ম হয়েছে! Roll No: ${result.record.rollNo} — সফলভাবে সংরক্ষিত হয়েছে।`
       );
     } catch (err) {
       flash(
@@ -1026,7 +1026,7 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
                   Admin Login
                 </h1>
                 <p className="text-xs text-[#64748B]">
-                  {SITE_INFO.brandName} · Firebase Protected Panel
+                  {SITE_INFO.brandName} · Protected Admin Panel
                 </p>
               </div>
             </div>
@@ -1045,7 +1045,7 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
                   autoComplete="email"
                   value={loginEmail}
                   onChange={(e) => setLoginEmail(e.target.value)}
-                  placeholder="nazmulhuda.physics@gmail.com"
+                  placeholder="example@gmail.com"
                   className="w-full rounded-md border border-[#CBD5E1] px-3.5 py-2.5 text-sm text-[#0B1220] focus:border-[#0B1220] focus:outline-none focus:ring-2 focus:ring-[#D99A26]/30"
                 />
               </div>
@@ -1106,7 +1106,7 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
             </form>
 
             <p className="border-t border-[#E2E6EC] pt-4 font-bn text-xs leading-relaxed text-[#64748B]">
-              শুধুমাত্র অনুমোদিত Firebase Email/Password অ্যাকাউন্ট দিয়ে লগইন করলে ড্যাশবোর্ড খুলবে।
+              শুধুমাত্র অনুমোদিত Email/Password অ্যাকাউন্ট দিয়ে লগইন করলে ড্যাশবোর্ড খুলবে।
             </p>
           </div>
         </div>
@@ -1369,7 +1369,7 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
                   Admission Applications &amp; Approval
                 </h2>
                 <p className="font-bn text-xs text-[#64748B] mt-0.5">
-                  Confirm বাটনে ক্লিক করলে অটোমেটিক ৫-সংখ্যার Roll No (যেমন SSP-63245) তৈরি হয়ে সরাসরি Firebase Firestore-এ সংরক্ষিত হবে।
+                  Confirm বাটনে ক্লিক করলে অটোমেটিক ৫-সংখ্যার Roll No (যেমন SSP-63245) তৈরি হয়ে সংরক্ষিত হবে।
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2.5">
@@ -1590,7 +1590,7 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
                   Student Registrations
                 </h2>
                 <p className="font-bn text-xs text-[#64748B] mt-0.5">
-                  Firestore Transaction দিয়ে তৈরি ইউনিক ৭-সংখ্যার রেজি নং (REG-20xxxxx) তালিকা।
+                  স্বয়ংক্রিয়ভাবে তৈরি ইউনিক ৭-সংখ্যার রেজি নং (REG-20xxxxx) তালিকা।
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2.5">
@@ -1944,7 +1944,7 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
               </div>
               {sortedNotices.length === 0 ? (
                 <div className="p-10 text-center font-bn text-sm text-[#64748B]">
-                  Firestore-এ এখনো কোনো নোটিশ যোগ করা হয়নি। বাম পাশের ফর্ম দিয়ে প্রথম নোটিশ পোস্ট করুন।
+                  এখনো কোনো নোটিশ যোগ করা হয়নি। বাম পাশের ফর্ম দিয়ে প্রথম নোটিশ পোস্ট করুন।
                 </div>
               ) : (
                 <ul className="divide-y divide-[#E2E6EC]">
