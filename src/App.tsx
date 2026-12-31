@@ -278,7 +278,7 @@ export default function App() {
         firestoreError:
           err instanceof Error
             ? err.message
-            : 'Firestore-এ রেজিস্ট্রেশন সেভ করা যায়নি।',
+            : 'রেজিস্ট্রেশন সেভ করা যায়নি। আবার চেষ্টা করুন।',
       };
     }
   };
@@ -299,7 +299,7 @@ export default function App() {
         firestoreError:
           err instanceof Error
             ? err.message
-            : 'Firestore-এ ভর্তির আবেদন সেভ করা যায়নি।',
+            : 'ভর্তির আবেদন সেভ করা যায়নি। আবার চেষ্টা করুন।',
       };
     }
   };
