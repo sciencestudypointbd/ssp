@@ -63,7 +63,7 @@ export function AdminMentorTab({ onContentChanged, flash }: AdminMentorTabProps)
     setLoading(true);
     try {
       const [mList, credMap, reqs] = await Promise.all([
-        fetchMentors(false),
+        fetchMentors(true),
         fetchMentorCredentialsForAdmin(),
         fetchMentorDeleteRequests(),
       ]);
@@ -410,13 +410,13 @@ export function AdminMentorTab({ onContentChanged, flash }: AdminMentorTabProps)
                 Registered Mentors ({mentors.length})
               </h2>
               <p className="font-bn text-xs text-[#64748B]">
-                কোনো মেন্টর যোগ করা না থাকলে About পেজে ২ জন ডিফল্ট মেন্টর দেখা যাবে। নতুন মেন্টর যোগ করলেই এখানে ও About পেজে স্বয়ংক্রিয়ভাবে আপডেট হবে।
+                ডিফল্ট মেন্টরসহ সব মেন্টরকে এখান থেকেই এডিট বা ডিলিট করতে পারবেন। পরিবর্তন সাথে সাথে About পেজে আপডেট হবে।
               </p>
             </div>
 
             {mentors.length === 0 ? (
               <div className="p-10 text-center font-bn text-sm text-[#64748B]">
-                এখনো কোনো কাস্টম মেন্টর যোগ করা হয়নি। বাম পাশের ফর্ম থেকে প্রথম মেন্টর যোগ করুন।
+                বর্তমানে কোনো মেন্টর নেই। বাম পাশের ফর্ম থেকে নতুন মেন্টর যোগ করুন।
               </div>
             ) : (
               <ul className="divide-y divide-[#E2E6EC]">
@@ -443,6 +443,11 @@ export function AdminMentorTab({ onContentChanged, flash }: AdminMentorTabProps)
                             <span className="rounded bg-[#FDF6E7] border border-[#D99A26]/40 px-2 py-0.5 text-[10px] font-bold text-[#A66E12]">
                               {m.subject}
                             </span>
+                            {m.isDefault && (
+                              <span className="rounded bg-slate-100 border border-slate-200 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                                Default
+                              </span>
+                            )}
                             {!m.active && (
                               <span className="rounded bg-red-50 border border-red-200 px-2 py-0.5 text-[10px] font-bold text-red-700">
                                 Inactive
