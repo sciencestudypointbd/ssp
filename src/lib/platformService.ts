@@ -28,13 +28,16 @@ import {
   DEFAULT_EXAM_CATEGORIES,
 } from '../data/examDefaults';
 import {
+  CourseNoticeItem,
   ExamCategory,
   ExamItem,
   ExamSubmission,
   PaymentMethod,
   PaymentRequest,
   PaymentTargetType,
+  ProtectedCourseAsset,
   ProtectedNoteAsset,
+  RecordedClassItem,
   UserEntitlement,
   UserProfile,
 } from '../data/siteData';
@@ -47,7 +50,7 @@ import {
   verifyRegistrationFromFirestore,
 } from './firebaseService';
 
-export const ADMIN_EMAIL = 'sciencestudypointbd@gmail.com';
+export const ADMIN_EMAIL = 'nazmulhuda.physics@gmail.com';
 const SESSION_STORAGE_KEY = 'ssp_active_session_id';
 
 export const PLATFORM_COLLECTIONS = {
@@ -61,6 +64,8 @@ export const PLATFORM_COLLECTIONS = {
   exams: 'exams',
   examSubmissions: 'examSubmissions',
   examAttemptIndex: 'examAttemptIndex',
+  protectedCourses: 'protectedCourses',
+  courseNotices: 'courseNotices',
 } as const;
 
 export function isAdminUser(user: User | null): boolean {
@@ -299,23 +304,9 @@ export async function loginStudentSingleDevice(params: {
   const profile = snap.data() as UserProfile;
   const localSess = getLocalSessionId();
 
-  // Single-Device Login Enforcement
-  if (
-    profile.activeSessionId &&
-    profile.activeSessionId.trim() !== '' &&
-    profile.activeSessionId !== localSess
-  ) {
-    await signOut(auth);
-    throw new Error(
-      `এই অ্যাকাউন্টটি অন্য একটি ডিভাইসে (${
-        profile.activeDeviceInfo || 'অন্য ব্রাউজার'
-      }) লগইন করা আছে। এখানে লগইন করতে হলে আগের ডিভাইস থেকে লগআউট করুন অথবা অ্যাডমিনের সাথে যোগাযোগ করুন।`
-    );
-  }
-
-  const nextSession = localSess && localSess === profile.activeSessionId
-    ? localSess
-    : generateSessionId();
+  // Single Active Session with Auto-Logout on older devices:
+  // Always issue a fresh sessionId so signing in here automatically kicks out any previous device via onSnapshot.
+  const nextSession = generateSessionId();
 
   const updatedFields = {
     activeSessionId: nextSession,
@@ -648,6 +639,122 @@ export async function fetchProtectedNoteAsset(
     return snap.data() as ProtectedNoteAsset;
   } catch {
     return null;
+  }
+}
+
+/* ==================== PROTECTED COURSE RECORDINGS & BATCH NOTICES ==================== */
+
+export async function fetchProtectedCourseAsset(
+  courseId: string
+): Promise<ProtectedCourseAsset | null> {
+  try {
+    const snap = await getDoc(doc(db, PLATFORM_COLLECTIONS.protectedCourses, courseId));
+    if (!snap.exists()) return null;
+    return snap.data() as ProtectedCourseAsset;
+  } catch {
+    return null;
+  }
+}
+
+export async function saveProtectedCourseAssetByAdmin(params: {
+  courseId: string;
+  recordedClasses: RecordedClassItem[];
+}): Promise<void> {
+  const ordered = params.recordedClasses
+    .map((item, idx) => ({
+      id: item.id || `rec_${Date.now()}_${idx}`,
+      order: idx + 1,
+      title: item.title.trim(),
+      url: item.url.trim(),
+      addedAt: item.addedAt || formatNowDisplay(),
+    }))
+    .filter((item) => item.title && item.url);
+
+  try {
+    await setDoc(doc(db, PLATFORM_COLLECTIONS.protectedCourses, params.courseId), {
+      courseId: params.courseId,
+      recordedClasses: ordered,
+      updatedAtMs: Date.now(),
+    });
+  } catch (err) {
+    throw new Error(
+      formatFirestoreError(
+        err,
+        OperationType.WRITE,
+        `${PLATFORM_COLLECTIONS.protectedCourses}/${params.courseId}`
+      )
+    );
+  }
+}
+
+export async function fetchCourseNotices(courseIds?: string[]): Promise<CourseNoticeItem[]> {
+  try {
+    const q = query(
+      collection(db, PLATFORM_COLLECTIONS.courseNotices),
+      orderBy('createdAtMs', 'desc'),
+      limit(200)
+    );
+    const snap = await getDocs(q);
+    const all = snap.docs.map((d) => ({
+      ...(d.data() as CourseNoticeItem),
+      id: d.id,
+    }));
+    if (!courseIds) return all;
+    const allowed = new Set(courseIds);
+    return all
+      .filter((n) => allowed.has(n.courseId))
+      .sort((a, b) => {
+        if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
+        return (b.createdAtMs || 0) - (a.createdAtMs || 0);
+      });
+  } catch {
+    return [];
+  }
+}
+
+export async function saveCourseNoticeByAdmin(
+  payload: Omit<CourseNoticeItem, 'id' | 'createdAtMs'>,
+  existingId?: string
+): Promise<CourseNoticeItem> {
+  const colRef = collection(db, PLATFORM_COLLECTIONS.courseNotices);
+  const targetRef = existingId ? doc(colRef, existingId) : doc(colRef);
+  const docData: CourseNoticeItem = {
+    id: targetRef.id,
+    courseId: payload.courseId,
+    courseTitle: payload.courseTitle,
+    batchName: payload.batchName,
+    title: payload.title.trim(),
+    contentBn: payload.contentBn.trim(),
+    date: payload.date || formatNowDisplay(),
+    pinned: Boolean(payload.pinned),
+    createdAtMs: Date.now(),
+  };
+
+  try {
+    await setDoc(targetRef, docData, { merge: Boolean(existingId) });
+    return docData;
+  } catch (err) {
+    throw new Error(
+      formatFirestoreError(
+        err,
+        existingId ? OperationType.UPDATE : OperationType.CREATE,
+        `${PLATFORM_COLLECTIONS.courseNotices}/${targetRef.id}`
+      )
+    );
+  }
+}
+
+export async function deleteCourseNoticeByAdmin(noticeId: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, PLATFORM_COLLECTIONS.courseNotices, noticeId));
+  } catch (err) {
+    throw new Error(
+      formatFirestoreError(
+        err,
+        OperationType.DELETE,
+        `${PLATFORM_COLLECTIONS.courseNotices}/${noticeId}`
+      )
+    );
   }
 }
 
