@@ -536,7 +536,7 @@ export function UserPanel({
                   autoComplete="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="student@gmail.com"
+                  placeholder="example@gmail.com"
                   className="w-full rounded-md border border-[#CBD5E1] px-3.5 py-2.5 text-sm focus:border-[#0B1220] focus:outline-none"
                 />
               </div>
