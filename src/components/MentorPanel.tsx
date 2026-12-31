@@ -1,0 +1,1069 @@
+import {
+  AlertCircle,
+  ArrowLeft,
+  Bell,
+  CheckCircle2,
+  Clock,
+  Eye,
+  EyeOff,
+  FileText,
+  GraduationCap,
+  Loader2,
+  LogOut,
+  Pencil,
+  Pin,
+  Plus,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  CourseItem,
+  CourseNoticeItem,
+  ExamCategory,
+  ExamItem,
+  ExamType,
+  McqQuestion,
+  CqQuestion,
+  MentorProfile,
+  ProgramGroup,
+  SITE_INFO,
+} from '../data/siteData';
+import {
+  getSavedMentorSession,
+  loginMentorWithCredentials,
+  requestMentorItemDelete,
+  saveMentorSession,
+} from '../lib/mentorService';
+import {
+  fetchCourseNotices,
+  fetchExamCategoriesWithDefaults,
+  fetchExamsWithDemo,
+  saveCourseNoticeByAdmin,
+  saveExamByAdmin,
+} from '../lib/platformService';
+
+interface MentorPanelProps {
+  programs: ProgramGroup[];
+  onBackHome: () => void;
+}
+
+export function MentorPanel({ programs, onBackHome }: MentorPanelProps) {
+  const [mentor, setMentor] = useState<MentorProfile | null>(() =>
+    getSavedMentorSession()
+  );
+
+  // Login states
+  const [userId, setUserId] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPass, setShowPass] = useState(false);
+  const [loggingIn, setLoggingIn] = useState(false);
+  const [loginError, setLoginError] = useState('');
+
+  // Dashboard states
+  const [tab, setTab] = useState<'exams' | 'notices'>('exams');
+  const [categories, setCategories] = useState<ExamCategory[]>([]);
+  const [exams, setExams] = useState<ExamItem[]>([]);
+  const [notices, setNotices] = useState<CourseNoticeItem[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [toast, setToast] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
+
+  const flash = (kind: 'success' | 'error', text: string) => {
+    setToast({ kind, text });
+    window.setTimeout(() => setToast(null), 4500);
+  };
+
+  const allCourses: CourseItem[] = useMemo(
+    () => programs.flatMap((p) => p.courses),
+    [programs]
+  );
+
+  const subjectCourses = useMemo(() => {
+    if (!mentor) return [];
+    const subjLower = mentor.subject.trim().toLowerCase();
+    const matched = allCourses.filter(
+      (c) =>
+        (c.subject || '').toLowerCase().includes(subjLower) ||
+        c.title.toLowerCase().includes(subjLower)
+    );
+    return matched.length > 0 ? matched : allCourses;
+  }, [allCourses, mentor]);
+
+  const loadMentorData = useCallback(async () => {
+    if (!mentor) return;
+    setLoading(true);
+    try {
+      const [cats, allEx, allNot] = await Promise.all([
+        fetchExamCategoriesWithDefaults(),
+        fetchExamsWithDemo(),
+        fetchCourseNotices(),
+      ]);
+      setCategories(cats);
+      const subjLower = mentor.subject.trim().toLowerCase();
+      setExams(
+        allEx.filter(
+          (e) =>
+            e.createdByMentorId === mentor.id ||
+            (e.subject || '').trim().toLowerCase() === subjLower
+        )
+      );
+      setNotices(
+        allNot.filter(
+          (n) =>
+            n.createdByMentorId === mentor.id ||
+            (n.subject || '').trim().toLowerCase() === subjLower
+        )
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [mentor]);
+
+  useEffect(() => {
+    if (mentor) {
+      loadMentorData();
+    }
+  }, [mentor, loadMentorData]);
+
+  // Notice form
+  const [editingNoticeId, setEditingNoticeId] = useState<string | null>(null);
+  const [noticeCourseId, setNoticeCourseId] = useState('');
+  const [noticeTitle, setNoticeTitle] = useState('');
+  const [noticeBody, setNoticeBody] = useState('');
+  const [noticePinned, setNoticePinned] = useState(false);
+  const [savingNotice, setSavingNotice] = useState(false);
+
+  // Exam form
+  const [editingExamId, setEditingExamId] = useState<string | null>(null);
+  const [examTitle, setExamTitle] = useState('');
+  const [examBnTitle, setExamBnTitle] = useState('');
+  const [examClass, setExamClass] = useState<'SSC' | 'HSC' | 'All'>('HSC');
+  const [examType, setExamType] = useState<ExamType>('MCQ');
+  const [examCategoryId, setExamCategoryId] = useState('');
+  const [examDuration, setExamDuration] = useState(20);
+  const [examIsPaid, setExamIsPaid] = useState(false);
+  const [examPrice, setExamPrice] = useState(0);
+  const [mcqQuestions, setMcqQuestions] = useState<McqQuestion[]>([
+    {
+      id: `q-${Date.now()}`,
+      question: '',
+      options: ['', '', '', ''],
+      correctIndex: 0,
+      marks: 1,
+    },
+  ]);
+  const [cqQuestions, setCqQuestions] = useState<CqQuestion[]>([
+    {
+      id: `cq-${Date.now()}`,
+      prompt: '',
+      subQuestions: '',
+      marks: 10,
+    },
+  ]);
+  const [savingExam, setSavingExam] = useState(false);
+
+  useEffect(() => {
+    if (subjectCourses.length > 0 && !noticeCourseId) {
+      setNoticeCourseId(subjectCourses[0].id);
+    }
+  }, [subjectCourses, noticeCourseId]);
+
+  useEffect(() => {
+    if (categories.length > 0 && !examCategoryId) {
+      setExamCategoryId(categories[0].id);
+    }
+  }, [categories, examCategoryId]);
+
+  const handleLogin = async (e: FormEvent) => {
+    e.preventDefault();
+    setLoginError('');
+    setLoggingIn(true);
+    try {
+      const m = await loginMentorWithCredentials(userId, password);
+      setMentor(m);
+      setPassword('');
+    } catch (err) {
+      setLoginError(err instanceof Error ? err.message : 'লগইন ব্যর্থ হয়েছে।');
+    } finally {
+      setLoggingIn(false);
+    }
+  };
+
+  const handleLogout = () => {
+    saveMentorSession(null);
+    setMentor(null);
+    setUserId('');
+    setPassword('');
+  };
+
+  const resetNoticeForm = () => {
+    setEditingNoticeId(null);
+    setNoticeTitle('');
+    setNoticeBody('');
+    setNoticePinned(false);
+  };
+
+  const handleNoticeSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!mentor) return;
+    const course = allCourses.find((c) => c.id === noticeCourseId) || subjectCourses[0];
+    if (!course) {
+      flash('error', 'একটি ব্যাচ / কোর্স নির্বাচন করুন।');
+      return;
+    }
+    setSavingNotice(true);
+    try {
+      await saveCourseNoticeByAdmin(
+        {
+          courseId: course.id,
+          courseTitle: course.title,
+          batchName: course.batchName || course.programTitle,
+          subject: mentor.subject,
+          title: noticeTitle,
+          contentBn: noticeBody,
+          date: new Date().toLocaleDateString('en-GB', {
+            day: '2-digit',
+            month: 'short',
+            year: 'numeric',
+          }),
+          pinned: noticePinned,
+          createdByMentorId: mentor.id,
+          createdByMentorName: mentor.name,
+          pendingDelete: false,
+        },
+        editingNoticeId || undefined
+      );
+      resetNoticeForm();
+      await loadMentorData();
+      flash(
+        'success',
+        editingNoticeId ? 'নোটিশ আপডেট হয়েছে।' : 'ব্যাচ নোটিশ প্রকাশিত হয়েছে।'
+      );
+    } catch (err) {
+      flash('error', err instanceof Error ? err.message : 'নোটিশ সেভ হয়নি।');
+    } finally {
+      setSavingNotice(false);
+    }
+  };
+
+  const resetExamForm = () => {
+    setEditingExamId(null);
+    setExamTitle('');
+    setExamBnTitle('');
+    setExamClass('HSC');
+    setExamType('MCQ');
+    setExamDuration(20);
+    setExamIsPaid(false);
+    setExamPrice(0);
+    setMcqQuestions([
+      {
+        id: `q-${Date.now()}`,
+        question: '',
+        options: ['', '', '', ''],
+        correctIndex: 0,
+        marks: 1,
+      },
+    ]);
+    setCqQuestions([
+      {
+        id: `cq-${Date.now()}`,
+        prompt: '',
+        subQuestions: '',
+        marks: 10,
+      },
+    ]);
+  };
+
+  const handleExamSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!mentor) return;
+    const cat = categories.find((c) => c.id === examCategoryId);
+    const totalMarks =
+      examType === 'MCQ'
+        ? mcqQuestions.reduce((sum, q) => sum + (Number(q.marks) || 1), 0)
+        : cqQuestions.reduce((sum, q) => sum + (Number(q.marks) || 10), 0);
+
+    setSavingExam(true);
+    try {
+      await saveExamByAdmin(
+        {
+          title: examTitle,
+          bnTitle: examBnTitle || examTitle,
+          categoryId: examCategoryId || 'general',
+          categoryName: cat?.name || mentor.subject,
+          studentClass: examClass,
+          subject: mentor.subject,
+          type: examType,
+          isPaid: examIsPaid,
+          price: examIsPaid ? Number(examPrice) || 0 : 0,
+          durationMinutes: Number(examDuration) || 20,
+          totalMarks,
+          published: true,
+          mcqQuestions: examType === 'MCQ' ? mcqQuestions : [],
+          cqQuestions: examType === 'CQ' ? cqQuestions : [],
+          createdByMentorId: mentor.id,
+          createdByMentorName: mentor.name,
+          pendingDelete: false,
+          createdAtMs: Date.now(),
+        },
+        editingExamId || undefined
+      );
+      resetExamForm();
+      await loadMentorData();
+      flash(
+        'success',
+        editingExamId ? 'পরীক্ষার প্রশ্ন আপডেট হয়েছে।' : 'নতুন পরীক্ষা প্রকাশিত হয়েছে।'
+      );
+    } catch (err) {
+      flash('error', err instanceof Error ? err.message : 'পরীক্ষা সেভ হয়নি।');
+    } finally {
+      setSavingExam(false);
+    }
+  };
+
+  const handleRequestDelete = async (
+    targetType: 'exam' | 'courseNotice',
+    targetId: string,
+    targetTitle: string
+  ) => {
+    if (!mentor) return;
+    try {
+      await requestMentorItemDelete({
+        mentor,
+        targetType,
+        targetId,
+        targetTitle,
+      });
+      await loadMentorData();
+      flash(
+        'success',
+        'ডিলিট রিকুয়েস্ট Admin অনুমোদনের জন্য পাঠানো হয়েছে (Pending)।'
+      );
+    } catch (err) {
+      flash('error', err instanceof Error ? err.message : 'রিকুয়েস্ট পাঠানো যায়নি।');
+    }
+  };
+
+  /* ==================== MENTOR LOGIN ==================== */
+  if (!mentor) {
+    return (
+      <div className="min-h-screen bg-[#F8F9FB] physics-grid flex items-center justify-center p-4">
+        <div className="w-full max-w-md space-y-5">
+          <button
+            type="button"
+            onClick={onBackHome}
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-[#475569] hover:text-[#0B1220]"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Back to {SITE_INFO.brandName}
+          </button>
+
+          <div className="rounded-2xl border border-[#E2E6EC] bg-white p-7 sm:p-8 shadow-sm space-y-6">
+            <div className="flex items-center gap-3">
+              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#0B1220] text-[#D99A26]">
+                <GraduationCap className="h-5 w-5" />
+              </div>
+              <div>
+                <h1 className="font-display text-2xl font-semibold text-[#0B1220]">
+                  Mentor Sign in
+                </h1>
+                <p className="text-xs text-[#64748B]">
+                  {SITE_INFO.brandName} · Faculty Portal
+                </p>
+              </div>
+            </div>
+
+            <form onSubmit={handleLogin} className="space-y-4">
+              <div>
+                <label className="mb-1.5 block text-sm font-medium text-[#0B1220]">
+                  User ID
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={userId}
+                  onChange={(e) => setUserId(e.target.value)}
+                  placeholder="Enter your User ID"
+                  className="w-full rounded-md border border-[#CBD5E1] px-3.5 py-2.5 text-sm focus:border-[#0B1220] focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-sm font-medium text-[#0B1220]">
+                  Password
+                </label>
+                <div className="relative">
+                  <input
+                    type={showPass ? 'text' : 'password'}
+                    required
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="••••••••"
+                    className="w-full rounded-md border border-[#CBD5E1] pl-3.5 pr-10 py-2.5 text-sm focus:border-[#0B1220] focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPass((p) => !p)}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#64748B]"
+                  >
+                    {showPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+              </div>
+
+              {loginError && (
+                <div className="rounded-md border border-red-200 bg-red-50 px-3 py-2.5 font-bn text-xs text-red-800 flex items-start gap-2">
+                  <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                  <span>{loginError}</span>
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={loggingIn}
+                className="w-full inline-flex items-center justify-center gap-2 rounded-md bg-[#0B1220] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#1E293B] disabled:opacity-60"
+              >
+                {loggingIn ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+                Submit
+              </button>
+            </form>
+
+            <p className="border-t border-[#E2E6EC] pt-4 font-bn text-xs text-[#64748B]">
+              মেন্টর অ্যাকাউন্ট শুধুমাত্র Admin কর্তৃক প্রদান করা হয়। User ID বা Password না থাকলে অ্যাডমিনের সাথে যোগাযোগ করুন।
+            </p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  /* ==================== MENTOR DASHBOARD ==================== */
+  return (
+    <div className="min-h-screen bg-[#F8F9FB] pb-16">
+      <header className="bg-[#0B1220] text-white border-b border-white/10">
+        <div className="mx-auto max-w-[1440px] px-4 py-4 sm:px-6 lg:px-8 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            {mentor.photoBase64 ? (
+              <img
+                src={mentor.photoBase64}
+                alt={mentor.name}
+                className="h-10 w-10 rounded-full object-cover object-top border border-[#D99A26]"
+              />
+            ) : (
+              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#D99A26]/20 text-[#D99A26] font-bold">
+                {mentor.name.slice(0, 2).toUpperCase()}
+              </div>
+            )}
+            <div>
+              <h1 className="font-display text-xl font-semibold">
+                {mentor.name}{' '}
+                <span className="text-xs font-sans font-semibold text-[#D99A26]">
+                  · {mentor.subject} Mentor
+                </span>
+              </h1>
+              <p className="text-xs text-[#94A3B8]">{mentor.title}</p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onBackHome}
+              className="rounded-md border border-white/20 px-3 py-1.5 text-xs font-medium text-white hover:bg-white/10"
+            >
+              View Site
+            </button>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="inline-flex items-center gap-1.5 rounded-md bg-[#D99A26] px-3.5 py-1.5 text-xs font-bold text-[#0B1220]"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              Logout
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-[1440px] px-4 pt-6 sm:px-6 lg:px-8 space-y-6">
+        {toast && (
+          <div
+            className={`rounded-lg border px-4 py-3 text-sm font-bn flex items-center justify-between gap-2 ${
+              toast.kind === 'success'
+                ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                : 'border-red-200 bg-red-50 text-red-900'
+            }`}
+          >
+            <span className="flex items-center gap-2">
+              {toast.kind === 'success' ? (
+                <CheckCircle2 className="h-4 w-4 text-emerald-700" />
+              ) : (
+                <AlertCircle className="h-4 w-4 text-red-700" />
+              )}
+              {toast.text}
+            </span>
+            <button type="button" onClick={() => setToast(null)}>
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        )}
+
+        <div className="flex flex-wrap gap-1.5 rounded-xl border border-[#E2E6EC] bg-white p-1.5">
+          <button
+            type="button"
+            onClick={() => setTab('exams')}
+            className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs sm:text-sm font-medium ${
+              tab === 'exams'
+                ? 'bg-[#0B1220] text-white'
+                : 'text-[#475569] hover:bg-[#F1F5F9]'
+            }`}
+          >
+            <FileText className="h-4 w-4" />
+            Exams &amp; Questions ({exams.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('notices')}
+            className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs sm:text-sm font-medium ${
+              tab === 'notices'
+                ? 'bg-[#0B1220] text-white'
+                : 'text-[#475569] hover:bg-[#F1F5F9]'
+            }`}
+          >
+            <Bell className="h-4 w-4" />
+            Batch &amp; Class Notices ({notices.length})
+          </button>
+        </div>
+
+        {loading ? (
+          <div className="rounded-xl border border-[#E2E6EC] bg-white p-12 text-center text-sm text-[#64748B]">
+            <Loader2 className="mx-auto mb-2 h-5 w-5 animate-spin text-[#D99A26]" />
+            Loading your {mentor.subject} items...
+          </div>
+        ) : tab === 'exams' ? (
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
+            {/* Exam Creator */}
+            <form
+              onSubmit={handleExamSubmit}
+              className="lg:col-span-6 rounded-xl border border-[#E2E6EC] bg-white p-6 space-y-4"
+            >
+              <div className="flex items-center justify-between border-b border-[#E2E6EC] pb-3">
+                <div>
+                  <h2 className="font-display text-xl font-semibold text-[#0B1220]">
+                    {editingExamId ? 'Edit Exam' : `Create ${mentor.subject} Exam`}
+                  </h2>
+                  <p className="font-bn text-[11px] text-[#64748B]">
+                    আপনার নির্ধারিত বিষয়: <strong>{mentor.subject}</strong> · যেকোনো ক্লাসের প্রশ্ন তৈরি ও এডিট করতে পারবেন।
+                  </p>
+                </div>
+                {editingExamId && (
+                  <button
+                    type="button"
+                    onClick={resetExamForm}
+                    className="text-xs text-[#64748B] hover:text-[#0B1220]"
+                  >
+                    Cancel
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <input
+                  type="text"
+                  required
+                  value={examTitle}
+                  onChange={(e) => setExamTitle(e.target.value)}
+                  placeholder="Exam Title (e.g. Vector Model Test)"
+                  className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 text-sm"
+                />
+                <input
+                  type="text"
+                  value={examBnTitle}
+                  onChange={(e) => setExamBnTitle(e.target.value)}
+                  placeholder="বাংলা শিরোনাম (ঐচ্ছিক)"
+                  className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 font-bn text-sm"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                <select
+                  value={examClass}
+                  onChange={(e) => setExamClass(e.target.value as 'SSC' | 'HSC' | 'All')}
+                  className="rounded-md border border-[#CBD5E1] bg-white px-2.5 py-2 text-xs font-medium"
+                >
+                  <option value="SSC">SSC</option>
+                  <option value="HSC">HSC</option>
+                  <option value="All">All Classes</option>
+                </select>
+                <select
+                  value={examType}
+                  onChange={(e) => setExamType(e.target.value as ExamType)}
+                  className="rounded-md border border-[#CBD5E1] bg-white px-2.5 py-2 text-xs font-medium"
+                >
+                  <option value="MCQ">MCQ</option>
+                  <option value="CQ">CQ</option>
+                </select>
+                <input
+                  type="number"
+                  min={1}
+                  value={examDuration}
+                  onChange={(e) => setExamDuration(Number(e.target.value) || 20)}
+                  placeholder="Mins"
+                  className="rounded-md border border-[#CBD5E1] px-2.5 py-2 text-xs"
+                />
+                <select
+                  value={examCategoryId}
+                  onChange={(e) => setExamCategoryId(e.target.value)}
+                  className="rounded-md border border-[#CBD5E1] bg-white px-2.5 py-2 text-xs"
+                >
+                  {categories.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-4 text-xs">
+                <label className="inline-flex items-center gap-1.5 font-medium">
+                  <input
+                    type="checkbox"
+                    checked={examIsPaid}
+                    onChange={(e) => setExamIsPaid(e.target.checked)}
+                    className="h-4 w-4 accent-[#0B1220]"
+                  />
+                  Paid Exam
+                </label>
+                {examIsPaid && (
+                  <input
+                    type="number"
+                    min={0}
+                    value={examPrice}
+                    onChange={(e) => setExamPrice(Number(e.target.value) || 0)}
+                    placeholder="Price ৳"
+                    className="w-28 rounded-md border border-[#CBD5E1] px-2.5 py-1 text-xs"
+                  />
+                )}
+              </div>
+
+              {examType === 'MCQ' ? (
+                <div className="space-y-3">
+                  {mcqQuestions.map((q, idx) => (
+                    <div
+                      key={q.id}
+                      className="rounded-lg border border-[#E2E6EC] bg-[#F8F9FB] p-3 space-y-2"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold text-[#0B1220]">
+                          Q{idx + 1}
+                        </span>
+                        {mcqQuestions.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setMcqQuestions((prev) => prev.filter((_, i) => i !== idx))
+                            }
+                            className="text-red-600 text-[11px]"
+                          >
+                            Remove
+                          </button>
+                        )}
+                      </div>
+                      <input
+                        type="text"
+                        required
+                        value={q.question}
+                        onChange={(e) =>
+                          setMcqQuestions((prev) =>
+                            prev.map((item, i) =>
+                              i === idx ? { ...item, question: e.target.value } : item
+                            )
+                          )
+                        }
+                        placeholder="প্রশ্ন লিখুন..."
+                        className="w-full rounded border border-[#CBD5E1] bg-white px-2.5 py-1.5 font-bn text-xs"
+                      />
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {q.options.map((opt, oi) => (
+                          <div key={oi} className="flex items-center gap-1">
+                            <input
+                              type="radio"
+                              name={`correct-${q.id}`}
+                              checked={q.correctIndex === oi}
+                              onChange={() =>
+                                setMcqQuestions((prev) =>
+                                  prev.map((item, i) =>
+                                    i === idx ? { ...item, correctIndex: oi } : item
+                                  )
+                                )
+                              }
+                            />
+                            <input
+                              type="text"
+                              required
+                              value={opt}
+                              onChange={(e) =>
+                                setMcqQuestions((prev) =>
+                                  prev.map((item, i) => {
+                                    if (i !== idx) return item;
+                                    const nextOpts = [...item.options] as [
+                                      string,
+                                      string,
+                                      string,
+                                      string,
+                                    ];
+                                    nextOpts[oi] = e.target.value;
+                                    return { ...item, options: nextOpts };
+                                  })
+                                )
+                              }
+                              placeholder={`Option ${oi + 1}`}
+                              className="flex-1 rounded border border-[#CBD5E1] bg-white px-2 py-1 text-xs"
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setMcqQuestions((prev) => [
+                        ...prev,
+                        {
+                          id: `q-${Date.now()}-${prev.length}`,
+                          question: '',
+                          options: ['', '', '', ''],
+                          correctIndex: 0,
+                          marks: 1,
+                        },
+                      ])
+                    }
+                    className="inline-flex items-center gap-1 rounded-md border border-[#CBD5E1] px-3 py-1.5 text-xs font-semibold"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Add MCQ Question
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {cqQuestions.map((q, idx) => (
+                    <div
+                      key={q.id}
+                      className="rounded-lg border border-[#E2E6EC] bg-[#F8F9FB] p-3 space-y-2"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold text-[#0B1220]">
+                          CQ {idx + 1}
+                        </span>
+                        {cqQuestions.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setCqQuestions((prev) => prev.filter((_, i) => i !== idx))
+                            }
+                            className="text-red-600 text-[11px]"
+                          >
+                            Remove
+                          </button>
+                        )}
+                      </div>
+                      <textarea
+                        rows={2}
+                        required
+                        value={q.prompt}
+                        onChange={(e) =>
+                          setCqQuestions((prev) =>
+                            prev.map((item, i) =>
+                              i === idx ? { ...item, prompt: e.target.value } : item
+                            )
+                          )
+                        }
+                        placeholder="উদ্দীপক / মূল প্রশ্ন লিখুন..."
+                        className="w-full rounded border border-[#CBD5E1] bg-white px-2.5 py-1.5 font-bn text-xs"
+                      />
+                      <textarea
+                        rows={2}
+                        value={q.subQuestions || ''}
+                        onChange={(e) =>
+                          setCqQuestions((prev) =>
+                            prev.map((item, i) =>
+                              i === idx ? { ...item, subQuestions: e.target.value } : item
+                            )
+                          )
+                        }
+                        placeholder="ক) ... খ) ... গ) ... ঘ) ..."
+                        className="w-full rounded border border-[#CBD5E1] bg-white px-2.5 py-1.5 font-bn text-xs"
+                      />
+                    </div>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setCqQuestions((prev) => [
+                        ...prev,
+                        {
+                          id: `cq-${Date.now()}-${prev.length}`,
+                          prompt: '',
+                          subQuestions: '',
+                          marks: 10,
+                        },
+                      ])
+                    }
+                    className="inline-flex items-center gap-1 rounded-md border border-[#CBD5E1] px-3 py-1.5 text-xs font-semibold"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Add CQ Question
+                  </button>
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={savingExam}
+                className="w-full rounded-md bg-[#0B1220] px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
+              >
+                {savingExam ? 'Saving...' : editingExamId ? 'Update Exam' : 'Publish Exam'}
+              </button>
+            </form>
+
+            {/* Exam List */}
+            <div className="lg:col-span-6 rounded-xl border border-[#E2E6EC] bg-white overflow-hidden">
+              <div className="border-b border-[#E2E6EC] px-5 py-4">
+                <h2 className="font-display text-xl font-semibold text-[#0B1220]">
+                  {mentor.subject} Exams ({exams.length})
+                </h2>
+                <p className="font-bn text-xs text-[#64748B]">
+                  নিজের তৈরি পরীক্ষা সরাসরি এডিট করতে পারবেন। ডিলিট করলে Admin অনুমোদনের জন্য Pending থাকবে।
+                </p>
+              </div>
+              {exams.length === 0 ? (
+                <div className="p-10 text-center font-bn text-sm text-[#64748B]">
+                  কোনো পরীক্ষা পাওয়া যায়নি।
+                </div>
+              ) : (
+                <ul className="divide-y divide-[#E2E6EC]">
+                  {exams.map((ex) => {
+                    const isMine = ex.createdByMentorId === mentor.id;
+                    return (
+                      <li key={ex.id} className="p-4 flex items-start justify-between gap-3">
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-sm font-semibold text-[#0B1220]">
+                              {ex.title}
+                            </span>
+                            <span className="rounded bg-[#F1F5F9] px-1.5 py-0.5 text-[10px] font-bold">
+                              {ex.studentClass} · {ex.type}
+                            </span>
+                            {ex.pendingDelete && (
+                              <span className="inline-flex items-center gap-1 rounded bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                                <Clock className="h-3 w-3" />
+                                Delete Pending
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs text-[#64748B]">
+                            {ex.totalMarks} marks · {ex.durationMinutes} min ·{' '}
+                            {ex.isPaid ? `Paid ৳${ex.price}` : 'Free'}
+                          </p>
+                        </div>
+                        {isMine && (
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingExamId(ex.id);
+                                setExamTitle(ex.title);
+                                setExamBnTitle(ex.bnTitle || '');
+                                setExamClass(ex.studentClass);
+                                setExamType(ex.type);
+                                setExamCategoryId(ex.categoryId);
+                                setExamDuration(ex.durationMinutes);
+                                setExamIsPaid(ex.isPaid);
+                                setExamPrice(ex.price);
+                                if (ex.mcqQuestions?.length) setMcqQuestions(ex.mcqQuestions);
+                                if (ex.cqQuestions?.length) setCqQuestions(ex.cqQuestions);
+                              }}
+                              className="rounded border border-[#CBD5E1] p-1.5 hover:bg-[#F1F5F9]"
+                              title="Edit Exam"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </button>
+                            {!ex.pendingDelete && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleRequestDelete('exam', ex.id, ex.title)
+                                }
+                                className="rounded border border-red-200 p-1.5 text-red-700 hover:bg-red-50"
+                                title="Request Delete"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          </div>
+        ) : (
+          /* BATCH / CLASS NOTICES */
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
+            <form
+              onSubmit={handleNoticeSubmit}
+              className="lg:col-span-5 rounded-xl border border-[#E2E6EC] bg-white p-6 space-y-4"
+            >
+              <div className="flex items-center justify-between border-b border-[#E2E6EC] pb-3">
+                <div>
+                  <h2 className="font-display text-xl font-semibold text-[#0B1220]">
+                    {editingNoticeId ? 'Edit Batch Notice' : 'Post Class / Batch Notice'}
+                  </h2>
+                  <p className="font-bn text-[11px] text-[#64748B]">
+                    শুধুমাত্র {mentor.subject} সম্পর্কিত ব্যাচগুলোর জন্য নোটিশ প্রকাশ করুন।
+                  </p>
+                </div>
+                {editingNoticeId && (
+                  <button
+                    type="button"
+                    onClick={resetNoticeForm}
+                    className="text-xs text-[#64748B]"
+                  >
+                    Cancel
+                  </button>
+                )}
+              </div>
+
+              <select
+                required
+                value={noticeCourseId}
+                onChange={(e) => setNoticeCourseId(e.target.value)}
+                className="w-full rounded-md border border-[#CBD5E1] bg-white px-3 py-2 text-sm"
+              >
+                {subjectCourses.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.programTitle} — {c.title}
+                    {c.batchName ? ` (${c.batchName})` : ''}
+                  </option>
+                ))}
+              </select>
+
+              <input
+                type="text"
+                required
+                value={noticeTitle}
+                onChange={(e) => setNoticeTitle(e.target.value)}
+                placeholder="নোটিশের শিরোনাম..."
+                className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 font-bn text-sm"
+              />
+
+              <textarea
+                rows={4}
+                required
+                value={noticeBody}
+                onChange={(e) => setNoticeBody(e.target.value)}
+                placeholder="ক্লাসের সময় ও নির্দেশনা লিখুন..."
+                className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 font-bn text-sm"
+              />
+
+              <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-[#A66E12]">
+                <input
+                  type="checkbox"
+                  checked={noticePinned}
+                  onChange={(e) => setNoticePinned(e.target.checked)}
+                  className="h-4 w-4 accent-[#D99A26]"
+                />
+                <Pin className="h-3.5 w-3.5" />
+                Pin Notice
+              </label>
+
+              <button
+                type="submit"
+                disabled={savingNotice}
+                className="w-full rounded-md bg-[#0B1220] px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
+              >
+                {savingNotice
+                  ? 'Saving...'
+                  : editingNoticeId
+                  ? 'Update Notice'
+                  : 'Publish Notice'}
+              </button>
+            </form>
+
+            <div className="lg:col-span-7 rounded-xl border border-[#E2E6EC] bg-white overflow-hidden">
+              <div className="border-b border-[#E2E6EC] px-5 py-4">
+                <h2 className="font-display text-xl font-semibold text-[#0B1220]">
+                  Batch Notices ({notices.length})
+                </h2>
+              </div>
+              {notices.length === 0 ? (
+                <div className="p-10 text-center font-bn text-sm text-[#64748B]">
+                  এখনো কোনো নোটিশ প্রকাশ করা হয়নি।
+                </div>
+              ) : (
+                <ul className="divide-y divide-[#E2E6EC]">
+                  {notices.map((n) => {
+                    const isMine = n.createdByMentorId === mentor.id;
+                    return (
+                      <li key={n.id} className="p-4 flex items-start justify-between gap-3">
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-2 text-[11px] text-[#64748B]">
+                            {n.pinned && <Pin className="h-3 w-3 fill-[#D99A26] text-[#A66E12]" />}
+                            <span className="font-semibold text-[#0B1220]">{n.courseTitle}</span>
+                            <span>·</span>
+                            <span className="font-mono-num">{n.date}</span>
+                            {n.pendingDelete && (
+                              <span className="inline-flex items-center gap-1 rounded bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                                <Clock className="h-3 w-3" />
+                                Delete Pending
+                              </span>
+                            )}
+                          </div>
+                          <p className="font-bn text-sm font-semibold text-[#0B1220]">{n.title}</p>
+                          <p className="font-bn text-xs text-[#475569] whitespace-pre-line">
+                            {n.contentBn}
+                          </p>
+                        </div>
+                        {isMine && (
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingNoticeId(n.id);
+                                setNoticeCourseId(n.courseId);
+                                setNoticeTitle(n.title);
+                                setNoticeBody(n.contentBn);
+                                setNoticePinned(Boolean(n.pinned));
+                              }}
+                              className="rounded border border-[#CBD5E1] p-1.5"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </button>
+                            {!n.pendingDelete && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleRequestDelete('courseNotice', n.id, n.title)
+                                }
+                                className="rounded border border-red-200 p-1.5 text-red-700"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          </div>
+        )}
+      </main>
+    </div>
+  );
+}
