@@ -1,0 +1,306 @@
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  orderBy,
+  query,
+  setDoc,
+  updateDoc,
+} from 'firebase/firestore';
+import {
+  DEFAULT_MENTORS,
+  MentorDeleteRequest,
+  MentorProfile,
+} from '../data/siteData';
+import { db } from './firebase';
+import {
+  deleteCourseNoticeByAdmin,
+  deleteExamByAdmin,
+  PLATFORM_COLLECTIONS,
+} from './platformService';
+
+export const MENTOR_COLLECTIONS = {
+  mentors: 'mentors',
+  credentials: 'mentorCredentials',
+  deleteRequests: 'mentorDeleteRequests',
+} as const;
+
+const MENTOR_SESSION_KEY = 'ssp_mentor_session_v1';
+
+function normalizeUserId(raw: string): string {
+  return raw.trim().toLowerCase().replace(/\s+/g, '');
+}
+
+function todayDisplay(): string {
+  return new Date().toLocaleDateString('en-GB', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
+export interface MentorCredentialDoc {
+  mentorId: string;
+  userId: string;
+  password: string;
+  active: boolean;
+}
+
+export function getSavedMentorSession(): MentorProfile | null {
+  try {
+    const raw = sessionStorage.getItem(MENTOR_SESSION_KEY);
+    if (!raw) return null;
+    return JSON.parse(raw) as MentorProfile;
+  } catch {
+    return null;
+  }
+}
+
+export function saveMentorSession(mentor: MentorProfile | null): void {
+  try {
+    if (!mentor) {
+      sessionStorage.removeItem(MENTOR_SESSION_KEY);
+    } else {
+      sessionStorage.setItem(MENTOR_SESSION_KEY, JSON.stringify(mentor));
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export async function fetchMentors(includeDefaults = true): Promise<MentorProfile[]> {
+  try {
+    const q = query(
+      collection(db, MENTOR_COLLECTIONS.mentors),
+      orderBy('createdAtMs', 'asc'),
+      limit(100)
+    );
+    const snap = await getDocs(q);
+    const remote = snap.docs.map((d) => ({
+      ...(d.data() as MentorProfile),
+      id: d.id,
+    }));
+
+    if (!includeDefaults) return remote;
+    if (remote.length > 0) return remote;
+    return DEFAULT_MENTORS;
+  } catch {
+    return includeDefaults ? DEFAULT_MENTORS : [];
+  }
+}
+
+export async function fetchMentorCredentialsForAdmin(): Promise<Record<string, MentorCredentialDoc>> {
+  const map: Record<string, MentorCredentialDoc> = {};
+  try {
+    const snap = await getDocs(collection(db, MENTOR_COLLECTIONS.credentials));
+    snap.docs.forEach((d) => {
+      const data = d.data() as MentorCredentialDoc;
+      if (data.mentorId) {
+        map[data.mentorId] = data;
+      }
+    });
+  } catch {
+    // ignore
+  }
+  return map;
+}
+
+export async function saveMentorByAdmin(params: {
+  id?: string;
+  userId: string;
+  password?: string;
+  name: string;
+  title: string;
+  subject: string;
+  bio: string;
+  photoBase64: string;
+  active: boolean;
+  oldUserId?: string;
+}): Promise<MentorProfile> {
+  const cleanUserId = normalizeUserId(params.userId);
+  if (!cleanUserId || cleanUserId.length < 3) {
+    throw new Error('User ID কমপক্ষে ৩ অক্ষরের হতে হবে।');
+  }
+  if (!params.name.trim()) {
+    throw new Error('মেন্টরের নাম লিখুন।');
+  }
+  if (!params.title.trim()) {
+    throw new Error('মেন্টরের পদবি / টাইটেল লিখুন।');
+  }
+  if (!params.subject.trim()) {
+    throw new Error('মেন্টরের সাবজেক্ট নির্ধারণ করুন।');
+  }
+
+  const colRef = collection(db, MENTOR_COLLECTIONS.mentors);
+  const docRef = params.id ? doc(colRef, params.id) : doc(colRef);
+
+  const profile: MentorProfile = {
+    id: docRef.id,
+    userId: cleanUserId,
+    name: params.name.trim(),
+    title: params.title.trim(),
+    subject: params.subject.trim(),
+    bio: params.bio.trim(),
+    photoBase64: params.photoBase64 || '',
+    active: params.active !== false,
+    createdAtMs: Date.now(),
+  };
+
+  // Validate password when creating new mentor
+  const existingCredSnap = await getDoc(
+    doc(db, MENTOR_COLLECTIONS.credentials, cleanUserId)
+  ).catch(() => null);
+  const existingOldCredSnap = params.oldUserId
+    ? await getDoc(
+        doc(db, MENTOR_COLLECTIONS.credentials, normalizeUserId(params.oldUserId))
+      ).catch(() => null)
+    : null;
+
+  const finalPassword = (params.password || '').trim()
+    || (existingCredSnap?.data() as MentorCredentialDoc | undefined)?.password
+    || (existingOldCredSnap?.data() as MentorCredentialDoc | undefined)?.password
+    || '';
+
+  if (finalPassword.length < 4) {
+    throw new Error('পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে।');
+  }
+
+  await setDoc(docRef, profile, { merge: Boolean(params.id) });
+
+  // Clean up old credential key if User ID changed
+  if (params.oldUserId && normalizeUserId(params.oldUserId) !== cleanUserId) {
+    await deleteDoc(
+      doc(db, MENTOR_COLLECTIONS.credentials, normalizeUserId(params.oldUserId))
+    ).catch(() => {});
+  }
+
+  await setDoc(doc(db, MENTOR_COLLECTIONS.credentials, cleanUserId), {
+    mentorId: docRef.id,
+    userId: cleanUserId,
+    password: finalPassword,
+    active: profile.active,
+  });
+
+  return profile;
+}
+
+export async function deleteMentorByAdmin(mentor: MentorProfile): Promise<void> {
+  await deleteDoc(doc(db, MENTOR_COLLECTIONS.mentors, mentor.id));
+  await deleteDoc(
+    doc(db, MENTOR_COLLECTIONS.credentials, normalizeUserId(mentor.userId))
+  ).catch(() => {});
+}
+
+export async function loginMentorWithCredentials(
+  userId: string,
+  password: string
+): Promise<MentorProfile> {
+  const cleanId = normalizeUserId(userId);
+  if (!cleanId || !password.trim()) {
+    throw new Error('User ID এবং Password লিখুন।');
+  }
+
+  const credSnap = await getDoc(doc(db, MENTOR_COLLECTIONS.credentials, cleanId));
+  if (!credSnap.exists()) {
+    throw new Error('User ID অথবা Password সঠিক নয়।');
+  }
+  const cred = credSnap.data() as MentorCredentialDoc;
+  if (!cred.active) {
+    throw new Error('এই মেন্টর অ্যাকাউন্টটি বর্তমানে নিষ্ক্রিয় করা হয়েছে।');
+  }
+  if (cred.password !== password.trim()) {
+    throw new Error('User ID অথবা Password সঠিক নয়।');
+  }
+
+  const mentorSnap = await getDoc(doc(db, MENTOR_COLLECTIONS.mentors, cred.mentorId));
+  if (!mentorSnap.exists()) {
+    throw new Error('মেন্টর প্রোফাইল পাওয়া যায়নি।');
+  }
+  const mentor = { ...(mentorSnap.data() as MentorProfile), id: mentorSnap.id };
+  if (!mentor.active) {
+    throw new Error('এই মেন্টর অ্যাকাউন্টটি বর্তমানে নিষ্ক্রিয় করা হয়েছে।');
+  }
+  saveMentorSession(mentor);
+  return mentor;
+}
+
+export async function requestMentorItemDelete(params: {
+  mentor: MentorProfile;
+  targetType: 'exam' | 'courseNotice';
+  targetId: string;
+  targetTitle: string;
+}): Promise<MentorDeleteRequest> {
+  const ref = doc(collection(db, MENTOR_COLLECTIONS.deleteRequests));
+  const reqDoc: MentorDeleteRequest = {
+    id: ref.id,
+    mentorId: params.mentor.id,
+    mentorName: params.mentor.name,
+    mentorSubject: params.mentor.subject,
+    targetType: params.targetType,
+    targetId: params.targetId,
+    targetTitle: params.targetTitle,
+    status: 'pending',
+    requestedAt: todayDisplay(),
+    createdAtMs: Date.now(),
+  };
+
+  await setDoc(ref, reqDoc);
+
+  // Mark item as pendingDelete so Mentor immediately sees Pending Delete badge
+  const targetCol =
+    params.targetType === 'exam'
+      ? PLATFORM_COLLECTIONS.exams
+      : PLATFORM_COLLECTIONS.courseNotices;
+  await updateDoc(doc(db, targetCol, params.targetId), {
+    pendingDelete: true,
+    createdByMentorId: params.mentor.id,
+  }).catch(() => {});
+
+  return reqDoc;
+}
+
+export async function fetchMentorDeleteRequests(): Promise<MentorDeleteRequest[]> {
+  try {
+    const q = query(
+      collection(db, MENTOR_COLLECTIONS.deleteRequests),
+      orderBy('createdAtMs', 'desc'),
+      limit(200)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => ({
+      ...(d.data() as MentorDeleteRequest),
+      id: d.id,
+    }));
+  } catch {
+    return [];
+  }
+}
+
+export async function reviewMentorDeleteRequestByAdmin(
+  reqItem: MentorDeleteRequest,
+  decision: 'approved' | 'rejected'
+): Promise<void> {
+  if (decision === 'approved') {
+    if (reqItem.targetType === 'exam') {
+      await deleteExamByAdmin(reqItem.targetId).catch(() => {});
+    } else {
+      await deleteCourseNoticeByAdmin(reqItem.targetId).catch(() => {});
+    }
+  } else {
+    const targetCol =
+      reqItem.targetType === 'exam'
+        ? PLATFORM_COLLECTIONS.exams
+        : PLATFORM_COLLECTIONS.courseNotices;
+    await updateDoc(doc(db, targetCol, reqItem.targetId), {
+      pendingDelete: false,
+    }).catch(() => {});
+  }
+
+  await updateDoc(doc(db, MENTOR_COLLECTIONS.deleteRequests, reqItem.id), {
+    status: decision,
+    reviewedAt: todayDisplay(),
+  });
+}
