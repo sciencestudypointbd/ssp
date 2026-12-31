@@ -30,7 +30,10 @@ import {
   UserProfile,
 } from '../data/siteData';
 import {
+  adminClearAllUserAccounts,
+  adminDeleteUserAccount,
   adminResetUserDeviceLock,
+  adminSetUserBlocked,
   approvePaymentByAdmin,
   deleteExamByAdmin,
   deleteExamCategory,
@@ -1620,19 +1623,70 @@ interface AdminUsersPanelProps {
 
 export function AdminUsersPanel({ users, onRefresh, flash }: AdminUsersPanelProps) {
   const [busyUid, setBusyUid] = useState<string | null>(null);
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
+  const [clearingAll, setClearingAll] = useState(false);
+  const [confirmDeleteUid, setConfirmDeleteUid] = useState<string | null>(null);
+
+  const handleClearAll = async () => {
+    setClearingAll(true);
+    try {
+      await adminClearAllUserAccounts(users);
+      setConfirmClearAll(false);
+      await onRefresh();
+      flash('success', 'সব User Panel অ্যাকাউন্ট হিস্ট্রি মুছে ফেলা হয়েছে।');
+    } catch (err) {
+      flash('error', err instanceof Error ? err.message : 'ক্লিয়ার করা যায়নি।');
+    } finally {
+      setClearingAll(false);
+    }
+  };
 
   return (
     <div className="rounded-xl border border-[#E2E6EC] bg-white overflow-hidden">
-      <div className="border-b border-[#E2E6EC] px-5 py-4 flex items-center justify-between">
+      <div className="border-b border-[#E2E6EC] px-5 py-4 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h3 className="font-semibold text-[#0B1220] flex items-center gap-2">
             <Smartphone className="h-4 w-4 text-[#A66E12]" />
             User Panel Accounts &amp; Single-Device Lock ({users.length})
           </h3>
           <p className="font-bn text-[11px] text-[#64748B]">
-            অন্য ডিভাইসে লগইন করলে আগের ডিভাইস অটো লগআউট হয়। চাইলে এখান থেকেও যেকোনো শিক্ষার্থীর সেশন রিসেট করতে পারবেন।
+            অন্য ডিভাইসে লগইন করলে আগের ডিভাইস অটো লগআউট হয়। চাইলে যেকোনো ইউজার ব্লক, ডিলিট বা পুরো হিস্ট্রি ক্লিয়ার করতে পারবেন।
           </p>
         </div>
+
+        {users.length > 0 && (
+          <div>
+            {confirmClearAll ? (
+              <div className="inline-flex items-center gap-1.5">
+                <span className="text-[11px] font-medium text-red-700">Clear all {users.length}?</span>
+                <button
+                  type="button"
+                  disabled={clearingAll}
+                  onClick={handleClearAll}
+                  className="rounded-md bg-red-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-red-700 disabled:opacity-50"
+                >
+                  {clearingAll ? 'Clearing...' : 'Confirm Clear'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmClearAll(false)}
+                  className="rounded-md border border-[#CBD5E1] px-2.5 py-1.5 text-xs"
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmClearAll(true)}
+                className="inline-flex items-center gap-1.5 rounded-md border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-800 hover:bg-red-100"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Clear All History
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {users.length === 0 ? (
@@ -1647,22 +1701,28 @@ export function AdminUsersPanel({ users, onRefresh, flash }: AdminUsersPanelProp
                 <th className="px-4 py-2.5">Student</th>
                 <th className="px-4 py-2.5">Reg No</th>
                 <th className="px-4 py-2.5">Email</th>
-                <th className="px-4 py-2.5">Active Device</th>
-                <th className="px-4 py-2.5 text-right">Device Lock</th>
+                <th className="px-4 py-2.5">Status / Device</th>
+                <th className="px-4 py-2.5 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E2E6EC]">
               {users.map((u) => {
                 const locked = Boolean(u.activeSessionId);
+                const isBlocked = Boolean(u.blocked);
                 return (
-                  <tr key={u.uid}>
+                  <tr key={u.uid} className={isBlocked ? 'bg-red-50/40' : ''}>
                     <td className="px-4 py-3 font-semibold text-[#0B1220]">
                       {u.studentName}
                     </td>
                     <td className="px-4 py-3 font-mono-num text-[#A66E12]">{u.regNo}</td>
                     <td className="px-4 py-3 text-[#475569]">{u.email}</td>
                     <td className="px-4 py-3 text-[#475569]">
-                      {locked ? (
+                      {isBlocked ? (
+                        <span className="inline-flex items-center gap-1 rounded bg-red-100 border border-red-200 px-2 py-0.5 text-[10px] font-bold text-red-800">
+                          <XCircle className="h-3 w-3" />
+                          Blocked
+                        </span>
+                      ) : locked ? (
                         <span className="inline-flex items-center gap-1 text-emerald-700 font-medium">
                           <AlertCircle className="h-3 w-3" />
                           {u.activeDeviceInfo || 'Active Session'}
@@ -1672,34 +1732,120 @@ export function AdminUsersPanel({ users, onRefresh, flash }: AdminUsersPanelProp
                       )}
                     </td>
                     <td className="px-4 py-3 text-right">
-                      {locked && (
+                      <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                        {locked && !isBlocked && (
+                          <button
+                            type="button"
+                            disabled={busyUid === u.uid}
+                            onClick={async () => {
+                              setBusyUid(u.uid);
+                              try {
+                                await adminResetUserDeviceLock(u.uid);
+                                await onRefresh();
+                                flash(
+                                  'success',
+                                  `${u.studentName}-এর ডিভাইস লক রিসেট করা হয়েছে।`
+                                );
+                              } catch (err) {
+                                flash(
+                                  'error',
+                                  err instanceof Error ? err.message : 'রিসেট ব্যর্থ।'
+                                );
+                              } finally {
+                                setBusyUid(null);
+                              }
+                            }}
+                            className="inline-flex items-center gap-1 rounded border border-[#D99A26]/60 bg-[#FDF6E7] px-2 py-1 text-[11px] font-medium text-[#92600A] hover:bg-[#FBEAC6] disabled:opacity-50"
+                          >
+                            <Unlock className="h-3 w-3" />
+                            Reset
+                          </button>
+                        )}
                         <button
                           type="button"
                           disabled={busyUid === u.uid}
                           onClick={async () => {
                             setBusyUid(u.uid);
                             try {
-                              await adminResetUserDeviceLock(u.uid);
+                              await adminSetUserBlocked(u.uid, !isBlocked);
                               await onRefresh();
                               flash(
                                 'success',
-                                `${u.studentName}-এর ডিভাইস লক রিসেট করা হয়েছে।`
+                                isBlocked
+                                  ? `${u.studentName}-কে আনব্লক করা হয়েছে।`
+                                  : `${u.studentName}-কে ব্লক করা হয়েছে।`
                               );
                             } catch (err) {
                               flash(
                                 'error',
-                                err instanceof Error ? err.message : 'রিসেট ব্যর্থ।'
+                                err instanceof Error ? err.message : 'ব্যর্থ হয়েছে।'
                               );
                             } finally {
                               setBusyUid(null);
                             }
                           }}
-                          className="inline-flex items-center gap-1 rounded border border-[#D99A26]/60 bg-[#FDF6E7] px-2.5 py-1 font-medium text-[#92600A] hover:bg-[#FBEAC6] disabled:opacity-50"
+                          className={`inline-flex items-center gap-1 rounded border px-2 py-1 text-[11px] font-semibold disabled:opacity-50 ${
+                            isBlocked
+                              ? 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                              : 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                          }`}
                         >
-                          <Unlock className="h-3 w-3" />
-                          Reset Device
+                          {isBlocked ? (
+                            <>
+                              <CheckCircle2 className="h-3 w-3" />
+                              Unblock
+                            </>
+                          ) : (
+                            <>
+                              <Lock className="h-3 w-3" />
+                              Block
+                            </>
+                          )}
                         </button>
-                      )}
+                        {confirmDeleteUid === u.uid ? (
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              disabled={busyUid === u.uid}
+                              onClick={async () => {
+                                setBusyUid(u.uid);
+                                try {
+                                  await adminDeleteUserAccount(u);
+                                  setConfirmDeleteUid(null);
+                                  await onRefresh();
+                                  flash('success', `${u.studentName}-এর অ্যাকাউন্ট ডিলিট হয়েছে।`);
+                                } catch (err) {
+                                  flash(
+                                    'error',
+                                    err instanceof Error ? err.message : 'ডিলিট ব্যর্থ।'
+                                  );
+                                } finally {
+                                  setBusyUid(null);
+                                }
+                              }}
+                              className="rounded bg-red-600 px-2 py-1 text-[10px] font-bold text-white"
+                            >
+                              Delete
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteUid(null)}
+                              className="rounded border border-[#CBD5E1] px-1.5 py-1 text-[10px]"
+                            >
+                              No
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteUid(u.uid)}
+                            className="inline-flex items-center rounded border border-red-200 p-1 text-red-700 hover:bg-red-50"
+                            title="Delete User"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 );
