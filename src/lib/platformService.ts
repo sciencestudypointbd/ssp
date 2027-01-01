@@ -1382,6 +1382,51 @@ export async function gradeCqSubmissionByAdmin(params: {
   }
 }
 
+export async function deleteExamSubmissionByAdmin(
+  submission: Pick<ExamSubmission, 'id' | 'examId' | 'regNo' | 'admissionRoll'>
+): Promise<void> {
+  try {
+    await deleteDoc(doc(db, PLATFORM_COLLECTIONS.examSubmissions, submission.id));
+    if (submission.examId && submission.regNo) {
+      await deleteDoc(
+        doc(
+          db,
+          PLATFORM_COLLECTIONS.examAttemptIndex,
+          makeAttemptRegKey(submission.examId, submission.regNo)
+        )
+      ).catch(() => {});
+    }
+    if (submission.examId && submission.admissionRoll) {
+      await deleteDoc(
+        doc(
+          db,
+          PLATFORM_COLLECTIONS.examAttemptIndex,
+          makeAttemptRollKey(submission.examId, submission.admissionRoll)
+        )
+      ).catch(() => {});
+    }
+  } catch (err) {
+    throw new Error(
+      formatFirestoreError(
+        err,
+        OperationType.DELETE,
+        `${PLATFORM_COLLECTIONS.examSubmissions}/${submission.id}`
+      )
+    );
+  }
+}
+
+export async function clearExamSubmissionsByAdmin(
+  submissions: Array<Pick<ExamSubmission, 'id' | 'examId' | 'regNo' | 'admissionRoll'>>
+): Promise<number> {
+  let deletedCount = 0;
+  for (const sub of submissions) {
+    await deleteExamSubmissionByAdmin(sub);
+    deletedCount += 1;
+  }
+  return deletedCount;
+}
+
 export function exportExamResultsCsv(
   label: 'Free' | 'Paid',
   rows: ExamSubmission[],
