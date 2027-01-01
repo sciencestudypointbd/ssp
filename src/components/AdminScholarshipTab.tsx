@@ -123,6 +123,7 @@ export function AdminScholarshipTab({
   const [stuTypeFilter, setStuTypeFilter] = useState<'all' | 'institutional' | 'individual'>(
     'all'
   );
+  const [stuSchoolFilter, setStuSchoolFilter] = useState<string>('all');
   const [stuClassFilter, setStuClassFilter] = useState<'all' | ScholarshipClass>('all');
   const [stuStatusFilter, setStuStatusFilter] = useState<
     'all' | 'draft' | 'pending' | 'approved' | 'rejected'
@@ -216,15 +217,47 @@ export function AdminScholarshipTab({
     loadAll();
   }, [loadAll]);
 
+  const schoolFilterOptions = useMemo(() => {
+    const map = new Map<string, { key: string; label: string; schoolName: string }>();
+    schools.forEach((sch) => {
+      const key = sch.uid || sch.schoolCode || sch.schoolName;
+      if (!key) return;
+      map.set(key, {
+        key,
+        schoolName: sch.schoolName,
+        label: sch.schoolCode ? `${sch.schoolName} (${sch.schoolCode})` : sch.schoolName,
+      });
+    });
+    students
+      .filter((s) => s.type === 'institutional')
+      .forEach((s) => {
+        const key = s.schoolUid || s.schoolCode || s.schoolName || '';
+        if (!key || map.has(key)) return;
+        const name = s.schoolName || 'Unnamed Institution';
+        map.set(key, {
+          key,
+          schoolName: name,
+          label: s.schoolCode ? `${name} (${s.schoolCode})` : name,
+        });
+      });
+    return Array.from(map.values()).sort((a, b) =>
+      a.schoolName.localeCompare(b.schoolName)
+    );
+  }, [schools, students]);
+
   const filteredStudents = useMemo(
     () =>
       students.filter((s) => {
         if (stuTypeFilter !== 'all' && s.type !== stuTypeFilter) return false;
+        if (stuSchoolFilter !== 'all') {
+          const sKey = s.schoolUid || s.schoolCode || s.schoolName || '';
+          if (s.type !== 'institutional' || sKey !== stuSchoolFilter) return false;
+        }
         if (stuClassFilter !== 'all' && s.studentClass !== stuClassFilter) return false;
         if (stuStatusFilter !== 'all' && s.status !== stuStatusFilter) return false;
         return true;
       }),
-    [students, stuTypeFilter, stuClassFilter, stuStatusFilter]
+    [students, stuTypeFilter, stuSchoolFilter, stuClassFilter, stuStatusFilter]
   );
 
   const handleSaveSettings = async () => {
@@ -456,9 +489,13 @@ export function AdminScholarshipTab({
       flash('error', 'ফিল্টারকৃত তালিকায় কোনো Approved শিক্ষার্থী নেই।');
       return;
     }
+    const selectedSchoolLabel =
+      stuSchoolFilter !== 'all'
+        ? schoolFilterOptions.find((o) => o.key === stuSchoolFilter)?.label || ''
+        : '';
     setPrintModal({
       students: approved,
-      title: `Scholarship Admit Cards (${stuClassFilter === 'all' ? 'All Classes' : `Class ${stuClassFilter}`})`,
+      title: `Scholarship Admit Cards (${selectedSchoolLabel ? `${selectedSchoolLabel} · ` : ''}${stuClassFilter === 'all' ? 'All Classes' : `Class ${stuClassFilter}`})`,
     });
   };
 
@@ -780,8 +817,33 @@ export function AdminScholarshipTab({
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <select
+                    aria-label="Filter by Institution"
+                    value={stuSchoolFilter}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setStuSchoolFilter(val);
+                      if (val !== 'all' && stuTypeFilter === 'individual') {
+                        setStuTypeFilter('institutional');
+                      }
+                    }}
+                    className="max-w-[220px] rounded-md border border-[#CBD5E1] bg-white px-2.5 py-1.5 text-xs"
+                  >
+                    <option value="all">All Institutions</option>
+                    {schoolFilterOptions.map((opt) => (
+                      <option key={opt.key} value={opt.key}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                  <select
                     value={stuTypeFilter}
-                    onChange={(e) => setStuTypeFilter(e.target.value as typeof stuTypeFilter)}
+                    onChange={(e) => {
+                      const next = e.target.value as typeof stuTypeFilter;
+                      setStuTypeFilter(next);
+                      if (next === 'individual') {
+                        setStuSchoolFilter('all');
+                      }
+                    }}
                     className="rounded-md border border-[#CBD5E1] bg-white px-2.5 py-1.5 text-xs"
                   >
                     <option value="all">All Types</option>
