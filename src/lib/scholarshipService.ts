@@ -426,6 +426,7 @@ export async function submitIndividualScholarshipApplication(params: {
   studentClass: ScholarshipClass;
   studentName: string;
   institutionName: string;
+  presentAddress: string;
   fatherName: string;
   motherName: string;
   dateOfBirth: string;
@@ -446,6 +447,7 @@ export async function submitIndividualScholarshipApplication(params: {
     id: ref.id,
     type: 'individual',
     institutionName: params.institutionName.trim(),
+    presentAddress: params.presentAddress.trim(),
     studentClass: params.studentClass,
     studentName: params.studentName.trim(),
     fatherName: params.fatherName.trim(),
@@ -477,6 +479,7 @@ export async function resubmitIndividualScholarshipApplication(
     studentClass: ScholarshipClass;
     studentName: string;
     institutionName: string;
+    presentAddress: string;
     fatherName: string;
     motherName: string;
     dateOfBirth: string;
@@ -492,6 +495,7 @@ export async function resubmitIndividualScholarshipApplication(
   const payload: Record<string, unknown> = {
     type: 'individual',
     institutionName: params.institutionName.trim(),
+    presentAddress: params.presentAddress.trim(),
     studentClass: params.studentClass,
     studentName: params.studentName.trim(),
     fatherName: params.fatherName.trim(),
