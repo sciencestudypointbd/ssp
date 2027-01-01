@@ -185,6 +185,11 @@
     margin: 10mm;
   }
 
+  @page summary {
+    size: A4 landscape;
+    margin: 10mm;
+  }
+
   * {
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
@@ -283,6 +288,9 @@
   }
   body.ssp-printing-portal > .print-attendance-portal {
     page: attendance;
+  }
+  body.ssp-printing-portal > .print-summary-portal {
+    page: summary;
   }
   .attendance-print-table thead {
     display: table-header-group;
