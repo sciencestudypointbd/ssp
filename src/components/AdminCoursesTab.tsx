@@ -15,7 +15,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AdmissionRecord,
   CourseItem,
@@ -40,6 +40,7 @@ import {
   saveProtectedCourseAssetByAdmin,
 } from '../lib/platformService';
 import {
+  attachCourseScholarshipPhoto,
   deleteCourseScholarshipByAdmin,
   fetchCourseScholarships,
   generateScholarshipCertificateId,
@@ -227,6 +228,39 @@ export function AdminCoursesTab({
     );
   }, [admissions, schRoll]);
 
+  // Silently sync missing student photos from admissions into existing course scholarship records
+  const syncedCoursePhotoIdsRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (admissions.length === 0 || courseScholarships.length === 0) return;
+    const toBackfill = courseScholarships
+      .filter((item) => !item.photoBase64 && !syncedCoursePhotoIdsRef.current.has(item.id))
+      .map((item) => {
+        const cleanRoll = (item.rollNo || '').trim().toUpperCase();
+        if (!cleanRoll) return null;
+        const match = admissions.find(
+          (a) => a.rollNo && a.rollNo.trim().toUpperCase() === cleanRoll && a.photoBase64
+        );
+        if (!match?.photoBase64) return null;
+        return { id: item.id, photoBase64: match.photoBase64 };
+      })
+      .filter((entry): entry is { id: string; photoBase64: string } => Boolean(entry));
+
+    if (toBackfill.length === 0) return;
+    toBackfill.forEach((entry) => syncedCoursePhotoIdsRef.current.add(entry.id));
+    Promise.all(
+      toBackfill.map((entry) =>
+        attachCourseScholarshipPhoto(entry.id, entry.photoBase64).catch(() => null)
+      )
+    ).then(() => {
+      setCourseScholarships((prev) =>
+        prev.map((item) => {
+          const hit = toBackfill.find((entry) => entry.id === item.id);
+          return hit ? { ...item, photoBase64: hit.photoBase64 } : item;
+        })
+      );
+    });
+  }, [admissions, courseScholarships]);
+
   const handleSchRollChange = (raw: string) => {
     const upper = raw.toUpperCase();
     setSchRoll(upper);
@@ -280,6 +314,7 @@ export function AdminCoursesTab({
           studentName: schStudentName,
           institution: schInstitution,
           phone: schPhone,
+          photoBase64: matchedAdmissionStudent?.photoBase64 || undefined,
           year: schYear,
           scholarshipType: effectiveSchType,
           note: schNote,
