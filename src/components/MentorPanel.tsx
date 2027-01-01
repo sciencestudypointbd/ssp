@@ -37,7 +37,6 @@ import {
   ProgramGroup,
   SITE_INFO,
 } from '../data/siteData';
-import { DEFAULT_DEMO_EXAM } from '../data/examDefaults';
 import {
   mergeCoursesWithDefaults,
   mergeNotesWithDefaults,
@@ -353,27 +352,6 @@ export function MentorPanel({
         answerMode: 'both',
       },
     ]);
-  };
-
-  const handleLoadDemoIntoForm = () => {
-    setEditingExamId(null);
-    setExamTitle(DEFAULT_DEMO_EXAM.title);
-    setExamBnTitle(DEFAULT_DEMO_EXAM.bnTitle);
-    const matchingCat = categories.find((c) => c.id === DEFAULT_DEMO_EXAM.categoryId);
-    setExamCategoryId(matchingCat?.id || categories[0]?.id || DEFAULT_DEMO_EXAM.categoryId);
-    setExamType('MCQ');
-    setExamDuration(String(DEFAULT_DEMO_EXAM.durationMinutes));
-    setExamIsPaid(false);
-    setExamPrice('0');
-    if (DEFAULT_DEMO_EXAM.mcqQuestions?.length) {
-      setMcqQuestions(
-        DEFAULT_DEMO_EXAM.mcqQuestions.map((q, idx) => ({
-          ...q,
-          id: `q-demo-${Date.now()}-${idx}`,
-        }))
-      );
-    }
-    flash('success', '২০ মার্কের ২০টি MCQ ডেমো প্রশ্ন ফর্মে লোড করা হয়েছে।');
   };
 
   const submitMentorExam = async (publishNow: boolean) => {
@@ -751,24 +729,15 @@ export function MentorPanel({
                 <h2 className="font-display text-xl font-semibold text-[#0B1220]">
                   {editingExamId ? 'Edit Exam' : 'Create New Exam (MCQ / CQ)'}
                 </h2>
-                <div className="flex gap-2">
-                  {editingExamId && (
-                    <button
-                      type="button"
-                      onClick={resetExamForm}
-                      className="text-xs text-[#64748B] hover:text-[#0B1220]"
-                    >
-                      Cancel Edit
-                    </button>
-                  )}
+                {editingExamId && (
                   <button
                     type="button"
-                    onClick={handleLoadDemoIntoForm}
-                    className="rounded border border-[#D99A26]/60 bg-[#FDF6E7] px-2.5 py-1 text-[11px] font-semibold text-[#92600A] hover:bg-[#FBEAC6]"
+                    onClick={resetExamForm}
+                    className="text-xs text-[#64748B] hover:text-[#0B1220]"
                   >
-                    Sync 20-MCQ Demo
+                    Cancel Edit
                   </button>
-                </div>
+                )}
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
