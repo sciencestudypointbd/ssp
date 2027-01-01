@@ -94,6 +94,10 @@ export interface CourseItem {
   isPaid?: boolean;
   price?: number;
   pinned?: boolean;
+  published?: boolean;
+  createdByMentorId?: string;
+  createdByMentorName?: string;
+  pendingDelete?: boolean;
 }
 
 export interface ProgramGroup {
@@ -205,6 +209,10 @@ export interface NoteOrSuggestionItem {
   hasPdf?: boolean;
   isPaid?: boolean;
   price?: number;
+  published?: boolean;
+  createdByMentorId?: string;
+  createdByMentorName?: string;
+  pendingDelete?: boolean;
   createdAtMs?: number;
 }
 
@@ -399,7 +407,7 @@ export interface MentorDeleteRequest {
   mentorId: string;
   mentorName: string;
   mentorSubject: string;
-  targetType: 'exam' | 'courseNotice';
+  targetType: 'exam' | 'courseNotice' | 'course' | 'note';
   targetId: string;
   targetTitle: string;
   status: 'pending' | 'approved' | 'rejected';
