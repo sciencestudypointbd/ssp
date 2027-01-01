@@ -31,7 +31,7 @@ const PAID_EXAM_STEPS: FlowStep[] = [
     num: '০১',
     shortLabel: 'লগইন',
     titleBn: 'পোর্টালে লগইন করুন',
-    descBn: 'User Panel-এ ইমেইল ও পাসওয়ার্ড দিয়ে লগইন করে অ্যাকাউন্ট যাচাই নিশ্চিত করুন।',
+    descBn: "Student's Profile-এ ইমেইল ও পাসওয়ার্ড দিয়ে লগইন করে অ্যাকাউন্ট যাচাই নিশ্চিত করুন।",
     icon: LogIn,
   },
   {
@@ -218,7 +218,7 @@ export function PaidExamFlowAnimation() {
           {stepIdx === 0 && (
             <div className="space-y-2">
               <div className="flex items-center justify-between text-[11px] text-[#475569]">
-                <span className="font-semibold text-[#0B1220]">Student Portal</span>
+                <span className="font-semibold text-[#0B1220]">Student&apos;s Profile</span>
                 <span className="inline-flex items-center gap-1 font-medium text-emerald-700 animate-flow-pop">
                   <BadgeCheck className="h-3.5 w-3.5" /> Verified
                 </span>
