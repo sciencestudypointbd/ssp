@@ -22,6 +22,7 @@ interface CoursesPageProps {
   onSelectCourse: (course: CourseItem) => void;
   onBuyCourse?: (course: CourseItem) => void;
   onOpenRegister: (programId?: ProgramId, subject?: string) => void;
+  onOpenPortal?: () => void;
   onSubmitAdmission: (record: AdmissionRecord) => Promise<{
     savedToFirestore?: boolean;
     firestoreError?: string;
@@ -36,6 +37,7 @@ export function CoursesPage({
   onSelectCourse,
   onBuyCourse,
   onOpenRegister,
+  onOpenPortal,
   onSubmitAdmission,
 }: CoursesPageProps) {
   const [programFilter, setProgramFilter] =
@@ -210,10 +212,10 @@ export function CoursesPage({
               <div className="mt-6 flex items-center justify-between gap-3">
                 <button
                   type="button"
-                  onClick={() => onOpenRegister(program.id)}
-                  className="text-sm font-semibold text-[#0B1220] hover:text-[#A66E12] inline-flex items-center gap-1.5 transition-colors"
+                  onClick={() => (onOpenPortal ? onOpenPortal() : onOpenRegister(program.id))}
+                  className="font-bn text-sm font-semibold text-[#0B1220] hover:text-[#A66E12] inline-flex items-center gap-1.5 transition-colors"
                 >
-                  Register for {program.title}
+                  অ্যাকাউন্ট করে কিনুন
                   <ArrowRight className="h-4 w-4" />
                 </button>
               </div>
