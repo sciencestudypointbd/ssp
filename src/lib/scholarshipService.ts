@@ -18,6 +18,7 @@ import {
   where,
 } from 'firebase/firestore';
 import {
+  CourseScholarshipWinner,
   PaymentMethod,
   SCHOLARSHIP_CLASSES,
   ScholarshipClass,
@@ -41,6 +42,7 @@ export const SCH_COLLECTIONS = {
   payments: 'scholarshipPayments',
   notices: 'scholarshipNotices',
   winners: 'scholarshipWinners',
+  courseScholarships: 'courseScholarships',
 } as const;
 
 export const DEFAULT_SCHOLARSHIP_FEES: Record<ScholarshipClass, ScholarshipClassFee> = {
@@ -583,6 +585,19 @@ export async function deleteScholarshipStudentByAdmin(studentId: string): Promis
   await deleteDoc(doc(db, SCH_COLLECTIONS.students, studentId));
 }
 
+export async function batchAssignRollsAndCenterByAdmin(
+  assignments: Array<{ studentId: string; rollNo: string; examCenter: string }>
+): Promise<void> {
+  await Promise.all(
+    assignments.map((item) =>
+      updateDoc(doc(db, SCH_COLLECTIONS.students, item.studentId), {
+        rollNo: item.rollNo.trim().toUpperCase(),
+        examCenter: item.examCenter.trim(),
+      })
+    )
+  );
+}
+
 /* ==================== SCHOLARSHIP PAYMENTS ==================== */
 
 export async function submitScholarshipPayment(params: {
@@ -903,6 +918,8 @@ export async function saveScholarshipWinnerByAdmin(
       scholarshipType: payload.scholarshipType.trim(),
       schoolCode: (payload.schoolCode || '').trim().toUpperCase(),
       schoolName: (payload.schoolName || '').trim(),
+      note: (payload.note || '').trim(),
+      issuedAt: payload.issuedAt || todayDisplay(),
       createdAtMs: Date.now(),
     },
     { merge: Boolean(existingId) }
@@ -911,4 +928,59 @@ export async function saveScholarshipWinnerByAdmin(
 
 export async function deleteScholarshipWinnerByAdmin(id: string): Promise<void> {
   await deleteDoc(doc(db, SCH_COLLECTIONS.winners, id));
+}
+
+/* ==================== COURSE / BATCH SCHOLARSHIPS ==================== */
+
+export async function fetchCourseScholarships(): Promise<CourseScholarshipWinner[]> {
+  try {
+    const q = query(
+      collection(db, SCH_COLLECTIONS.courseScholarships),
+      orderBy('createdAtMs', 'desc'),
+      limit(1000)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => ({
+      ...(d.data() as CourseScholarshipWinner),
+      id: d.id,
+    }));
+  } catch {
+    return [];
+  }
+}
+
+export async function saveCourseScholarshipByAdmin(
+  payload: Omit<CourseScholarshipWinner, 'id' | 'createdAtMs'>,
+  existingId?: string
+): Promise<CourseScholarshipWinner> {
+  const cleanRoll = payload.rollNo.trim().toUpperCase();
+  if (!payload.courseId) throw new Error('একটি ব্যাচ / কোর্স নির্বাচন করুন।');
+  if (!cleanRoll) throw new Error('রোল নম্বর লিখুন।');
+  if (!payload.studentName.trim()) throw new Error('শিক্ষার্থীর নাম লিখুন।');
+  if (!payload.scholarshipType.trim()) throw new Error('বৃত্তির ধরন নির্বাচন করুন।');
+
+  const colRef = collection(db, SCH_COLLECTIONS.courseScholarships);
+  const ref = existingId ? doc(colRef, existingId) : doc(colRef);
+  const saved: CourseScholarshipWinner = {
+    id: ref.id,
+    courseId: payload.courseId,
+    courseTitle: payload.courseTitle.trim(),
+    batchName: payload.batchName.trim() || 'Batch 01',
+    rollNo: cleanRoll,
+    studentName: payload.studentName.trim(),
+    institution: (payload.institution || '').trim(),
+    phone: (payload.phone || '').trim(),
+    year: payload.year.trim() || String(new Date().getFullYear()),
+    scholarshipType: payload.scholarshipType.trim(),
+    note: (payload.note || '').trim(),
+    issuedAt: payload.issuedAt || todayDisplay(),
+    createdAtMs: Date.now(),
+  };
+
+  await setDoc(ref, saved, { merge: Boolean(existingId) });
+  return saved;
+}
+
+export async function deleteCourseScholarshipByAdmin(id: string): Promise<void> {
+  await deleteDoc(doc(db, SCH_COLLECTIONS.courseScholarships, id));
 }
