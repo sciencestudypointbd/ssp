@@ -17,8 +17,10 @@ import { FormEvent, useState } from 'react';
 import {
   ADMISSION_STEPS,
   AdmissionRecord,
+  BELOW_SSC_CLASSES,
+  BelowSscClass,
   ProgramId,
-  PROGRAMS,
+  REGISTRATION_PROGRAMS,
   SavedRegistration,
   SITE_INFO,
 } from '../data/siteData';
@@ -53,6 +55,7 @@ export function AdmissionSection({
 
   // Course selection populated from verified record
   const [programId, setProgramId] = useState<ProgramId>('hsc');
+  const [belowSscClass, setBelowSscClass] = useState<BelowSscClass | ''>('');
   const [selectedSubjects, setSelectedSubjects] = useState<string[]>([]);
 
   // Admission form fields (Email, Date of Birth, Address, Photo <= 50KB 300x350, Auto-filled Reg No)
@@ -71,7 +74,9 @@ export function AdmissionSection({
   } | null>(null);
   const [copied, setCopied] = useState(false);
 
-  const activeProgram = PROGRAMS.find((p) => p.id === programId)!;
+  const activeProgram =
+    REGISTRATION_PROGRAMS.find((p) => p.id === programId) ||
+    REGISTRATION_PROGRAMS[0];
 
   const handleVerify = async (e: FormEvent) => {
     e.preventDefault();
@@ -98,6 +103,7 @@ export function AdmissionSection({
 
         setVerifiedReg(fsResult.registration);
         setProgramId(fsResult.registration.programId);
+        setBelowSscClass('');
         setSelectedSubjects(fsResult.registration.subjects);
         setFormError(null);
         setStep('course');
@@ -124,6 +130,10 @@ export function AdmissionSection({
   const handleCourseContinue = () => {
     if (!verifiedReg) {
       setStep('verify');
+      return;
+    }
+    if (programId === 'below_ssc' && !belowSscClass) {
+      setFormError('অনুগ্রহ করে আপনার শ্রেণি নির্বাচন করুন (Class 6, Class 7 অথবা Class 8)।');
       return;
     }
     setFormError(null);
@@ -153,7 +163,18 @@ export function AdmissionSection({
     setSubmitting(true);
 
     const lockedProgram =
-      PROGRAMS.find((p) => p.id === verifiedReg.programId) || activeProgram;
+      REGISTRATION_PROGRAMS.find((p) => p.id === verifiedReg.programId) || activeProgram;
+
+    if (lockedProgram.id === 'below_ssc' && !belowSscClass) {
+      setFormError('অনুগ্রহ করে Class 6, Class 7 অথবা Class 8 নির্বাচন করুন।');
+      setSubmitting(false);
+      return;
+    }
+
+    const displayProgramTitle =
+      lockedProgram.id === 'below_ssc' && belowSscClass
+        ? `${lockedProgram.title} — ${belowSscClass}`
+        : lockedProgram.title;
 
     const record: AdmissionRecord = {
       rollNo: 'PENDING',
@@ -162,7 +183,10 @@ export function AdmissionSection({
       phone: verifiedReg.phone,
       institution: verifiedReg.institution || '',
       programId: lockedProgram.id,
-      programTitle: lockedProgram.title,
+      programTitle: displayProgramTitle,
+      ...(lockedProgram.id === 'below_ssc' && belowSscClass
+        ? { subClass: belowSscClass }
+        : {}),
       subjects: selectedSubjects,
       email: email.trim(),
       dateOfBirth,
@@ -224,6 +248,7 @@ export function AdmissionSection({
     setDateOfBirth('');
     setAddress('');
     setPhotoBase64('');
+    setBelowSscClass('');
     setSelectedSubjects([]);
     setVerifyError(null);
     setFormError(null);
@@ -468,6 +493,43 @@ export function AdmissionSection({
               <p className="mt-2 font-bn text-xs text-[#64748B]">
                 রেজিস্ট্রেশন করার সময় যে প্রোগ্রাম বাছাই করেছেন ভর্তিতেও সেটিই স্বয়ংক্রিয়ভাবে নির্ধারিত হবে । একটি ক্লাসে একবার অ্যাডমিশন হওয়াই ওই ক্লাসের সকল কাজের জন্য যথেষ্ট ।
               </p>
+
+              {programId === 'below_ssc' && (
+                <div className="mt-5 rounded-lg border border-[#E2E6EC] bg-[#F8F9FB] p-4 space-y-2.5">
+                  <label className="block font-bn text-sm font-semibold text-[#0B1220]">
+                    আপনার শ্রেণি নির্বাচন করুন <span className="text-red-600">*</span>
+                  </label>
+                  <div className="grid grid-cols-3 gap-2.5">
+                    {BELOW_SSC_CLASSES.map((cls) => {
+                      const active = belowSscClass === cls;
+                      return (
+                        <button
+                          key={cls}
+                          type="button"
+                          onClick={() => {
+                            setBelowSscClass(cls);
+                            setFormError(null);
+                          }}
+                          className={`rounded-md border px-3 py-2.5 text-sm font-semibold transition-colors ${
+                            active
+                              ? 'border-[#0B1220] bg-[#0B1220] text-white'
+                              : 'border-[#CBD5E1] bg-white text-[#0B1220] hover:border-[#0B1220]'
+                          }`}
+                        >
+                          {cls === 'Class 6'
+                            ? 'Six (6)'
+                            : cls === 'Class 7'
+                            ? 'Seven (7)'
+                            : 'Eight (8)'}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="font-bn text-[11px] text-[#64748B]">
+                    SSC এর নিচের পেইড পরীক্ষায় অংশ নিতে অ্যাডমিশন রোল নম্বর বাধ্যতামূলক হবে।
+                  </p>
+                </div>
+              )}
             </div>
 
             {formError && (
@@ -509,8 +571,9 @@ export function AdmissionSection({
                   Admission Form
                 </h3>
                 <p className="mt-1 text-sm text-[#475569]">
-                  {verifiedReg.studentName} · {activeProgram.title} ·{' '}
-                  {selectedSubjects.join(', ')}
+                  {verifiedReg.studentName} · {activeProgram.title}
+                  {programId === 'below_ssc' && belowSscClass ? ` — ${belowSscClass}` : ''}
+                  {selectedSubjects.length > 0 ? ` · ${selectedSubjects.join(', ')}` : ''}
                 </p>
               </div>
               <button
