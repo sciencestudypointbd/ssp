@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { OfficialNoticeDocument } from './OfficialNoticeDocument';
 import { PdfViewerBlock } from './PdfViewerBlock';
 import { cleanBdPhone, isValidBdPhone } from '../lib/firebaseService';
 import {
@@ -84,7 +85,7 @@ function ModalShell({
             <X className="h-5 w-5" />
           </button>
         </div>
-        <div className="overflow-y-auto px-6 py-6">{children}</div>
+        <div className="overflow-y-auto ssp-thin-scroll px-6 py-6">{children}</div>
       </div>
     </div>
   );
@@ -256,62 +257,87 @@ export function CourseDetailModal({
   );
 }
 
-/* ---------- 2. Notice Detail Modal (supports PDF Notices & Pin indicator) ---------- */
+/* ---------- 2. Notice Detail Modal (Official Letterhead, Single Heading & Signature) ---------- */
 export function NoticeDetailModal({
   notice,
+  officialSignatureUrl,
   onClose,
 }: {
   notice: NoticeItem;
+  officialSignatureUrl?: string;
   onClose: () => void;
 }) {
   const hasPdf = Boolean(notice.pdfData || notice.pdfUrl);
 
+  useEffect(() => {
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    document.body.style.overflow = 'hidden';
+    window.addEventListener('keydown', handleKey);
+    return () => {
+      document.body.style.overflow = '';
+      window.removeEventListener('keydown', handleKey);
+    };
+  }, [onClose]);
+
+  const heading = notice.bnTitle?.trim() || notice.title;
+
   return (
-    <ModalShell
-      title={notice.title}
-      subtitle={`${notice.category} · ${notice.date} · ${notice.author}`}
-      onClose={onClose}
-      maxWidth={hasPdf ? 'max-w-4xl' : 'max-w-2xl'}
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B1220]/60 p-4 backdrop-blur-xs"
+      role="dialog"
+      aria-modal="true"
+      aria-label={heading}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
-      <div className="space-y-5">
-        <div className="flex flex-wrap items-center gap-2">
-          {notice.pinned && (
-            <span className="inline-flex items-center gap-1 rounded bg-[#FDF6E7] border border-[#D99A26]/40 px-2 py-0.5 text-[11px] font-semibold text-[#A66E12]">
-              <Pin className="h-3 w-3 fill-[#D99A26]" />
-              Pinned Notice
-            </span>
-          )}
-          <p className="font-bn text-base font-semibold text-[#A66E12]">
-            {notice.bnTitle}
-          </p>
+      <div
+        className={`relative w-full ${
+          hasPdf ? 'max-w-4xl' : 'max-w-2xl'
+        } max-h-[90vh] flex flex-col rounded-xl bg-white shadow-2xl border border-[#E2E6EC] overflow-hidden`}
+      >
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close modal"
+          className="absolute right-4 top-4 z-10 flex h-8 w-8 items-center justify-center rounded-md text-[#475569] hover:bg-[#F1F5F9] hover:text-[#0B1220] transition-colors"
+        >
+          <X className="h-4.5 w-4.5" />
+        </button>
+
+        <div className="overflow-y-auto ssp-thin-scroll px-6 py-6 sm:px-8 sm:py-7">
+          <OfficialNoticeDocument
+            heading={heading}
+            date={notice.date}
+            body={notice.contentBn}
+            pinned={notice.pinned}
+            officialSignatureUrl={officialSignatureUrl}
+            attachment={
+              hasPdf ? (
+                <PdfViewerBlock
+                  pdfUrl={notice.pdfUrl}
+                  pdfData={notice.pdfData}
+                  pdfName={notice.pdfName || `${notice.title}.pdf`}
+                  title={notice.title}
+                />
+              ) : undefined
+            }
+          />
         </div>
 
-        {notice.contentBn && (
-          <p className="font-bn text-[15px] leading-[1.8] text-[#0F172A] whitespace-pre-line">
-            {notice.contentBn}
-          </p>
-        )}
-
-        {hasPdf && (
-          <PdfViewerBlock
-            pdfUrl={notice.pdfUrl}
-            pdfData={notice.pdfData}
-            pdfName={notice.pdfName || `${notice.title}.pdf`}
-            title={notice.title}
-          />
-        )}
-
-        <div className="border-t border-[#E2E6EC] pt-4 flex justify-end">
+        <div className="border-t border-[#E2E6EC] bg-[#F8F9FB]/70 px-6 py-3 flex justify-end shrink-0">
           <button
             type="button"
             onClick={onClose}
-            className="rounded-md bg-[#0B1220] px-4 py-2 text-sm font-medium text-white hover:bg-[#1E293B]"
+            className="rounded-md bg-[#0B1220] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#1E293B]"
           >
             Close
           </button>
         </div>
       </div>
-    </ModalShell>
+    </div>
   );
 }
 
