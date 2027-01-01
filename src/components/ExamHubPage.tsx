@@ -36,6 +36,7 @@ import {
   submitExamAttempt,
   verifyAdmissionRollForPaidExam,
 } from '../lib/platformService';
+import { PaidExamFlowAnimation } from './PaidExamFlowAnimation';
 import { PaymentModal } from './PaymentModal';
 
 interface ExamHubPageProps {
@@ -716,16 +717,23 @@ export function ExamHubPage({
   return (
     <div className="pb-16">
       <section className="border-b border-[#E2E6EC] bg-white physics-grid">
-        <div className="mx-auto max-w-[1440px] px-4 py-12 sm:px-6 lg:px-8 lg:py-16">
-          <p className="text-xs font-medium tracking-wide text-[#A66E12]">
-            Exam Hub · MCQ &amp; CQ · {SITE_INFO.shortName}
-          </p>
-          <h1 className="mt-2 font-display text-4xl sm:text-5xl font-semibold tracking-tight text-[#0B1220]">
-            Online Exam Hub
-          </h1>
-          <p className="mt-3 font-bn text-base leading-relaxed text-[#475569] max-w-2xl">
-            ফ্রি পরীক্ষায় কেবল রেজিস্ট্রেশন নম্বর দিয়েই অংশ নেওয়া যাবে। পেইড পরীক্ষার ক্ষেত্রে শ্রেণি ও বিষয় নির্বাচন করে পেমেন্ট অনুমোদিত হওয়ার পর অ্যাডমিশন রোল দিয়ে পরীক্ষা শুরু করতে হবে।
-          </p>
+        <div className="mx-auto max-w-[1440px] px-4 py-10 sm:px-6 lg:px-8 lg:py-12">
+          <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 lg:items-center lg:gap-10">
+            <div className="lg:col-span-5">
+              <p className="text-xs font-medium tracking-wide text-[#A66E12]">
+                Exam Hub · MCQ &amp; CQ · {SITE_INFO.shortName}
+              </p>
+              <h1 className="mt-2 font-display text-4xl sm:text-5xl font-semibold tracking-tight text-[#0B1220] text-balance">
+                Online Exam Hub
+              </h1>
+              <p className="mt-3 font-bn text-base leading-relaxed text-[#475569] max-w-xl">
+                ফ্রি পরীক্ষায় কেবল রেজিস্ট্রেশন নম্বর দিয়েই অংশ নেওয়া যাবে। পেইড পরীক্ষার ক্ষেত্রে শ্রেণি ও বিষয় নির্বাচন করে পেমেন্ট অনুমোদিত হওয়ার পর অ্যাডমিশন রোল দিয়ে পরীক্ষা শুরু করতে হবে।
+              </p>
+            </div>
+            <div className="lg:col-span-7">
+              <PaidExamFlowAnimation />
+            </div>
+          </div>
         </div>
       </section>
 
