@@ -8,8 +8,10 @@ import {
   CreditCard,
   Download,
   FileText,
+  Hash,
   Loader2,
   Lock,
+  MapPin,
   Pencil,
   Pin,
   Printer,
@@ -23,6 +25,7 @@ import {
 import { ChangeEvent, FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   SCHOLARSHIP_CLASSES,
+  SCHOLARSHIP_TYPES,
   ScholarshipClass,
   ScholarshipClassFee,
   ScholarshipNotice,
@@ -33,6 +36,7 @@ import {
   ScholarshipWinner,
 } from '../data/siteData';
 import {
+  batchAssignRollsAndCenterByAdmin,
   DEFAULT_SCHOLARSHIP_FEES,
   deleteScholarshipNoticeByAdmin,
   deleteScholarshipPaymentByAdmin,
@@ -56,7 +60,31 @@ import {
   updateScholarshipStudentByAdmin,
   updateSchoolByAdmin,
 } from '../lib/scholarshipService';
+import {
+  PrintableScholarshipCertificate,
+  UnifiedScholarshipCertificateData,
+} from './AdminPrintViews';
 import { PrintableScholarshipAdmitCards } from './ScholarshipAdmitCard';
+
+function parseRollTemplate(
+  raw: string
+): { prefix: string; startNum: number; padLen: number } | null {
+  const trimmed = raw.trim().toUpperCase();
+  const match = trimmed.match(/^(.*?)(\d+)$/);
+  if (!match) return null;
+  return {
+    prefix: match[1],
+    startNum: parseInt(match[2], 10),
+    padLen: match[2].length,
+  };
+}
+
+function formatSequentialRoll(
+  tpl: { prefix: string; startNum: number; padLen: number },
+  offset: number
+): string {
+  return `${tpl.prefix}${String(tpl.startNum + offset).padStart(tpl.padLen, '0')}`;
+}
 
 interface AdminScholarshipTabProps {
   signatureUrl?: string;
@@ -68,7 +96,7 @@ export function AdminScholarshipTab({
   flash,
 }: AdminScholarshipTabProps) {
   const [subTab, setSubTab] = useState<
-    'schools' | 'students' | 'payments' | 'fees' | 'winners' | 'notices'
+    'schools' | 'students' | 'rolls' | 'payments' | 'fees' | 'winners' | 'notices'
   >('schools');
   const [loading, setLoading] = useState(true);
 
@@ -104,16 +132,39 @@ export function AdminScholarshipTab({
   const [rejectReasonInput, setRejectReasonInput] = useState('');
   const [rejectingBusy, setRejectingBusy] = useState(false);
 
+  // Rolls & Centers sub-tab state
+  const [rollClass, setRollClass] = useState<ScholarshipClass>('Five');
+  const [schoolStartRolls, setSchoolStartRolls] = useState<Record<string, string>>({});
+  const [schoolCenters, setSchoolCenters] = useState<Record<string, string>>({});
+  const [assigningSchoolKey, setAssigningSchoolKey] = useState<string | null>(null);
+  const [lastRollSummary, setLastRollSummary] = useState<{
+    schoolName: string;
+    studentClass: ScholarshipClass;
+    startRoll: string;
+    endRoll: string;
+    nextRoll: string;
+    count: number;
+    center: string;
+  } | null>(null);
+  const [indRollDrafts, setIndRollDrafts] = useState<Record<string, string>>({});
+  const [indCenterDrafts, setIndCenterDrafts] = useState<Record<string, string>>({});
+  const [savingIndId, setSavingIndId] = useState<string | null>(null);
+
   // Winners / Results form
   const [editingWinnerId, setEditingWinnerId] = useState<string | null>(null);
   const [winRoll, setWinRoll] = useState('');
   const [winName, setWinName] = useState('');
   const [winClass, setWinClass] = useState<ScholarshipClass>('Five');
   const [winYear, setWinYear] = useState(String(new Date().getFullYear()));
-  const [winType, setWinType] = useState('ট্যালেন্টপুল');
+  const [winType, setWinType] = useState<string>(SCHOLARSHIP_TYPES[0]);
+  const [winCustomType, setWinCustomType] = useState('');
   const [winSchoolCode, setWinSchoolCode] = useState('');
   const [winSchoolName, setWinSchoolName] = useState('');
+  const [winNote, setWinNote] = useState('');
   const [savingWinner, setSavingWinner] = useState(false);
+  const [certPreview, setCertPreview] = useState<UnifiedScholarshipCertificateData | null>(
+    null
+  );
 
   // Notice form
   const [editingNoticeId, setEditingNoticeId] = useState<string | null>(null);
@@ -192,19 +243,102 @@ export function AdminScholarshipTab({
     }
   };
 
+  // Roll & Center grouping for selected class (Approved students only)
+  const approvedInRollClass = useMemo(
+    () =>
+      students.filter((s) => s.status === 'approved' && s.studentClass === rollClass),
+    [students, rollClass]
+  );
+
+  const rollClassSchoolGroups = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        key: string;
+        schoolName: string;
+        schoolCode: string;
+        students: ScholarshipStudent[];
+      }
+    >();
+    approvedInRollClass
+      .filter((s) => s.type === 'institutional')
+      .forEach((s) => {
+        const key = s.schoolUid || s.schoolCode || s.schoolName || 'unknown';
+        const existing = map.get(key);
+        if (existing) {
+          existing.students.push(s);
+        } else {
+          map.set(key, {
+            key,
+            schoolName: s.schoolName || 'Unnamed Institution',
+            schoolCode: s.schoolCode || '',
+            students: [s],
+          });
+        }
+      });
+    return Array.from(map.values())
+      .map((g) => ({
+        ...g,
+        students: [...g.students].sort((a, b) => (a.createdAtMs || 0) - (b.createdAtMs || 0)),
+      }))
+      .sort((a, b) => a.schoolName.localeCompare(b.schoolName));
+  }, [approvedInRollClass]);
+
+  const rollClassIndividuals = useMemo(
+    () =>
+      approvedInRollClass
+        .filter((s) => s.type === 'individual')
+        .sort((a, b) => (a.createdAtMs || 0) - (b.createdAtMs || 0)),
+    [approvedInRollClass]
+  );
+
+  // Auto-match Scholarship Student by Roll in Winners form
+  const matchedWinnerStudent = useMemo(() => {
+    const clean = winRoll.trim().toUpperCase();
+    if (!clean) return null;
+    return (
+      students.find((s) => s.rollNo && s.rollNo.trim().toUpperCase() === clean) || null
+    );
+  }, [students, winRoll]);
+
+  const handleWinRollChange = (raw: string) => {
+    const upper = raw.toUpperCase();
+    setWinRoll(upper);
+    const clean = upper.trim();
+    if (!clean) return;
+    const found = students.find(
+      (s) => s.rollNo && s.rollNo.trim().toUpperCase() === clean
+    );
+    if (found) {
+      setWinName(found.studentName);
+      setWinClass(found.studentClass);
+      setWinSchoolCode(found.schoolCode || '');
+      setWinSchoolName(found.schoolName || found.institutionName || '');
+    }
+  };
+
   const resetWinnerForm = () => {
     setEditingWinnerId(null);
     setWinRoll('');
     setWinName('');
     setWinClass('Five');
     setWinYear(String(new Date().getFullYear()));
-    setWinType('ট্যালেন্টপুল');
+    setWinType(SCHOLARSHIP_TYPES[0]);
+    setWinCustomType('');
     setWinSchoolCode('');
     setWinSchoolName('');
+    setWinNote('');
   };
+
+  const effectiveWinType =
+    winType === '__custom__' ? winCustomType.trim() : winType.trim();
 
   const handleWinnerSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (!effectiveWinType) {
+      flash('error', 'বৃত্তির ধরন নির্বাচন বা লিখুন।');
+      return;
+    }
     setSavingWinner(true);
     try {
       await saveScholarshipWinnerByAdmin(
@@ -213,9 +347,10 @@ export function AdminScholarshipTab({
           studentName: winName,
           studentClass: winClass,
           year: winYear,
-          scholarshipType: winType,
+          scholarshipType: effectiveWinType,
           schoolCode: winSchoolCode,
           schoolName: winSchoolName,
+          note: winNote,
         },
         editingWinnerId || undefined
       );
@@ -330,6 +465,11 @@ export function AdminScholarshipTab({
               id: 'students',
               label: `Students & Applicants (${students.filter((s) => s.status === 'pending').length}/${students.length})`,
               icon: Users,
+            },
+            {
+              id: 'rolls',
+              label: 'Rolls & Centers',
+              icon: Hash,
             },
             {
               id: 'payments',
@@ -1029,6 +1169,430 @@ export function AdminScholarshipTab({
             </div>
           )}
 
+          {/* ==================== 2B. ROLLS & EXAM CENTERS ==================== */}
+          {subTab === 'rolls' && (
+            <div className="space-y-5">
+              <div className="rounded-xl border border-[#E2E6EC] bg-white p-5 space-y-4">
+                <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#E2E6EC] pb-3">
+                  <div>
+                    <h2 className="font-display text-xl font-semibold text-[#0B192C]">
+                      Roll Number &amp; Exam Center Allocation
+                    </h2>
+                    <p className="font-bn text-xs text-[#64748B] mt-0.5">
+                      প্রথমে ক্লাস সিলেক্ট করুন। এরপর প্রতিটি স্কুলের জন্য <strong>শুরুর রোল</strong> ও <strong>পরীক্ষা কেন্দ্রের নাম</strong> দিয়ে সেভ করলেই ওই ক্লাসের সকল Approved শিক্ষার্থীর রোল অটোমেটিক বসে যাবে এবং শেষ রোল জানিয়ে দেওয়া হবে। ব্যক্তিগত শিক্ষার্থীদের রোল ও কেন্দ্র নিচে আলাদাভাবে হাতে সেভ করতে পারবেন।
+                    </p>
+                  </div>
+                </div>
+
+                {/* Class Selector Pills */}
+                <div className="flex flex-wrap gap-2">
+                  {SCHOLARSHIP_CLASSES.map((c) => {
+                    const count = students.filter(
+                      (s) => s.status === 'approved' && s.studentClass === c
+                    ).length;
+                    const active = rollClass === c;
+                    return (
+                      <button
+                        key={c}
+                        type="button"
+                        onClick={() => {
+                          setRollClass(c);
+                          setLastRollSummary(null);
+                        }}
+                        className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                          active
+                            ? 'border-[#0B192C] bg-[#0B192C] text-white'
+                            : 'border-[#CBD5E1] bg-[#F8F9FB] text-[#334155] hover:bg-[#EDF2F7]'
+                        }`}
+                      >
+                        Class {c}{' '}
+                        <span
+                          className={`ml-1 font-mono-num text-[10px] ${
+                            active ? 'text-[#F3D98B]' : 'text-[#64748B]'
+                          }`}
+                        >
+                          ({count})
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {lastRollSummary && (
+                  <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 flex flex-wrap items-center justify-between gap-2 font-bn text-xs text-emerald-950">
+                    <div className="flex items-center gap-2">
+                      <CheckCircle2 className="h-4 w-4 text-emerald-700 shrink-0" />
+                      <span>
+                        <strong>{lastRollSummary.schoolName}</strong> (Class{' '}
+                        {lastRollSummary.studentClass}):{' '}
+                        <strong className="font-mono-num">{lastRollSummary.startRoll}</strong>{' '}
+                        থেকে{' '}
+                        <strong className="font-mono-num">{lastRollSummary.endRoll}</strong>{' '}
+                        পর্যন্ত মোট <strong>{lastRollSummary.count}</strong> জন শিক্ষার্থীর রোল ও
+                        কেন্দ্র (<strong>{lastRollSummary.center}</strong>) সেভ হয়েছে।{' '}
+                        <span className="underline font-semibold">
+                          শেষ রোল: {lastRollSummary.endRoll}
+                        </span>{' '}
+                        · পরবর্তী স্কুলের জন্য প্রস্তাবিত শুরুর রোল:{' '}
+                        <strong className="font-mono-num">{lastRollSummary.nextRoll}</strong>
+                      </span>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* School-wise Auto Roll Assignment */}
+              <div className="rounded-xl border border-[#E2E6EC] bg-white overflow-hidden">
+                <div className="border-b border-[#E2E6EC] px-5 py-3.5 flex items-center justify-between">
+                  <h3 className="text-sm font-bold text-[#0B192C] flex items-center gap-2">
+                    <Building2 className="h-4 w-4 text-[#C59B27]" />
+                    Institutions in Class {rollClass} ({rollClassSchoolGroups.length})
+                  </h3>
+                  {lastRollSummary && (
+                    <span className="text-[11px] font-bn text-[#475569]">
+                      সর্বশেষ শেষ রোল:{' '}
+                      <strong className="font-mono-num text-[#0B192C]">
+                        {lastRollSummary.endRoll}
+                      </strong>
+                    </span>
+                  )}
+                </div>
+
+                {rollClassSchoolGroups.length === 0 ? (
+                  <div className="p-8 text-center font-bn text-sm text-[#64748B]">
+                    Class {rollClass}-এ কোনো প্রতিষ্ঠানের Approved শিক্ষার্থী পাওয়া যায়নি।
+                  </div>
+                ) : (
+                  <div className="divide-y divide-[#E2E6EC]">
+                    {rollClassSchoolGroups.map((group) => {
+                      const existingRolls = group.students
+                        .map((s) => s.rollNo)
+                        .filter(Boolean);
+                      const existingCenter =
+                        group.students.find((s) => s.examCenter)?.examCenter || '';
+                      const startVal =
+                        schoolStartRolls[group.key] ??
+                        (lastRollSummary?.nextRoll || '');
+                      const centerVal = schoolCenters[group.key] ?? existingCenter;
+                      const tpl = parseRollTemplate(startVal);
+                      const previewEnd =
+                        tpl && group.students.length > 0
+                          ? formatSequentialRoll(tpl, group.students.length - 1)
+                          : null;
+                      const isBusy = assigningSchoolKey === group.key;
+
+                      return (
+                        <div key={group.key} className="p-5 space-y-3">
+                          <div className="flex flex-wrap items-start justify-between gap-3">
+                            <div>
+                              <p className="text-sm font-bold text-[#0B192C]">
+                                {group.schoolName}{' '}
+                                {group.schoolCode && (
+                                  <span className="font-mono-num text-xs font-semibold text-[#8E6D15]">
+                                    ({group.schoolCode})
+                                  </span>
+                                )}
+                              </p>
+                              <p className="text-[11px] text-[#64748B] font-bn mt-0.5">
+                                Approved শিক্ষার্থী:{' '}
+                                <strong className="font-mono-num text-[#0B192C]">
+                                  {group.students.length}
+                                </strong>{' '}
+                                জন · রোল দেওয়া হয়েছে:{' '}
+                                <strong className="font-mono-num text-emerald-700">
+                                  {existingRolls.length}/{group.students.length}
+                                </strong>
+                                {existingRolls.length > 0 && (
+                                  <>
+                                    {' '}
+                                    (বর্তমান রেঞ্জ:{' '}
+                                    <span className="font-mono-num font-semibold text-[#0B192C]">
+                                      {existingRolls[0]} –{' '}
+                                      {existingRolls[existingRolls.length - 1]}
+                                    </span>
+                                    )
+                                  </>
+                                )}
+                                {existingCenter && (
+                                  <>
+                                    {' '}
+                                    · কেন্দ্র:{' '}
+                                    <strong className="text-[#0B192C]">
+                                      {existingCenter}
+                                    </strong>
+                                  </>
+                                )}
+                              </p>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPrintModal({
+                                  students: group.students,
+                                  title: `${group.schoolName} — Class ${rollClass} Admit Cards`,
+                                })
+                              }
+                              className="inline-flex items-center gap-1.5 rounded-md border border-[#C59B27] bg-[#FDF6E7] px-3 py-1.5 text-[11px] font-semibold text-[#0B192C] hover:bg-[#F9ECCB]"
+                            >
+                              <Printer className="h-3.5 w-3.5 text-[#A66E12]" />
+                              Print School Admits
+                            </button>
+                          </div>
+
+                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-12 items-end">
+                            <div className="sm:col-span-3">
+                              <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-[#64748B]">
+                                Starting Roll (শুরুর রোল) *
+                              </label>
+                              <input
+                                type="text"
+                                value={startVal}
+                                onChange={(e) =>
+                                  setSchoolStartRolls((prev) => ({
+                                    ...prev,
+                                    [group.key]: e.target.value.toUpperCase(),
+                                  }))
+                                }
+                                placeholder="e.g. 1001"
+                                className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 font-mono-num text-xs font-semibold uppercase"
+                              />
+                              {previewEnd && (
+                                <p className="mt-1 font-bn text-[10px] text-[#475569]">
+                                  শেষ রোল হবে:{' '}
+                                  <strong className="font-mono-num text-[#0B192C]">
+                                    {previewEnd}
+                                  </strong>
+                                </p>
+                              )}
+                            </div>
+
+                            <div className="sm:col-span-6">
+                              <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-[#64748B]">
+                                Exam Center Name (পরীক্ষা কেন্দ্রের নাম) *
+                              </label>
+                              <div className="relative">
+                                <MapPin className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#8E6D15]" />
+                                <input
+                                  type="text"
+                                  value={centerVal}
+                                  onChange={(e) =>
+                                    setSchoolCenters((prev) => ({
+                                      ...prev,
+                                      [group.key]: e.target.value,
+                                    }))
+                                  }
+                                  placeholder="e.g. Science Study Point Main Campus, Kurigram"
+                                  className="w-full rounded-md border border-[#CBD5E1] pl-8 pr-3 py-2 text-xs"
+                                />
+                              </div>
+                            </div>
+
+                            <div className="sm:col-span-3">
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={async () => {
+                                  const parsed = parseRollTemplate(startVal);
+                                  if (!parsed) {
+                                    flash(
+                                      'error',
+                                      'সঠিক শুরুর রোল দিন (শেষে সংখ্যা থাকতে হবে, যেমন 1001 বা SSP101)।'
+                                    );
+                                    return;
+                                  }
+                                  if (!centerVal.trim()) {
+                                    flash('error', 'পরীক্ষা কেন্দ্রের নাম লিখুন।');
+                                    return;
+                                  }
+                                  setAssigningSchoolKey(group.key);
+                                  try {
+                                    const assignments = group.students.map((st, idx) => ({
+                                      studentId: st.id,
+                                      rollNo: formatSequentialRoll(parsed, idx),
+                                      examCenter: centerVal.trim(),
+                                    }));
+                                    await batchAssignRollsAndCenterByAdmin(assignments);
+                                    const startRoll = assignments[0].rollNo;
+                                    const endRoll =
+                                      assignments[assignments.length - 1].rollNo;
+                                    const nextRoll = formatSequentialRoll(
+                                      parsed,
+                                      assignments.length
+                                    );
+                                    setLastRollSummary({
+                                      schoolName: group.schoolName,
+                                      studentClass: rollClass,
+                                      startRoll,
+                                      endRoll,
+                                      nextRoll,
+                                      count: assignments.length,
+                                      center: centerVal.trim(),
+                                    });
+                                    await loadAll();
+                                    flash(
+                                      'success',
+                                      `${group.schoolName}: ${startRoll} থেকে ${endRoll} পর্যন্ত ${assignments.length} জন শিক্ষার্থীর রোল ও কেন্দ্র সেভ হয়েছে। শেষ রোল: ${endRoll}`
+                                    );
+                                  } catch (err) {
+                                    flash(
+                                      'error',
+                                      err instanceof Error
+                                        ? err.message
+                                        : 'রোল অ্যাসাইন করা যায়নি।'
+                                    );
+                                  } finally {
+                                    setAssigningSchoolKey(null);
+                                  }
+                                }}
+                                className="inline-flex w-full items-center justify-center gap-1.5 rounded-md bg-[#0B192C] px-4 py-2 text-xs font-semibold text-white hover:bg-[#132947] disabled:opacity-60"
+                              >
+                                {isBusy ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                ) : (
+                                  <Save className="h-3.5 w-3.5 text-[#C59B27]" />
+                                )}
+                                {isBusy ? 'Saving...' : 'Assign & Save'}
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Individual Approved Students (Manual Roll & Center Entry) */}
+              <div className="rounded-xl border border-[#E2E6EC] bg-white overflow-hidden">
+                <div className="border-b border-[#E2E6EC] px-5 py-3.5">
+                  <h3 className="text-sm font-bold text-[#0B192C] flex items-center gap-2">
+                    <Users className="h-4 w-4 text-[#C59B27]" />
+                    Individual Approved Candidates — Class {rollClass} ({rollClassIndividuals.length})
+                  </h3>
+                  <p className="font-bn text-[11px] text-[#64748B]">
+                    ব্যক্তিগত শিক্ষার্থীদের ক্ষেত্রে অ্যাডমিন হাতে রোল নম্বর ও পরীক্ষা কেন্দ্রের নাম লিখে সেভ করবেন।
+                  </p>
+                </div>
+
+                {rollClassIndividuals.length === 0 ? (
+                  <div className="p-8 text-center font-bn text-sm text-[#64748B]">
+                    Class {rollClass}-এ কোনো ব্যক্তিগত Approved শিক্ষার্থী নেই।
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="border-b border-[#E2E6EC] bg-[#F8F9FB] text-[10px] uppercase tracking-wider text-[#64748B]">
+                        <tr>
+                          <th className="px-4 py-3">Candidate</th>
+                          <th className="px-3 py-3">Roll No</th>
+                          <th className="px-3 py-3">Exam Center</th>
+                          <th className="px-4 py-3 text-right">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#E2E6EC]">
+                        {rollClassIndividuals.map((st) => {
+                          const rVal = indRollDrafts[st.id] ?? st.rollNo ?? '';
+                          const cVal = indCenterDrafts[st.id] ?? st.examCenter ?? '';
+                          const saving = savingIndId === st.id;
+                          return (
+                            <tr key={st.id}>
+                              <td className="px-4 py-3">
+                                <p className="font-semibold text-[#0B192C]">
+                                  {st.studentName}
+                                </p>
+                                <p className="text-[10px] text-[#64748B]">
+                                  {st.institutionName || 'Individual'} ·{' '}
+                                  <span className="font-mono-num">{st.phone}</span>
+                                </p>
+                              </td>
+                              <td className="px-3 py-3">
+                                <input
+                                  type="text"
+                                  value={rVal}
+                                  onChange={(e) =>
+                                    setIndRollDrafts((prev) => ({
+                                      ...prev,
+                                      [st.id]: e.target.value.toUpperCase(),
+                                    }))
+                                  }
+                                  placeholder="Roll No"
+                                  className="w-28 rounded border border-[#CBD5E1] px-2.5 py-1.5 font-mono-num text-xs font-semibold uppercase"
+                                />
+                              </td>
+                              <td className="px-3 py-3">
+                                <input
+                                  type="text"
+                                  value={cVal}
+                                  onChange={(e) =>
+                                    setIndCenterDrafts((prev) => ({
+                                      ...prev,
+                                      [st.id]: e.target.value,
+                                    }))
+                                  }
+                                  placeholder="Exam Center Name"
+                                  className="w-full min-w-[200px] rounded border border-[#CBD5E1] px-2.5 py-1.5 text-xs"
+                                />
+                              </td>
+                              <td className="px-4 py-3 text-right">
+                                <div className="inline-flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    disabled={saving}
+                                    onClick={async () => {
+                                      setSavingIndId(st.id);
+                                      try {
+                                        await updateScholarshipStudentByAdmin(st.id, {
+                                          rollNo: rVal.trim().toUpperCase(),
+                                          examCenter: cVal.trim(),
+                                        });
+                                        await loadAll();
+                                        flash(
+                                          'success',
+                                          `${st.studentName}-এর রোল ও কেন্দ্র সেভ হয়েছে।`
+                                        );
+                                      } catch (err) {
+                                        flash(
+                                          'error',
+                                          err instanceof Error
+                                            ? err.message
+                                            : 'সেভ করা যায়নি।'
+                                        );
+                                      } finally {
+                                        setSavingIndId(null);
+                                      }
+                                    }}
+                                    className="inline-flex items-center gap-1 rounded bg-[#0B192C] px-3 py-1.5 text-[11px] font-semibold text-white disabled:opacity-60"
+                                  >
+                                    <Save className="h-3 w-3 text-[#C59B27]" />
+                                    {saving ? '...' : 'Save'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    title="Print Admit Card"
+                                    onClick={() =>
+                                      setPrintModal({
+                                        students: [st],
+                                        title: `Admit Card — ${st.studentName} (${st.rollNo || 'PENDING'})`,
+                                      })
+                                    }
+                                    className="rounded border border-[#C59B27] bg-[#FDF6E7] p-1.5 text-[#A66E12]"
+                                  >
+                                    <Printer className="h-3.5 w-3.5" />
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* ==================== 4B. SCHOLARSHIP WINNERS / RESULTS ==================== */}
           {subTab === 'winners' && (
             <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
@@ -1060,14 +1624,14 @@ export function AdminScholarshipTab({
                       type="text"
                       required
                       value={winRoll}
-                      onChange={(e) => setWinRoll(e.target.value.toUpperCase())}
-                      placeholder="e.g. 50012"
+                      onChange={(e) => handleWinRollChange(e.target.value)}
+                      placeholder="e.g. 1001"
                       className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 font-mono-num text-sm uppercase"
                     />
                   </div>
                   <div>
                     <label className="mb-1 block text-xs font-medium text-[#0B192C]">
-                      Exam Year / Batch *
+                      Exam Year / Session *
                     </label>
                     <input
                       type="text"
@@ -1080,6 +1644,46 @@ export function AdminScholarshipTab({
                   </div>
                 </div>
 
+                {/* Auto-Lookup Match Banner + Automatic Certificate Button */}
+                {matchedWinnerStudent && (
+                  <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-[11px] font-bn text-emerald-950">
+                      <p className="font-bold">
+                        ✓ পাওয়া গেছে: {matchedWinnerStudent.studentName}
+                      </p>
+                      <p className="text-emerald-800">
+                        Class {matchedWinnerStudent.studentClass} ·{' '}
+                        {matchedWinnerStudent.schoolName ||
+                          matchedWinnerStudent.institutionName ||
+                          'Individual'}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCertPreview({
+                          rollNo: winRoll.trim().toUpperCase(),
+                          studentName: winName.trim() || matchedWinnerStudent.studentName,
+                          classOrBatchLabel: `Class ${winClass}`,
+                          institution:
+                            winSchoolName.trim() ||
+                            matchedWinnerStudent.schoolName ||
+                            matchedWinnerStudent.institutionName ||
+                            '',
+                          scholarshipType: effectiveWinType || SCHOLARSHIP_TYPES[0],
+                          year: winYear.trim() || String(new Date().getFullYear()),
+                          note: winNote.trim() || undefined,
+                          sourceLabel: 'Annual Scholarship Examination',
+                        })
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-md bg-[#0B192C] px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-[#132947]"
+                    >
+                      <Award className="h-3.5 w-3.5 text-[#C59B27]" />
+                      Certificate তৈরি করুন
+                    </button>
+                  </div>
+                )}
+
                 <div>
                   <label className="mb-1 block text-xs font-medium text-[#0B192C]">
                     Student Name *
@@ -1089,12 +1693,12 @@ export function AdminScholarshipTab({
                     required
                     value={winName}
                     onChange={(e) => setWinName(e.target.value)}
-                    placeholder="e.g. Nazmul Rana"
+                    placeholder="Auto-filled from Roll or enter manually"
                     className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 text-sm"
                   />
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
                     <label className="mb-1 block text-xs font-medium text-[#0B192C]">
                       Class *
@@ -1115,16 +1719,36 @@ export function AdminScholarshipTab({
                     <label className="mb-1 block text-xs font-medium text-[#0B192C]">
                       Scholarship Type *
                     </label>
+                    <select
+                      value={winType}
+                      onChange={(e) => setWinType(e.target.value)}
+                      className="w-full rounded-md border border-[#CBD5E1] bg-white px-3 py-2 text-xs font-medium"
+                    >
+                      {SCHOLARSHIP_TYPES.map((t) => (
+                        <option key={t} value={t}>
+                          {t}
+                        </option>
+                      ))}
+                      <option value="__custom__">Custom / Other...</option>
+                    </select>
+                  </div>
+                </div>
+
+                {winType === '__custom__' && (
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-[#0B192C]">
+                      Custom Scholarship Type *
+                    </label>
                     <input
                       type="text"
                       required
-                      value={winType}
-                      onChange={(e) => setWinType(e.target.value)}
-                      placeholder="ট্যালেন্টপুল / সাধারণ গ্রেড"
-                      className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 font-bn text-sm"
+                      value={winCustomType}
+                      onChange={(e) => setWinCustomType(e.target.value)}
+                      placeholder="e.g. Special Merit Award"
+                      className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 text-sm"
                     />
                   </div>
-                </div>
+                )}
 
                 <div className="grid grid-cols-2 gap-3">
                   <div>
@@ -1153,13 +1777,53 @@ export function AdminScholarshipTab({
                   </div>
                 </div>
 
-                <button
-                  type="submit"
-                  disabled={savingWinner}
-                  className="w-full rounded-md bg-[#0B192C] px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
-                >
-                  {savingWinner ? 'Saving...' : editingWinnerId ? 'Update Winner' : 'Save Winner'}
-                </button>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[#0B192C]">
+                    Certificate Note / Stipend Info (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={winNote}
+                    onChange={(e) => setWinNote(e.target.value)}
+                    placeholder="e.g. 1st Position · Medal & Stipend"
+                    className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 text-xs"
+                  />
+                </div>
+
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <button
+                    type="submit"
+                    disabled={savingWinner}
+                    className="flex-1 rounded-md bg-[#0B192C] px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
+                  >
+                    {savingWinner
+                      ? 'Saving...'
+                      : editingWinnerId
+                      ? 'Update Winner'
+                      : 'Save Winner'}
+                  </button>
+                  {winRoll.trim() && winName.trim() && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCertPreview({
+                          rollNo: winRoll.trim().toUpperCase(),
+                          studentName: winName.trim(),
+                          classOrBatchLabel: `Class ${winClass}`,
+                          institution: winSchoolName.trim() || undefined,
+                          scholarshipType: effectiveWinType || SCHOLARSHIP_TYPES[0],
+                          year: winYear.trim() || String(new Date().getFullYear()),
+                          note: winNote.trim() || undefined,
+                          sourceLabel: 'Annual Scholarship Examination',
+                        })
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-md border border-[#C59B27] bg-[#FDF6E7] px-3.5 py-2.5 text-xs font-bold text-[#0B192C] hover:bg-[#F9ECCB]"
+                    >
+                      <Award className="h-4 w-4 text-[#A66E12]" />
+                      Certificate
+                    </button>
+                  )}
+                </div>
               </form>
 
               <div className="lg:col-span-7 rounded-xl border border-[#E2E6EC] bg-white overflow-hidden">
@@ -1168,7 +1832,7 @@ export function AdminScholarshipTab({
                     Published Scholarship Winners ({winners.length})
                   </h2>
                   <p className="font-bn text-xs text-[#64748B]">
-                    এখানে যুক্ত রোল নম্বরগুলো Check Scholarship Result ও প্রতিষ্ঠানের Scholarship ট্যাবে স্বয়ংক্রিয়ভাবে দেখাবে।
+                    এখানে যুক্ত রোল নম্বরগুলো Check Scholarship Result ও প্রতিষ্ঠানের Scholarship ট্যাবে স্বয়ংক্রিয়ভাবে দেখাবে এবং এক ক্লিকে ইউনিফাইড সার্টিফিকেট প্রিন্ট করা যাবে।
                   </p>
                 </div>
                 {winners.length === 0 ? (
@@ -1183,7 +1847,7 @@ export function AdminScholarshipTab({
                           <th className="px-4 py-3">Roll</th>
                           <th className="px-3 py-3">Student</th>
                           <th className="px-3 py-3">Class / Year</th>
-                          <th className="px-3 py-3">Type</th>
+                          <th className="px-3 py-3">Scholarship Type</th>
                           <th className="px-4 py-3 text-right">Actions</th>
                         </tr>
                       </thead>
@@ -1202,15 +1866,36 @@ export function AdminScholarshipTab({
                               )}
                             </td>
                             <td className="px-3 py-3">
-                              Class {w.studentClass} · <span className="font-mono-num">{w.year}</span>
+                              Class {w.studentClass} ·{' '}
+                              <span className="font-mono-num">{w.year}</span>
                             </td>
                             <td className="px-3 py-3">
-                              <span className="rounded bg-emerald-50 border border-emerald-200 px-2 py-0.5 font-bn text-[10px] font-bold text-emerald-800">
+                              <span className="inline-block rounded bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
                                 {w.scholarshipType}
                               </span>
                             </td>
                             <td className="px-4 py-3 text-right">
                               <div className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  title="Generate Scholarship Certificate"
+                                  onClick={() =>
+                                    setCertPreview({
+                                      rollNo: w.rollNo,
+                                      studentName: w.studentName,
+                                      classOrBatchLabel: `Class ${w.studentClass}`,
+                                      institution: w.schoolName || undefined,
+                                      scholarshipType: w.scholarshipType,
+                                      year: w.year,
+                                      issueDate: w.issuedAt || undefined,
+                                      note: w.note || undefined,
+                                      sourceLabel: 'Annual Scholarship Examination',
+                                    })
+                                  }
+                                  className="rounded border border-[#C59B27] bg-[#FDF6E7] p-1 text-[#A66E12] hover:bg-[#F9ECCB]"
+                                >
+                                  <Award className="h-3.5 w-3.5" />
+                                </button>
                                 <button
                                   type="button"
                                   onClick={() => {
@@ -1219,9 +1904,20 @@ export function AdminScholarshipTab({
                                     setWinName(w.studentName);
                                     setWinClass(w.studentClass);
                                     setWinYear(w.year);
-                                    setWinType(w.scholarshipType);
+                                    if (
+                                      (SCHOLARSHIP_TYPES as readonly string[]).includes(
+                                        w.scholarshipType
+                                      )
+                                    ) {
+                                      setWinType(w.scholarshipType);
+                                      setWinCustomType('');
+                                    } else {
+                                      setWinType('__custom__');
+                                      setWinCustomType(w.scholarshipType);
+                                    }
                                     setWinSchoolCode(w.schoolCode || '');
                                     setWinSchoolName(w.schoolName || '');
+                                    setWinNote(w.note || '');
                                   }}
                                   className="rounded border border-[#CBD5E1] p-1"
                                 >
@@ -1546,6 +2242,14 @@ export function AdminScholarshipTab({
           signatureUrl={signatureUrl}
           examDate={settings.examDate}
           onClose={() => setPrintModal(null)}
+        />
+      )}
+
+      {certPreview && (
+        <PrintableScholarshipCertificate
+          data={certPreview}
+          signatureUrl={signatureUrl}
+          onClose={() => setCertPreview(null)}
         />
       )}
     </div>
