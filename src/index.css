@@ -193,6 +193,11 @@
     margin: 10mm;
   }
 
+  @page attendance {
+    size: A4 portrait;
+    margin: 10mm;
+  }
+
   * {
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
@@ -288,6 +293,16 @@
   }
   body.ssp-printing-portal > .print-admit-portal {
     page: admit;
+  }
+  body.ssp-printing-portal > .print-attendance-portal {
+    page: attendance;
+  }
+  .attendance-print-table thead {
+    display: table-header-group;
+  }
+  .attendance-print-row {
+    break-inside: avoid;
+    page-break-inside: avoid;
   }
   body.ssp-printing-portal > .print-admission-portal {
     page: admission;
