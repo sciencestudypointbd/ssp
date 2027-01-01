@@ -72,6 +72,7 @@ import {
   compareRollSerial,
   PrintableScholarshipAttendanceSheet,
 } from './ScholarshipAttendanceSheet';
+import { PrintableScholarshipSummarySheet } from './ScholarshipSummarySheet';
 
 function parseRollTemplate(
   raw: string
@@ -169,6 +170,7 @@ export function AdminScholarshipTab({
     centerLabel: string;
     classLabel: string;
   } | null>(null);
+  const [summaryModalOpen, setSummaryModalOpen] = useState(false);
 
   // Winners / Results form
   const [editingWinnerId, setEditingWinnerId] = useState<string | null>(null);
@@ -935,7 +937,7 @@ export function AdminScholarshipTab({
           {/* ==================== 2. STUDENTS & INDIVIDUAL APPLICANTS ==================== */}
           {subTab === 'students' && (
             <div className="rounded-xl border border-[#E2E6EC] bg-white overflow-hidden">
-              <div className="border-b border-[#E2E6EC] p-5 flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+              <div className="border-b border-[#E2E6EC] p-5 flex flex-col gap-3 xl:flex-row xl:items-end xl:justify-between">
                 <div className="min-w-0">
                   <h2 className="font-display text-xl font-semibold text-[#0B192C]">
                     Scholarship Candidates ({filteredStudents.length})
@@ -944,7 +946,27 @@ export function AdminScholarshipTab({
                     রোল নম্বর দিয়ে Approve করুন। Approve হলে শিক্ষার্থী/প্রতিষ্ঠান অ্যাডমিট কার্ড ডাউনলোড করতে পারবে।
                   </p>
                 </div>
-                <div className="flex flex-wrap lg:flex-nowrap items-center gap-2 shrink-0">
+                <div className="flex flex-col items-start xl:items-end gap-2 shrink-0">
+                  {/* Institution & Class-wise Applicant Summary Download Bar */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 w-full rounded-lg border border-[#C59B27]/50 bg-[#FDFBF5] px-3 py-1.5">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <FileText className="h-3.5 w-3.5 text-[#A66E12] shrink-0" />
+                      <span className="font-bn text-[11px] font-medium text-[#334155] truncate">
+                        প্রতিষ্ঠান ও ক্লাস ভিত্তিক আবেদনকারীর সংখ্যা তালিকা
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={students.length === 0}
+                      onClick={() => setSummaryModalOpen(true)}
+                      className="inline-flex items-center gap-1.5 rounded-md bg-[#0B192C] px-3 py-1 text-[11px] font-semibold text-white hover:bg-[#132947] disabled:opacity-45 whitespace-nowrap shrink-0 transition-colors"
+                    >
+                      <Download className="h-3 w-3 text-[#C59B27]" />
+                      Institution Summary List ({students.length})
+                    </button>
+                  </div>
+
+                  <div className="flex flex-wrap lg:flex-nowrap items-center gap-2 shrink-0">
                   <select
                     aria-label="Filter by Type"
                     value={stuTypeFilter}
@@ -1013,6 +1035,7 @@ export function AdminScholarshipTab({
                     <Printer className="h-3.5 w-3.5 text-[#C59B27]" />
                     Print Admit Cards
                   </button>
+                </div>
                 </div>
               </div>
 
@@ -2767,6 +2790,16 @@ export function AdminScholarshipTab({
           examDate={settings.examDate}
           signatureUrl={controllerSignatureUrl}
           onClose={() => setAttendanceModal(null)}
+        />
+      )}
+
+      {summaryModalOpen && (
+        <PrintableScholarshipSummarySheet
+          students={students}
+          initialStatus={stuStatusFilter}
+          examDate={settings.examDate}
+          signatureUrl={controllerSignatureUrl}
+          onClose={() => setSummaryModalOpen(false)}
         />
       )}
 
