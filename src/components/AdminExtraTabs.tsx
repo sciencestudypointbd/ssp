@@ -2,6 +2,7 @@ import {
   AlertCircle,
   CheckCircle2,
   Clock,
+  Code2,
   Download,
   FileCheck2,
   FolderPlus,
@@ -21,6 +22,7 @@ import {
 } from 'lucide-react';
 import { FormEvent, useMemo, useState } from 'react';
 import { DEFAULT_DEMO_EXAM } from '../data/examDefaults';
+import { McqHtmlImportModal } from './McqHtmlImportModal';
 import {
   CqQuestion,
   ExamCategory,
@@ -436,6 +438,7 @@ export function AdminExamsTab({
   ]);
   const [savingExam, setSavingExam] = useState<'publish' | 'save' | null>(null);
   const [togglingExamId, setTogglingExamId] = useState<string | null>(null);
+  const [htmlImportOpen, setHtmlImportOpen] = useState(false);
 
   // CQ Grading Modal
   const [gradeTarget, setGradeTarget] = useState<ExamSubmission | null>(null);
@@ -863,29 +866,38 @@ export function AdminExamsTab({
             {/* Dynamic Question Builder */}
             {examType === 'MCQ' ? (
               <div className="space-y-3 border-t border-[#E2E6EC] pt-4">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <p className="text-xs font-semibold uppercase tracking-wide text-[#475569]">
                     MCQ Questions ({mcqList.length})
                   </p>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setMcqList((prev) => [
-                        ...prev,
-                        {
-                          id: `q-${Date.now()}-${prev.length}`,
-                          question: '',
-                          options: ['', '', '', ''],
-                          correctIndex: 0,
-                          marks: 1,
-                          explanation: '',
-                        },
-                      ])
-                    }
-                    className="inline-flex items-center gap-1 rounded border border-[#CBD5E1] bg-[#F8F9FB] px-2.5 py-1 text-xs font-semibold hover:bg-[#F1F5F9]"
-                  >
-                    <Plus className="h-3.5 w-3.5" /> Add MCQ
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setHtmlImportOpen(true)}
+                      className="inline-flex items-center gap-1 rounded border border-[#D99A26]/60 bg-[#FDF6E7] px-2.5 py-1 text-xs font-semibold text-[#92600A] hover:bg-[#FBEAC6]"
+                    >
+                      <Code2 className="h-3.5 w-3.5" /> Import HTML
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setMcqList((prev) => [
+                          ...prev,
+                          {
+                            id: `q-${Date.now()}-${prev.length}`,
+                            question: '',
+                            options: ['', '', '', ''],
+                            correctIndex: 0,
+                            marks: 1,
+                            explanation: '',
+                          },
+                        ])
+                      }
+                      className="inline-flex items-center gap-1 rounded border border-[#CBD5E1] bg-[#F8F9FB] px-2.5 py-1 text-xs font-semibold hover:bg-[#F1F5F9]"
+                    >
+                      <Plus className="h-3.5 w-3.5" /> Add MCQ
+                    </button>
+                  </div>
                 </div>
 
                 <div className="space-y-3 max-h-[460px] overflow-y-auto pr-1">
@@ -983,31 +995,6 @@ export function AdminExamsTab({
                             </div>
                           );
                         })}
-                      </div>
-                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-emerald-200 bg-emerald-50/50 px-3 py-1.5">
-                        <span className="font-bn text-[11px] font-semibold text-emerald-900">
-                          সঠিক উত্তর নির্বাচন করুন (Correct Answer):
-                        </span>
-                        <select
-                          value={q.correctIndex}
-                          onChange={(e) =>
-                            setMcqList((prev) =>
-                              prev.map((item) =>
-                                item.id === q.id
-                                  ? { ...item, correctIndex: Number(e.target.value) }
-                                  : item
-                              )
-                            )
-                          }
-                          className="rounded border border-emerald-300 bg-white px-2.5 py-1 text-xs font-semibold text-emerald-900 focus:outline-none"
-                        >
-                          {q.options.map((opt, oi) => (
-                            <option key={`${q.id}-sel-${oi}`} value={oi}>
-                              {String.fromCharCode(65 + oi)} — Option {oi + 1}
-                              {opt.trim() ? ` (${opt.trim().slice(0, 24)})` : ''}
-                            </option>
-                          ))}
-                        </select>
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
                         <input
@@ -1342,6 +1329,20 @@ export function AdminExamsTab({
               </div>
             );
           })()}
+
+          {htmlImportOpen && (
+            <McqHtmlImportModal
+              onImport={(imported, mode) => {
+                setMcqList((prev) => {
+                  if (mode === 'replace') return imported;
+                  const nonEmpty = prev.filter((item) => item.question.trim());
+                  return [...nonEmpty, ...imported];
+                });
+                flash('success', `HTML থেকে ${imported.length}টি MCQ প্রশ্ন যোগ হয়েছে।`);
+              }}
+              onClose={() => setHtmlImportOpen(false)}
+            />
+          )}
         </div>
       )}
 
