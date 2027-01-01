@@ -961,6 +961,7 @@ export async function saveScholarshipWinnerByAdmin(
     scholarshipType: payload.scholarshipType.trim(),
     schoolCode: (payload.schoolCode || '').trim().toUpperCase(),
     schoolName: (payload.schoolName || '').trim(),
+    ...(payload.photoBase64 !== undefined ? { photoBase64: payload.photoBase64 } : {}),
     note: (payload.note || '').trim(),
     issuedAt: payload.issuedAt || todayDisplay(),
     createdAtMs: Date.now(),
@@ -968,6 +969,14 @@ export async function saveScholarshipWinnerByAdmin(
 
   await setDoc(ref, saved, { merge: Boolean(existingId) });
   return saved;
+}
+
+export async function attachScholarshipWinnerPhoto(
+  id: string,
+  photoBase64: string
+): Promise<void> {
+  if (!id || !photoBase64) return;
+  await updateDoc(doc(db, SCH_COLLECTIONS.winners, id), { photoBase64 });
 }
 
 export async function deleteScholarshipWinnerByAdmin(id: string): Promise<void> {
@@ -1022,6 +1031,7 @@ export async function saveCourseScholarshipByAdmin(
     studentName: payload.studentName.trim(),
     institution: (payload.institution || '').trim(),
     phone: (payload.phone || '').trim(),
+    ...(payload.photoBase64 !== undefined ? { photoBase64: payload.photoBase64 } : {}),
     year: payload.year.trim() || String(new Date().getFullYear()),
     scholarshipType: payload.scholarshipType.trim(),
     note: (payload.note || '').trim(),
@@ -1031,6 +1041,14 @@ export async function saveCourseScholarshipByAdmin(
 
   await setDoc(ref, saved, { merge: Boolean(existingId) });
   return saved;
+}
+
+export async function attachCourseScholarshipPhoto(
+  id: string,
+  photoBase64: string
+): Promise<void> {
+  if (!id || !photoBase64) return;
+  await updateDoc(doc(db, SCH_COLLECTIONS.courseScholarships, id), { photoBase64 });
 }
 
 export async function deleteCourseScholarshipByAdmin(id: string): Promise<void> {
