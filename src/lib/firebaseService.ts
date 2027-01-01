@@ -979,7 +979,7 @@ export async function registerStudentWithTransaction(
 export async function verifyRegistrationFromFirestore(regNo: string): Promise<{
   found: boolean;
   registration?: SavedRegistration;
-  existingAdmission?: { status: 'Pending' | 'Confirmed'; rollNo: string };
+  existingAdmission?: { status: 'Pending' | 'Confirmed'; rollNo: string; subClass?: string };
 }> {
   const cleaned = regNo.trim().toUpperCase();
   if (!cleaned) return { found: false };
@@ -998,7 +998,9 @@ export async function verifyRegistrationFromFirestore(regNo: string): Promise<{
       subjects: Array.isArray(data.subjects) ? data.subjects : [],
     };
 
-    let existingAdmission: { status: 'Pending' | 'Confirmed'; rollNo: string } | undefined;
+    let existingAdmission:
+      | { status: 'Pending' | 'Confirmed'; rollNo: string; subClass?: string }
+      | undefined;
     try {
       const admSnap = await getDoc(doc(db, COLLECTIONS.admissions, cleaned));
       if (admSnap.exists()) {
@@ -1006,6 +1008,7 @@ export async function verifyRegistrationFromFirestore(regNo: string): Promise<{
         existingAdmission = {
           status: admData.status === 'Confirmed' ? 'Confirmed' : 'Pending',
           rollNo: String(admData.rollNo || 'PENDING'),
+          ...(admData.subClass ? { subClass: String(admData.subClass) } : {}),
         };
       }
     } catch {
