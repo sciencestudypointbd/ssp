@@ -25,6 +25,7 @@ import {
   Lock,
   LogOut,
   Pencil,
+  PenTool,
   Pin,
   PinOff,
   Plus,
@@ -105,7 +106,8 @@ type AdminTab =
   | 'exams'
   | 'presentations'
   | 'notes'
-  | 'notices';
+  | 'notices'
+  | 'signature';
 
 const NOTE_CATEGORIES: NoteCategory[] = [
   'Physics',
@@ -187,7 +189,13 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
   const [courses, setCourses] = useState<CourseItem[]>([]);
   const [hiddenCourseIds, setHiddenCourseIds] = useState<string[]>([]);
   const [adminSignatureBase64, setAdminSignatureBase64] = useState<string>('');
+  const [controllerSignatureBase64, setControllerSignatureBase64] = useState<string>('');
+  const [coordinatorSignatureBase64, setCoordinatorSignatureBase64] = useState<string>('');
+  const [directorSignatureBase64, setDirectorSignatureBase64] = useState<string>('');
   const [savingSignature, setSavingSignature] = useState(false);
+  const [savingControllerSignature, setSavingControllerSignature] = useState(false);
+  const [savingCoordSignature, setSavingCoordSignature] = useState(false);
+  const [savingDirSignature, setSavingDirSignature] = useState(false);
   const [builtinPresFilter, setBuiltinPresFilter] = useState<
     'All' | 'Physics' | 'Chemistry' | 'Biology' | 'Decks'
   >('All');
@@ -321,6 +329,9 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
       setHiddenNoteIds(siteConfig.hiddenNoteIds);
       setHiddenCourseIds(siteConfig.hiddenCourseIds || []);
       setAdminSignatureBase64(siteConfig.adminSignatureBase64 || '');
+      setControllerSignatureBase64(siteConfig.controllerSignatureBase64 || '');
+      setCoordinatorSignatureBase64(siteConfig.coordinatorSignatureBase64 || '');
+      setDirectorSignatureBase64(siteConfig.directorSignatureBase64 || '');
       setRegistrations(regList);
       setAdmissions(admList);
       setPayments(payList);
@@ -1248,6 +1259,7 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
               { id: 'presentations', label: 'Presentation', icon: FileCode2 },
               { id: 'notes', label: 'Notes & Suggestion', icon: BookOpen },
               { id: 'notices', label: 'Notices', icon: Bell },
+              { id: 'signature', label: 'Signature', icon: PenTool },
             ] as const
           ).map((tab) => {
             const Icon = tab.icon;
@@ -1313,98 +1325,6 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
         {/* ==================== TAB: STUDENT INFO -> ADMISSIONS ==================== */}
         {activeTab === 'student_info' && studentSubTab === 'admissions' && (
           <div className="space-y-4">
-            {/* Official Signature Upload Card (applies to Admission Form & Certificate) */}
-            <div className="rounded-xl border border-[#E2E6EC] bg-white p-4 sm:p-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex items-center gap-4 min-w-0">
-                <div className="h-14 w-36 shrink-0 rounded-lg border border-dashed border-[#CBD5E1] bg-[#F8F9FB] flex items-center justify-center overflow-hidden px-2">
-                  {adminSignatureBase64 ? (
-                    <img
-                      src={adminSignatureBase64}
-                      alt="Official signature preview"
-                      className="max-h-12 max-w-full object-contain"
-                    />
-                  ) : (
-                    <span className="text-[11px] text-[#94A3B8]">No signature</span>
-                  )}
-                </div>
-                <div className="min-w-0">
-                  <h3 className="text-sm font-semibold text-[#0B1220]">
-                    Official Signature (অ্যাডমিশন ফর্ম ও সার্টিফিকেট)
-                  </h3>
-                  <p className="font-bn text-xs text-[#64748B]">
-                    আপনার স্বাক্ষরের পরিষ্কার ছবি (PNG/JPG/WEBP, সর্বোচ্চ ৬০ KB) আপলোড করলে তা Admission Form ও Certificate দুটোতেই বসবে।
-                  </p>
-                </div>
-              </div>
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md bg-[#0B1220] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#1E293B]">
-                  {savingSignature ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Upload className="h-3.5 w-3.5 text-[#D99A26]" />
-                  )}
-                  {adminSignatureBase64 ? 'Change Signature' : 'Upload Signature'}
-                  <input
-                    type="file"
-                    accept="image/png,image/jpeg,image/webp"
-                    disabled={savingSignature}
-                    onChange={async (e: ChangeEvent<HTMLInputElement>) => {
-                      const file = e.target.files?.[0];
-                      e.target.value = '';
-                      if (!file) return;
-                      setSavingSignature(true);
-                      try {
-                        const result = await compressImageToMax60KB(file);
-                        await updateSiteConfigInFirestore({
-                          adminSignatureBase64: result.dataUrl,
-                        });
-                        setAdminSignatureBase64(result.dataUrl);
-                        flash(
-                          'success',
-                          'স্বাক্ষর সফলভাবে সংরক্ষণ করা হয়েছে! এখন Admission Form ও Certificate দুটোতেই দেখাবে।'
-                        );
-                      } catch (err) {
-                        flash(
-                          'error',
-                          err instanceof Error ? err.message : 'স্বাক্ষর আপলোড করা যায়নি।'
-                        );
-                      } finally {
-                        setSavingSignature(false);
-                      }
-                    }}
-                    className="sr-only"
-                  />
-                </label>
-                {adminSignatureBase64 && (
-                  <button
-                    type="button"
-                    disabled={savingSignature}
-                    onClick={async () => {
-                      setSavingSignature(true);
-                      try {
-                        await updateSiteConfigInFirestore({
-                          adminSignatureBase64: '',
-                        });
-                        setAdminSignatureBase64('');
-                        flash('success', 'স্বাক্ষর মুছে ফেলা হয়েছে।');
-                      } catch (err) {
-                        flash(
-                          'error',
-                          err instanceof Error ? err.message : 'স্বাক্ষর মোছা যায়নি।'
-                        );
-                      } finally {
-                        setSavingSignature(false);
-                      }
-                    }}
-                    className="inline-flex items-center gap-1 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-800 hover:bg-red-100"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    Remove
-                  </button>
-                )}
-              </div>
-            </div>
-
             <div className="rounded-xl border border-[#E2E6EC] bg-white overflow-hidden">
             <div className="border-b border-[#E2E6EC] p-5 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
               <div>
@@ -2867,7 +2787,9 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
             remoteCourses={courses}
             hiddenCourseIds={hiddenCourseIds}
             admissions={admissions}
-            signatureUrl={adminSignatureBase64}
+            signatureUrl=""
+            coordinatorSignatureUrl={coordinatorSignatureBase64}
+            directorSignatureUrl={directorSignatureBase64}
             onRefresh={loadAllData}
             onContentChanged={onContentChanged}
             flash={flash}
@@ -2877,9 +2799,395 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
         {/* ==================== TAB: SCHOLARSHIP (STANDALONE) ==================== */}
         {activeTab === 'scholarship' && (
           <AdminScholarshipTab
-            signatureUrl={adminSignatureBase64}
+            controllerSignatureUrl={controllerSignatureBase64}
+            coordinatorSignatureUrl={coordinatorSignatureBase64}
+            directorSignatureUrl={directorSignatureBase64}
             flash={flash}
           />
+        )}
+
+        {/* ==================== TAB: SIGNATURE (DEDICATED) ==================== */}
+        {activeTab === 'signature' && (
+          <div className="space-y-4">
+            <div className="rounded-xl border border-[#E2E6EC] bg-white p-5">
+              <h2 className="font-display text-2xl font-semibold text-[#0B1220]">
+                Signature Management
+              </h2>
+              <p className="font-bn text-xs text-[#64748B] mt-0.5">
+                পরিষ্কার স্বাক্ষরের ছবি (PNG/JPG/WEBP, সর্বোচ্চ ৬০ KB) আপলোড করুন। প্রতিটি স্বাক্ষর কেবল তার নির্ধারিত ডকুমেন্টে ব্যবহৃত হবে।
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+              {/* 1. Official Signature */}
+              <div className="rounded-xl border border-[#E2E6EC] bg-white p-5 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-center gap-4 min-w-0">
+                  <div className="h-16 w-36 shrink-0 rounded-lg border border-dashed border-[#CBD5E1] bg-[#F8F9FB] flex items-center justify-center overflow-hidden px-2">
+                    {adminSignatureBase64 ? (
+                      <img
+                        src={adminSignatureBase64}
+                        alt="Official signature preview"
+                        className="max-h-14 max-w-full object-contain"
+                      />
+                    ) : (
+                      <span className="text-[11px] text-[#94A3B8]">No signature</span>
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-semibold text-[#0B1220]">
+                      Official Signature
+                    </h3>
+                    <p className="font-bn text-xs text-[#64748B]">
+                      নোটিশসহ অন্যান্য অফিশিয়াল ডকুমেন্টে ব্যবহৃত হবে।
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md bg-[#0B1220] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#1E293B]">
+                    {savingSignature ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Upload className="h-3.5 w-3.5 text-[#D99A26]" />
+                    )}
+                    {adminSignatureBase64 ? 'Change' : 'Upload'}
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      disabled={savingSignature}
+                      onChange={async (e: ChangeEvent<HTMLInputElement>) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (!file) return;
+                        setSavingSignature(true);
+                        try {
+                          const result = await compressImageToMax60KB(file);
+                          await updateSiteConfigInFirestore({
+                            adminSignatureBase64: result.dataUrl,
+                          });
+                          setAdminSignatureBase64(result.dataUrl);
+                          flash('success', 'Official Signature সফলভাবে সংরক্ষণ করা হয়েছে!');
+                        } catch (err) {
+                          flash(
+                            'error',
+                            err instanceof Error ? err.message : 'স্বাক্ষর আপলোড করা যায়নি।'
+                          );
+                        } finally {
+                          setSavingSignature(false);
+                        }
+                      }}
+                      className="sr-only"
+                    />
+                  </label>
+                  {adminSignatureBase64 && (
+                    <button
+                      type="button"
+                      disabled={savingSignature}
+                      onClick={async () => {
+                        setSavingSignature(true);
+                        try {
+                          await updateSiteConfigInFirestore({
+                            adminSignatureBase64: '',
+                          });
+                          setAdminSignatureBase64('');
+                          flash('success', 'Official Signature মুছে ফেলা হয়েছে।');
+                        } catch (err) {
+                          flash(
+                            'error',
+                            err instanceof Error ? err.message : 'স্বাক্ষর মোছা যায়নি।'
+                          );
+                        } finally {
+                          setSavingSignature(false);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-800 hover:bg-red-100"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Remove
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* 2. Controller of Examinations · SSP */}
+              <div className="rounded-xl border border-[#E2E6EC] bg-white p-5 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-center gap-4 min-w-0">
+                  <div className="h-16 w-36 shrink-0 rounded-lg border border-dashed border-[#CBD5E1] bg-[#F8F9FB] flex items-center justify-center overflow-hidden px-2">
+                    {controllerSignatureBase64 ? (
+                      <img
+                        src={controllerSignatureBase64}
+                        alt="Controller of Examinations signature preview"
+                        className="max-h-14 max-w-full object-contain"
+                      />
+                    ) : (
+                      <span className="text-[11px] text-[#94A3B8]">No signature</span>
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-semibold text-[#0B1220]">
+                      Controller of Examinations · SSP
+                    </h3>
+                    <p className="font-bn text-xs text-[#64748B]">
+                      Admission Form ও Admit Card-এ ব্যবহৃত হবে।
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md bg-[#0B1220] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#1E293B]">
+                    {savingControllerSignature ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Upload className="h-3.5 w-3.5 text-[#D99A26]" />
+                    )}
+                    {controllerSignatureBase64 ? 'Change' : 'Upload'}
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      disabled={savingControllerSignature}
+                      onChange={async (e: ChangeEvent<HTMLInputElement>) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (!file) return;
+                        setSavingControllerSignature(true);
+                        try {
+                          const result = await compressImageToMax60KB(file);
+                          await updateSiteConfigInFirestore({
+                            controllerSignatureBase64: result.dataUrl,
+                          });
+                          setControllerSignatureBase64(result.dataUrl);
+                          flash(
+                            'success',
+                            'Controller of Examinations · SSP স্বাক্ষর সফলভাবে সংরক্ষণ করা হয়েছে!'
+                          );
+                        } catch (err) {
+                          flash(
+                            'error',
+                            err instanceof Error ? err.message : 'স্বাক্ষর আপলোড করা যায়নি।'
+                          );
+                        } finally {
+                          setSavingControllerSignature(false);
+                        }
+                      }}
+                      className="sr-only"
+                    />
+                  </label>
+                  {controllerSignatureBase64 && (
+                    <button
+                      type="button"
+                      disabled={savingControllerSignature}
+                      onClick={async () => {
+                        setSavingControllerSignature(true);
+                        try {
+                          await updateSiteConfigInFirestore({
+                            controllerSignatureBase64: '',
+                          });
+                          setControllerSignatureBase64('');
+                          flash(
+                            'success',
+                            'Controller of Examinations · SSP স্বাক্ষর মুছে ফেলা হয়েছে।'
+                          );
+                        } catch (err) {
+                          flash(
+                            'error',
+                            err instanceof Error ? err.message : 'স্বাক্ষর মোছা যায়নি।'
+                          );
+                        } finally {
+                          setSavingControllerSignature(false);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-800 hover:bg-red-100"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Remove
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* 3. Academic Coordinator Signature */}
+              <div className="rounded-xl border border-[#E2E6EC] bg-white p-5 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-center gap-4 min-w-0">
+                  <div className="h-16 w-36 shrink-0 rounded-lg border border-dashed border-[#CBD5E1] bg-[#F8F9FB] flex items-center justify-center overflow-hidden px-2">
+                    {coordinatorSignatureBase64 ? (
+                      <img
+                        src={coordinatorSignatureBase64}
+                        alt="Academic Coordinator signature preview"
+                        className="max-h-14 max-w-full object-contain"
+                      />
+                    ) : (
+                      <span className="text-[11px] text-[#94A3B8]">No signature</span>
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-semibold text-[#0B1220]">
+                      Academic Coordinator
+                    </h3>
+                    <p className="font-bn text-xs text-[#64748B]">
+                      সার্টিফিকেটের বাম পাশের স্বাক্ষর।
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md bg-[#0B1220] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#1E293B]">
+                    {savingCoordSignature ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Upload className="h-3.5 w-3.5 text-[#D99A26]" />
+                    )}
+                    {coordinatorSignatureBase64 ? 'Change' : 'Upload'}
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      disabled={savingCoordSignature}
+                      onChange={async (e: ChangeEvent<HTMLInputElement>) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (!file) return;
+                        setSavingCoordSignature(true);
+                        try {
+                          const result = await compressImageToMax60KB(file);
+                          await updateSiteConfigInFirestore({
+                            coordinatorSignatureBase64: result.dataUrl,
+                          });
+                          setCoordinatorSignatureBase64(result.dataUrl);
+                          flash(
+                            'success',
+                            'Academic Coordinator স্বাক্ষর সফলভাবে সংরক্ষণ করা হয়েছে!'
+                          );
+                        } catch (err) {
+                          flash(
+                            'error',
+                            err instanceof Error ? err.message : 'স্বাক্ষর আপলোড করা যায়নি।'
+                          );
+                        } finally {
+                          setSavingCoordSignature(false);
+                        }
+                      }}
+                      className="sr-only"
+                    />
+                  </label>
+                  {coordinatorSignatureBase64 && (
+                    <button
+                      type="button"
+                      disabled={savingCoordSignature}
+                      onClick={async () => {
+                        setSavingCoordSignature(true);
+                        try {
+                          await updateSiteConfigInFirestore({
+                            coordinatorSignatureBase64: '',
+                          });
+                          setCoordinatorSignatureBase64('');
+                          flash('success', 'Academic Coordinator স্বাক্ষর মুছে ফেলা হয়েছে।');
+                        } catch (err) {
+                          flash(
+                            'error',
+                            err instanceof Error ? err.message : 'স্বাক্ষর মোছা যায়নি।'
+                          );
+                        } finally {
+                          setSavingCoordSignature(false);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-800 hover:bg-red-100"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Remove
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* 4. Director, Science Study Point Signature */}
+              <div className="rounded-xl border border-[#E2E6EC] bg-white p-5 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-center gap-4 min-w-0">
+                  <div className="h-16 w-36 shrink-0 rounded-lg border border-dashed border-[#CBD5E1] bg-[#F8F9FB] flex items-center justify-center overflow-hidden px-2">
+                    {directorSignatureBase64 ? (
+                      <img
+                        src={directorSignatureBase64}
+                        alt="Director signature preview"
+                        className="max-h-14 max-w-full object-contain"
+                      />
+                    ) : (
+                      <span className="text-[11px] text-[#94A3B8]">No signature</span>
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-semibold text-[#0B1220]">
+                      Director, Science Study Point
+                    </h3>
+                    <p className="font-bn text-xs text-[#64748B]">
+                      সার্টিফিকেটের ডান পাশের স্বাক্ষর।
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md bg-[#0B1220] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#1E293B]">
+                    {savingDirSignature ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Upload className="h-3.5 w-3.5 text-[#D99A26]" />
+                    )}
+                    {directorSignatureBase64 ? 'Change' : 'Upload'}
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      disabled={savingDirSignature}
+                      onChange={async (e: ChangeEvent<HTMLInputElement>) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (!file) return;
+                        setSavingDirSignature(true);
+                        try {
+                          const result = await compressImageToMax60KB(file);
+                          await updateSiteConfigInFirestore({
+                            directorSignatureBase64: result.dataUrl,
+                          });
+                          setDirectorSignatureBase64(result.dataUrl);
+                          flash(
+                            'success',
+                            'Director, Science Study Point স্বাক্ষর সফলভাবে সংরক্ষণ করা হয়েছে!'
+                          );
+                        } catch (err) {
+                          flash(
+                            'error',
+                            err instanceof Error ? err.message : 'স্বাক্ষর আপলোড করা যায়নি।'
+                          );
+                        } finally {
+                          setSavingDirSignature(false);
+                        }
+                      }}
+                      className="sr-only"
+                    />
+                  </label>
+                  {directorSignatureBase64 && (
+                    <button
+                      type="button"
+                      disabled={savingDirSignature}
+                      onClick={async () => {
+                        setSavingDirSignature(true);
+                        try {
+                          await updateSiteConfigInFirestore({
+                            directorSignatureBase64: '',
+                          });
+                          setDirectorSignatureBase64('');
+                          flash('success', 'Director স্বাক্ষর মুছে ফেলা হয়েছে।');
+                        } catch (err) {
+                          flash(
+                            'error',
+                            err instanceof Error ? err.message : 'স্বাক্ষর মোছা যায়নি।'
+                          );
+                        } finally {
+                          setSavingDirSignature(false);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-800 hover:bg-red-100"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Remove
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
         )}
       </div>
 
@@ -2997,7 +3305,7 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
       {printAdmission && (
         <PrintableAdmissionForm
           record={printAdmission}
-          signatureUrl={adminSignatureBase64}
+          signatureUrl={controllerSignatureBase64}
           onClose={() => setPrintAdmission(null)}
         />
       )}
@@ -3006,7 +3314,9 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
       {printCertificate && (
         <PrintableCertificate
           record={printCertificate}
-          signatureUrl={adminSignatureBase64}
+          signatureUrl=""
+          coordinatorSignatureUrl={coordinatorSignatureBase64}
+          directorSignatureUrl={directorSignatureBase64}
           onClose={() => setPrintCertificate(null)}
         />
       )}
