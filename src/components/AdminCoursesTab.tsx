@@ -42,6 +42,7 @@ import {
 import {
   deleteCourseScholarshipByAdmin,
   fetchCourseScholarships,
+  generateScholarshipCertificateId,
   saveCourseScholarshipByAdmin,
 } from '../lib/scholarshipService';
 import {
@@ -54,6 +55,8 @@ interface AdminCoursesTabProps {
   hiddenCourseIds: string[];
   admissions: AdmissionRecord[];
   signatureUrl?: string;
+  coordinatorSignatureUrl?: string;
+  directorSignatureUrl?: string;
   onRefresh: () => Promise<void>;
   onContentChanged?: () => void;
   flash: (kind: 'success' | 'error', text: string) => void;
@@ -77,6 +80,8 @@ export function AdminCoursesTab({
   hiddenCourseIds,
   admissions,
   signatureUrl,
+  coordinatorSignatureUrl,
+  directorSignatureUrl,
   onRefresh,
   onContentChanged,
   flash,
@@ -166,6 +171,7 @@ export function AdminCoursesTab({
   );
   const [loadingSchAwards, setLoadingSchAwards] = useState(false);
   const [schEditingId, setSchEditingId] = useState<string | null>(null);
+  const [schCertificateId, setSchCertificateId] = useState('');
   const [schCourseId, setSchCourseId] = useState<string>('');
   const [schRoll, setSchRoll] = useState('');
   const [schStudentName, setSchStudentName] = useState('');
@@ -238,6 +244,7 @@ export function AdminCoursesTab({
 
   const resetSchAwardForm = () => {
     setSchEditingId(null);
+    setSchCertificateId('');
     setSchRoll('');
     setSchStudentName('');
     setSchInstitution('');
@@ -263,8 +270,9 @@ export function AdminCoursesTab({
     }
     setSavingSchAward(true);
     try {
-      await saveCourseScholarshipByAdmin(
+      const saved = await saveCourseScholarshipByAdmin(
         {
+          certificateId: schCertificateId.trim().toUpperCase() || undefined,
           courseId: selectedSchCourse.id,
           courseTitle: selectedSchCourse.title,
           batchName: selectedSchCourse.batchName || 'Batch 01',
@@ -281,7 +289,10 @@ export function AdminCoursesTab({
       );
       resetSchAwardForm();
       await loadCourseScholarships();
-      flash('success', 'কোর্স স্কলারশিপ রেকর্ড সংরক্ষিত হয়েছে।');
+      flash(
+        'success',
+        `কোর্স স্কলারশিপ রেকর্ড সংরক্ষিত হয়েছে। Certificate ID: ${saved.certificateId}`
+      );
     } catch (err) {
       flash('error', err instanceof Error ? err.message : 'সংরক্ষণ করা যায়নি।');
     } finally {
@@ -1441,6 +1452,35 @@ export function AdminCoursesTab({
               />
             </div>
 
+            <div>
+              <div className="mb-1 flex items-center justify-between">
+                <label className="block text-xs font-medium text-[#0B192C]">
+                  Certificate ID (SCSSP-7 Digits)
+                </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const existingIds = new Set(
+                      courseScholarships
+                        .map((x) => (x.certificateId || '').trim().toUpperCase())
+                        .filter(Boolean)
+                    );
+                    setSchCertificateId(generateScholarshipCertificateId(existingIds));
+                  }}
+                  className="text-[11px] font-semibold text-[#A66E12] hover:underline"
+                >
+                  Generate ID
+                </button>
+              </div>
+              <input
+                type="text"
+                value={schCertificateId}
+                onChange={(e) => setSchCertificateId(e.target.value.toUpperCase())}
+                placeholder="খালি রাখলে আপলোডের সময় অটো তৈরি হবে (SCSSP-2456742)"
+                className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 font-mono-num text-xs uppercase"
+              />
+            </div>
+
             <div className="flex flex-wrap gap-2 pt-1">
               <button
                 type="submit"
@@ -1458,6 +1498,7 @@ export function AdminCoursesTab({
                   type="button"
                   onClick={() =>
                     setCertPreview({
+                      certificateId: schCertificateId.trim().toUpperCase() || undefined,
                       rollNo: schRoll.trim().toUpperCase(),
                       studentName: schStudentName.trim(),
                       classOrBatchLabel: selectedSchCourse
@@ -1518,6 +1559,7 @@ export function AdminCoursesTab({
                   <thead className="border-b border-[#E2E6EC] bg-[#F8F9FB] text-[10px] uppercase tracking-wider text-[#64748B]">
                     <tr>
                       <th className="px-4 py-3">Roll</th>
+                      <th className="px-3 py-3">Certificate ID</th>
                       <th className="px-3 py-3">Student</th>
                       <th className="px-3 py-3">Batch</th>
                       <th className="px-3 py-3">Scholarship Type</th>
@@ -1529,6 +1571,9 @@ export function AdminCoursesTab({
                       <tr key={item.id}>
                         <td className="px-4 py-3 font-mono-num font-bold text-[#0B192C]">
                           {item.rollNo}
+                        </td>
+                        <td className="px-3 py-3 font-mono-num text-[11px] font-semibold text-[#8E6D15] whitespace-nowrap">
+                          {item.certificateId || '—'}
                         </td>
                         <td className="px-3 py-3">
                           <p className="font-semibold text-[#0B192C]">
@@ -1561,6 +1606,7 @@ export function AdminCoursesTab({
                               title="Generate Scholarship Certificate"
                               onClick={() =>
                                 setCertPreview({
+                                  certificateId: item.certificateId || undefined,
                                   rollNo: item.rollNo,
                                   studentName: item.studentName,
                                   classOrBatchLabel: `${item.courseTitle} (${item.batchName})`,
@@ -1578,8 +1624,10 @@ export function AdminCoursesTab({
                             </button>
                             <button
                               type="button"
+                              title="Edit award / Certificate ID"
                               onClick={() => {
                                 setSchEditingId(item.id);
+                                setSchCertificateId(item.certificateId || '');
                                 setSchCourseId(item.courseId);
                                 setSchRoll(item.rollNo);
                                 setSchStudentName(item.studentName);
@@ -1781,6 +1829,8 @@ export function AdminCoursesTab({
         <PrintableScholarshipCertificate
           data={certPreview}
           signatureUrl={signatureUrl}
+          coordinatorSignatureUrl={coordinatorSignatureUrl}
+          directorSignatureUrl={directorSignatureUrl}
           onClose={() => setCertPreview(null)}
         />
       )}
