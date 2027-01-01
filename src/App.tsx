@@ -40,11 +40,16 @@ import { PresentationPage } from './components/PresentationPage';
 import { ProjectileLab } from './components/ProjectileLab';
 import { ProjectPage } from './components/ProjectPage';
 import { ScholarshipPage } from './components/ScholarshipPage';
+import {
+  HomeCourseScholarshipsSection,
+  ScholarshipFilterTab,
+} from './components/ScholarshipShowcase';
 import { StudyTipsSection } from './components/StudyTipsSection';
 import { UserPanel } from './components/UserPanel';
 import {
   AdmissionRecord,
   CourseItem,
+  CourseScholarshipWinner,
   DEFAULT_MENTORS,
   MentorProfile,
   NoticeItem,
@@ -55,6 +60,7 @@ import {
   ProgramId,
   PROGRAMS,
   SavedRegistration,
+  ScholarshipWinner,
   SITE_INFO,
   StudyResource,
   UserEntitlement,
@@ -84,6 +90,10 @@ import {
   setLocalSessionId,
   verifySessionMatchesDevice,
 } from './lib/platformService';
+import {
+  fetchCourseScholarships,
+  fetchScholarshipWinners,
+} from './lib/scholarshipService';
 
 type ProgramFilter = 'all' | ProgramId;
 
@@ -137,6 +147,17 @@ export default function App() {
   const [programs, setPrograms] = useState<ProgramGroup[]>(PROGRAMS);
   const [mentors, setMentors] = useState<MentorProfile[]>(DEFAULT_MENTORS);
   const [pinnedPresentationIds, setPinnedPresentationIds] = useState<string[]>([]);
+  const [courseScholarships, setCourseScholarships] = useState<
+    CourseScholarshipWinner[]
+  >([]);
+  const [scholarshipWinners, setScholarshipWinners] = useState<
+    ScholarshipWinner[]
+  >([]);
+  const [scholarshipsLoading, setScholarshipsLoading] = useState(true);
+  const [aboutScholarshipFilter, setAboutScholarshipFilter] =
+    useState<ScholarshipFilterTab>('all');
+  const [aboutScholarshipExpanded, setAboutScholarshipExpanded] =
+    useState(false);
 
   // Student User Panel session & unlocks (shared across Notes, Exam Hub & User Panel)
   const [studentUser, setStudentUser] = useState<User | null>(null);
@@ -199,48 +220,58 @@ export default function App() {
   }, [studentUser]);
 
   const syncPublicContent = useCallback(async () => {
-    const [
-      remoteNotices,
-      remotePresentations,
-      remoteNotes,
-      remoteCourses,
-      siteConfig,
-      remoteMentors,
-    ] = await Promise.all([
-      fetchNoticesFromFirestore(),
-      fetchPresentationsFromFirestore(),
-      fetchNotesFromFirestore(),
-      fetchCoursesFromFirestore(),
-      fetchSiteConfigFromFirestore(),
-      fetchMentors(true),
-    ]);
-
-    setPinnedPresentationIds(siteConfig.pinnedPresentationIds);
-    setMentors(remoteMentors);
-
-    if (remoteNotices.length > 0) {
-      setNotices(remoteNotices.filter((item) => item.published !== false));
-    } else {
-      setNotices(initialContent.notices);
-    }
-
-    if (remotePresentations.length > 0) {
-      setPresentations([...remotePresentations, ...initialContent.presentations]);
-    } else {
-      setPresentations(initialContent.presentations);
-    }
-
-    setNotesAndSuggestions(
-      mergeNotesWithDefaults(
+    try {
+      const [
+        remoteNotices,
+        remotePresentations,
         remoteNotes,
-        initialContent.notesAndSuggestions,
-        siteConfig.hiddenNoteIds
-      )
-    );
+        remoteCourses,
+        siteConfig,
+        remoteMentors,
+        remoteCourseScholarships,
+        remoteScholarshipWinners,
+      ] = await Promise.all([
+        fetchNoticesFromFirestore(),
+        fetchPresentationsFromFirestore(),
+        fetchNotesFromFirestore(),
+        fetchCoursesFromFirestore(),
+        fetchSiteConfigFromFirestore(),
+        fetchMentors(true),
+        fetchCourseScholarships(),
+        fetchScholarshipWinners(),
+      ]);
 
-    setPrograms(
-      mergeCoursesWithDefaults(remoteCourses, siteConfig.hiddenCourseIds || [])
-    );
+      setPinnedPresentationIds(siteConfig.pinnedPresentationIds);
+      setMentors(remoteMentors);
+      setCourseScholarships(remoteCourseScholarships);
+      setScholarshipWinners(remoteScholarshipWinners);
+
+      if (remoteNotices.length > 0) {
+        setNotices(remoteNotices.filter((item) => item.published !== false));
+      } else {
+        setNotices(initialContent.notices);
+      }
+
+      if (remotePresentations.length > 0) {
+        setPresentations([...remotePresentations, ...initialContent.presentations]);
+      } else {
+        setPresentations(initialContent.presentations);
+      }
+
+      setNotesAndSuggestions(
+        mergeNotesWithDefaults(
+          remoteNotes,
+          initialContent.notesAndSuggestions,
+          siteConfig.hiddenNoteIds
+        )
+      );
+
+      setPrograms(
+        mergeCoursesWithDefaults(remoteCourses, siteConfig.hiddenCourseIds || [])
+      );
+    } finally {
+      setScholarshipsLoading(false);
+    }
   }, [initialContent]);
 
   useEffect(() => {
@@ -346,6 +377,11 @@ export default function App() {
       window.history.pushState({ page }, '', targetPath);
     }
 
+    if (page === 'about' && sectionId !== 'scholarships') {
+      setAboutScholarshipFilter('all');
+      setAboutScholarshipExpanded(false);
+    }
+
     setCurrentPage(page);
     if (sectionId) {
       setTimeout(() => {
@@ -357,6 +393,12 @@ export default function App() {
     } else {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
+  };
+
+  const handleOpenCourseScholarships = () => {
+    setAboutScholarshipFilter('course');
+    setAboutScholarshipExpanded(true);
+    handleNavigate('about', 'scholarships');
   };
 
   const openCoursesWithFilter = (filter: ProgramFilter) => {
@@ -609,6 +651,13 @@ export default function App() {
               </div>
             </section>
 
+            {/* TOP COURSE SCHOLARSHIP RECIPIENTS PORTFOLIO */}
+            <HomeCourseScholarshipsSection
+              courseScholarships={courseScholarships}
+              loading={scholarshipsLoading}
+              onSeeAll={handleOpenCourseScholarships}
+            />
+
             {/* QUICK START GUIDE (Account, Admission & Exams) */}
             <div className="mt-14">
               <HowToGuide
@@ -795,6 +844,11 @@ export default function App() {
         {currentPage === 'about' && (
           <AboutPage
             mentors={mentors}
+            courseScholarships={courseScholarships}
+            scholarshipWinners={scholarshipWinners}
+            scholarshipsLoading={scholarshipsLoading}
+            initialScholarshipFilter={aboutScholarshipFilter}
+            initialExpandScholarships={aboutScholarshipExpanded}
             onOpenRegister={() => openRegister('hsc')}
           />
         )}
