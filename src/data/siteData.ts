@@ -262,15 +262,44 @@ export interface ScholarshipSettings {
   updatedAtMs?: number;
 }
 
+export const SCHOLARSHIP_TYPES = [
+  'Merit Scholarship (100% Tuition Waiver)',
+  'Talentpool Scholarship',
+  'General Scholarship',
+  'Special Need-Based Stipend',
+  'Excellence Scholarship (50% Tuition Waiver)',
+  'Special Encouragement Award',
+] as const;
+
+export type ScholarshipTypeOption = (typeof SCHOLARSHIP_TYPES)[number];
+
 export interface ScholarshipWinner {
   id: string;
   rollNo: string;
   studentName: string;
   studentClass: ScholarshipClass;
   year: string;
-  scholarshipType: string; // e.g. 'ট্যালেন্টপুল' | 'সাধারণ গ্রেড'
+  scholarshipType: string;
   schoolCode?: string;
   schoolName?: string;
+  note?: string;
+  issuedAt?: string;
+  createdAtMs: number;
+}
+
+export interface CourseScholarshipWinner {
+  id: string;
+  courseId: string;
+  courseTitle: string;
+  batchName: string;
+  rollNo: string;
+  studentName: string;
+  institution?: string;
+  phone?: string;
+  year: string;
+  scholarshipType: string;
+  note?: string;
+  issuedAt: string;
   createdAtMs: number;
 }
 
@@ -294,6 +323,7 @@ export interface ScholarshipStudent {
   paymentTxId?: string;
   feeAmount?: number;
   rollNo: string;
+  examCenter?: string;
   status: 'draft' | 'pending' | 'approved' | 'rejected';
   rejectReason?: string;
   submittedAt: string;
