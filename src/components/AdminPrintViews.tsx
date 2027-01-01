@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Award, Printer, ShieldCheck, X } from 'lucide-react';
 import { AdmissionRecord, SITE_INFO } from '../data/siteData';
@@ -7,21 +7,6 @@ function formatProgramLabel(rawTitle: string): string {
   const trimmed = (rawTitle || '').trim();
   if (!trimmed) return 'Academic Program';
   return /program$/i.test(trimmed) ? trimmed : `${trimmed} Program`;
-}
-
-function CornerOrnament({ className }: { className: string }) {
-  return (
-    <svg
-      viewBox="0 0 64 64"
-      fill="none"
-      aria-hidden="true"
-      className={`pointer-events-none absolute h-12 w-12 sm:h-14 sm:w-14 print:h-14 print:w-14 ${className}`}
-    >
-      <path d="M2 2H46V7H7V46H2V2Z" fill="#0B192C" />
-      <path d="M11 11H38V14H14V38H11V11Z" fill="#C59B27" />
-      <circle cx="20" cy="20" r="2.5" fill="#C59B27" />
-    </svg>
-  );
 }
 
 /* ==================== PRINTABLE ADMISSION FORM (Single A4 Portrait Page) ==================== */
@@ -300,7 +285,359 @@ export function PrintableAdmissionForm({
   return createPortal(modal, document.body);
 }
 
-/* ==================== PRINTABLE CERTIFICATE (A4 Landscape 297mm × 210mm) ==================== */
+/* ==================== UNIFIED ROYAL CERTIFICATE DESIGN (A4 Landscape 297mm × 210mm) ==================== */
+
+export interface UnifiedScholarshipCertificateData {
+  rollNo: string;
+  studentName: string;
+  classOrBatchLabel: string;
+  institution?: string;
+  scholarshipType: string;
+  year: string;
+  certificateId?: string;
+  issueDate?: string;
+  note?: string;
+  sourceLabel?: string;
+}
+
+function formatFullCertificateDate(raw?: string): string {
+  if (raw && raw.trim()) return raw.trim();
+  return new Date().toLocaleDateString('en-GB', {
+    day: '2-digit',
+    month: 'long',
+    year: 'numeric',
+  });
+}
+
+function extractSealHeading(rawType: string, fallback = 'Verified'): string {
+  const cleaned = (rawType || '').replace(/\(.*?\)/g, '').trim();
+  if (!cleaned) return fallback;
+  const words = cleaned.split(/\s+/).filter(Boolean);
+  const first = words[0];
+  if (!first) return fallback;
+  return first.length > 14 ? `${first.slice(0, 12)}…` : first;
+}
+
+function buildDefaultCertificateId(
+  prefix: 'SCH' | 'ACH',
+  year: string,
+  rawRoll: string
+): string {
+  const safeYear = (year || String(new Date().getFullYear())).replace(/\D/g, '').slice(0, 4) || String(new Date().getFullYear());
+  const cleanRoll = (rawRoll || '00001').trim().toUpperCase().replace(/[^A-Z0-9]+/g, '');
+  const padded = /^\d+$/.test(cleanRoll) ? cleanRoll.padStart(5, '0') : cleanRoll;
+  return `SSP-${prefix}-${safeYear}-${padded}`;
+}
+
+interface RoyalCertificateModalProps {
+  mode: 'scholarship' | 'achievement';
+  previewLabel: string;
+  initialRoll: string;
+  initialName: string;
+  initialBatchOrClass: string;
+  initialCertificateId: string;
+  initialTypeOrGrade: string;
+  issueDate: string;
+  year: string;
+  institution?: string;
+  subjectsText?: string;
+  note?: string;
+  signatureUrl?: string;
+  onClose: () => void;
+}
+
+function RoyalCertificateModal({
+  mode,
+  previewLabel,
+  initialRoll,
+  initialName,
+  initialBatchOrClass,
+  initialCertificateId,
+  initialTypeOrGrade,
+  issueDate,
+  year,
+  institution,
+  subjectsText,
+  note,
+  signatureUrl,
+  onClose,
+}: RoyalCertificateModalProps) {
+  const [rollNo, setRollNo] = useState(initialRoll);
+  const [studentName, setStudentName] = useState(initialName);
+  const [batchOrClass, setBatchOrClass] = useState(initialBatchOrClass);
+  const [certificateId, setCertificateId] = useState(initialCertificateId);
+  const [typeOrGrade, setTypeOrGrade] = useState(initialTypeOrGrade);
+  const [showEditor, setShowEditor] = useState(false);
+
+  useEffect(() => {
+    document.body.classList.add('ssp-printing-portal');
+    return () => {
+      document.body.classList.remove('ssp-printing-portal');
+    };
+  }, []);
+
+  const isScholarship = mode === 'scholarship';
+  const sealTitle = extractSealHeading(typeOrGrade, isScholarship ? 'Scholar' : 'Verified');
+  const displayYear = (year || String(new Date().getFullYear())).trim();
+
+  const modal = (
+    <div className="fixed inset-0 z-50 overflow-y-auto bg-[#0B192C]/85 p-4 backdrop-blur-xs print-overlay print-portal print-certificate-portal">
+      <div className="mx-auto max-w-[1122px] space-y-3 print-certificate-wrap">
+        {/* Toolbar (hidden when printing) */}
+        <div className="rounded-lg bg-white px-4 py-3 shadow-lg print-hidden space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-sm font-medium text-[#14284b]">
+              <Award className="h-4.5 w-4.5 text-[#a67c37]" />
+              <span>
+                {previewLabel} · <span className="font-semibold">{studentName}</span>{' '}
+                <span className="font-mono-num text-xs text-[#a67c37]">
+                  (Roll: {rollNo})
+                </span>
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowEditor((prev) => !prev)}
+                className="inline-flex items-center gap-1.5 rounded-md border border-[#d7b46a] bg-[#fbf7ee] px-3 py-2 text-xs font-semibold text-[#14284b] hover:bg-[#f5ecd7]"
+              >
+                {showEditor ? 'Hide Fields' : 'Edit Fields'}
+              </button>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="inline-flex items-center gap-2 rounded-md bg-[#14284b] px-4 py-2 text-xs sm:text-sm font-medium text-white hover:bg-[#1c3562]"
+              >
+                <Printer className="h-4 w-4 text-[#d7b46a]" />
+                Print / Save A4 Landscape PDF
+              </button>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close certificate"
+                className="flex h-9 w-9 items-center justify-center rounded-md border border-[#E2E6EC] text-[#475569] hover:bg-[#F1F5F9]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+
+          {showEditor && (
+            <div className="grid grid-cols-1 gap-2.5 border-t border-[#E2E6EC] pt-3 sm:grid-cols-2 lg:grid-cols-5">
+              <div>
+                <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-[#64748B]">
+                  Roll No
+                </label>
+                <input
+                  type="text"
+                  value={rollNo}
+                  onChange={(e) => setRollNo(e.target.value)}
+                  className="w-full rounded-md border border-[#CBD5E1] px-2.5 py-1.5 font-mono-num text-xs"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-[#64748B]">
+                  Student Name
+                </label>
+                <input
+                  type="text"
+                  value={studentName}
+                  onChange={(e) => setStudentName(e.target.value)}
+                  className="w-full rounded-md border border-[#CBD5E1] px-2.5 py-1.5 text-xs"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-[#64748B]">
+                  Batch / Class
+                </label>
+                <input
+                  type="text"
+                  value={batchOrClass}
+                  onChange={(e) => setBatchOrClass(e.target.value)}
+                  className="w-full rounded-md border border-[#CBD5E1] px-2.5 py-1.5 text-xs"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-[#64748B]">
+                  Certificate ID
+                </label>
+                <input
+                  type="text"
+                  value={certificateId}
+                  onChange={(e) => setCertificateId(e.target.value)}
+                  className="w-full rounded-md border border-[#CBD5E1] px-2.5 py-1.5 font-mono-num text-xs"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-[#64748B]">
+                  {isScholarship ? 'Scholarship Type' : 'Grade / Result'}
+                </label>
+                <input
+                  type="text"
+                  value={typeOrGrade}
+                  onChange={(e) => setTypeOrGrade(e.target.value)}
+                  className="w-full rounded-md border border-[#CBD5E1] px-2.5 py-1.5 text-xs"
+                />
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Certificate Sheet (exact HTML/CSS design: A4 Landscape 1.414 : 1) */}
+        <article className="print-sheet print-certificate-sheet ssp-cert-shell font-cert-sans relative mx-auto w-full p-[26px] aspect-[1.414/1]">
+          <div className="relative flex h-full w-full flex-col justify-between border-2 border-[#a67c37] px-8 pt-6 pb-5 sm:px-14 sm:pt-[34px] sm:pb-[30px] overflow-hidden">
+            {/* Corner ornaments */}
+            <div className="pointer-events-none absolute top-[10px] left-[10px] h-[44px] w-[44px] border-t-[3px] border-l-[3px] border-[#a67c37]" />
+            <div className="pointer-events-none absolute top-[10px] right-[10px] h-[44px] w-[44px] border-t-[3px] border-r-[3px] border-[#a67c37]" />
+            <div className="pointer-events-none absolute bottom-[10px] left-[10px] h-[44px] w-[44px] border-b-[3px] border-l-[3px] border-[#a67c37]" />
+            <div className="pointer-events-none absolute bottom-[10px] right-[10px] h-[44px] w-[44px] border-b-[3px] border-r-[3px] border-[#a67c37]" />
+
+            {/* Header */}
+            <div className="relative z-10 text-center">
+              <div className="ssp-cert-emblem mx-auto mb-[10px] flex h-[82px] w-[82px] flex-col items-center justify-center rounded-full border-[3px] border-[#a67c37] bg-[#14284b] text-[#d7b46a] font-cinzel">
+                <div className="text-[26px] leading-none" aria-hidden="true">
+                  ⚛
+                </div>
+                <div className="mt-[3px] text-[9px] font-bold tracking-[1.2px]">
+                  SSP
+                </div>
+              </div>
+
+              <div className="font-cinzel text-2xl sm:text-[32px] font-extrabold tracking-[2.5px] text-[#14284b] leading-tight">
+                SCIENCE STUDY POINT
+              </div>
+              <div className="mt-1 text-[10px] sm:text-[12px] font-semibold uppercase tracking-[2.8px] text-[#4b5563]">
+                {isScholarship
+                  ? 'Academic Excellence & Scholarship Program'
+                  : 'Academic Excellence & Achievement Program'}
+              </div>
+
+              <div className="mt-2.5 sm:mt-3">
+                <h1 className="font-cinzel text-2xl sm:text-[44px] font-bold tracking-[2px] text-[#a67c37] leading-[1.15]">
+                  {isScholarship
+                    ? 'Certificate of Scholarship'
+                    : 'Certificate of Achievement'}
+                </h1>
+              </div>
+
+              <div className="mt-2.5 sm:mt-3 text-xs sm:text-[15px] text-[#4b5563]">
+                This certificate is proudly awarded to
+              </div>
+
+              <div className="font-script mx-auto mt-1 mb-2 max-w-[720px] border-b-[1.5px] border-[#d7b46a] pb-1 text-4xl sm:text-[62px] text-[#14284b] leading-[1.1]">
+                {studentName}
+              </div>
+
+              <div className="text-xs sm:text-[14px] font-medium text-[#374151] flex flex-wrap items-center justify-center gap-x-5 gap-y-1">
+                <span>
+                  <strong className="font-bold text-[#1f2937]">Roll No:</strong>{' '}
+                  <span className="font-mono-num">{rollNo}</span>
+                </span>
+                <span aria-hidden="true">•</span>
+                <span>
+                  <strong className="font-bold text-[#1f2937]">Batch / Class:</strong>{' '}
+                  {batchOrClass}
+                </span>
+              </div>
+
+              <div className="text-center">
+                <div className="mt-3 inline-block rounded-full border border-[#a67c37] bg-[#d7b46a]/15 px-5 py-1.5 text-xs sm:text-[14px] font-semibold tracking-[0.5px] text-[#14284b]">
+                  {isScholarship ? 'Scholarship Type: ' : 'Grade / Result: '}
+                  <strong className="font-bold">{typeOrGrade}</strong>
+                </div>
+              </div>
+
+              <p className="mx-auto mt-3.5 max-w-[780px] text-center text-xs sm:text-[16px] leading-[1.65] text-[#1f2937]">
+                {isScholarship ? (
+                  <>
+                    In recognition of outstanding academic merit, exceptional performance in the
+                    Scholarship Evaluation Examination
+                    {institution ? (
+                      <>
+                        {' '}representing <strong>{institution}</strong>
+                      </>
+                    ) : null}
+                    , and dedicated pursuit of scientific knowledge, the recipient is honored with
+                    the <strong>Science Study Point {typeOrGrade}</strong>.
+                  </>
+                ) : (
+                  <>
+                    In recognition of outstanding academic merit, successful completion of the{' '}
+                    <strong>{batchOrClass}</strong>
+                    {subjectsText ? (
+                      <>
+                        {' '}covering <strong>{subjectsText}</strong>
+                      </>
+                    ) : null}
+                    , and dedicated pursuit of scientific knowledge, the recipient is honored with
+                    this <strong>Science Study Point Certificate of Achievement</strong>.
+                  </>
+                )}
+                {note ? <span className="block mt-1 italic text-[13px] text-[#4b5563]">{note}</span> : null}
+              </p>
+            </div>
+
+            {/* Footer */}
+            <div className="relative z-10 mt-4 grid grid-cols-[1.15fr_0.7fr_1fr_1fr] items-end gap-4 sm:gap-6">
+              <div className="border-l-[3px] border-[#a67c37] pl-3 text-[11px] sm:text-[13px] leading-[1.7] text-[#1f2937]">
+                <div>
+                  <strong>Date:</strong> {issueDate}
+                </div>
+                <div>
+                  <strong>Certificate ID:</strong>{' '}
+                  <span className="font-mono-num">{certificateId}</span>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-center">
+                <div className="ssp-cert-seal flex h-[84px] w-[84px] sm:h-[96px] sm:w-[96px] flex-col items-center justify-center rounded-full p-2 text-center text-[#14284b]">
+                  <strong className="text-[9px] sm:text-[10px] font-bold uppercase leading-[1.25] tracking-[0.6px]">
+                    {sealTitle}
+                  </strong>
+                  <small className="mt-[3px] text-[8px] font-bold">
+                    SSP • {displayYear}
+                  </small>
+                </div>
+              </div>
+
+              <div className="text-center">
+                <div className="mb-1.5 flex h-[34px] items-end justify-center border-b-[1.5px] border-dotted border-[#4b5563] pb-0.5">
+                  <span className="sr-only">Academic Coordinator Signature</span>
+                </div>
+                <div className="text-[11px] sm:text-[12.5px] font-semibold text-[#374151]">
+                  Academic Coordinator
+                </div>
+              </div>
+
+              <div className="text-center">
+                <div className="mb-1.5 flex h-[34px] items-end justify-center border-b-[1.5px] border-dotted border-[#4b5563] pb-0.5">
+                  {signatureUrl ? (
+                    <img
+                      src={signatureUrl}
+                      alt="Authorized signature"
+                      className="max-h-[32px] max-w-[150px] object-contain"
+                    />
+                  ) : (
+                    <span className="font-script text-[24px] sm:text-[28px] leading-[1.05] text-[#14284b]">
+                      {SITE_INFO.instructorName}
+                    </span>
+                  )}
+                </div>
+                <div className="text-[11px] sm:text-[12.5px] font-semibold text-[#374151]">
+                  Director, Science Study Point
+                </div>
+              </div>
+            </div>
+          </div>
+        </article>
+      </div>
+    </div>
+  );
+
+  return createPortal(modal, document.body);
+}
+
+/* ==================== PRINTABLE CERTIFICATE (Admission / Course Completion) ==================== */
 
 export function PrintableCertificate({
   record,
@@ -311,255 +648,36 @@ export function PrintableCertificate({
   signatureUrl?: string;
   onClose: () => void;
 }) {
-  const issueDate =
-    record.certificateIssuedAt ||
-    new Date().toLocaleDateString('en-GB', {
-      day: '2-digit',
-      month: 'short',
-      year: 'numeric',
-    });
-
+  const issueDate = formatFullCertificateDate(record.certificateIssuedAt);
   const programLabel = formatProgramLabel(record.programTitle);
-
-  useEffect(() => {
-    document.body.classList.add('ssp-printing-portal');
-    return () => {
-      document.body.classList.remove('ssp-printing-portal');
-    };
-  }, []);
-
-  const modal = (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-[#0B192C]/85 p-4 backdrop-blur-xs print-overlay print-portal print-certificate-portal">
-      <div className="mx-auto max-w-[1120px] space-y-4 print-certificate-wrap">
-        {/* Toolbar */}
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-white px-4 py-3 shadow-lg print-hidden">
-          <div className="flex items-center gap-2 text-sm font-medium text-[#0B192C]">
-            <Award className="h-4.5 w-4.5 text-[#C59B27]" />
-            <span>
-              A4 Landscape Certificate Preview ·{' '}
-              <span className="font-semibold">{record.studentName}</span>
-            </span>
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => window.print()}
-              className="inline-flex items-center gap-2 rounded-md bg-[#0B192C] px-4 py-2 text-xs sm:text-sm font-medium text-white hover:bg-[#162842]"
-            >
-              <Printer className="h-4 w-4 text-[#C59B27]" />
-              Print / Save A4 Landscape PDF
-            </button>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close certificate"
-              className="flex h-9 w-9 items-center justify-center rounded-md border border-[#E2E6EC] text-[#475569] hover:bg-[#F1F5F9]"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-        </div>
-
-        {/* Royal A4 Landscape Certificate Sheet (297mm × 210mm) */}
-        <article className="print-sheet print-certificate-sheet relative mx-auto rounded-lg bg-[#FDFBF7] p-4 sm:p-6 shadow-2xl border border-[#C59B27]/40 overflow-hidden aspect-[297/210]">
-          {/* Outer Navy Frame */}
-          <div className="relative h-full w-full border-[6px] border-[#0B192C] p-2.5 sm:p-3 bg-[#FDFBF7]">
-            {/* Inner Gold Double Frame */}
-            <div className="relative flex h-full w-full flex-col justify-between border-[2px] border-[#C59B27] px-6 py-5 sm:px-12 sm:py-7 print:px-14 print:py-8 overflow-hidden">
-              {/* Hairline Accent Inset */}
-              <div className="pointer-events-none absolute inset-1.5 border border-[#C59B27]/45" />
-
-              {/* Four Royal Corner Ornaments */}
-              <CornerOrnament className="left-0 top-0" />
-              <CornerOrnament className="right-0 top-0 rotate-90" />
-              <CornerOrnament className="right-0 bottom-0 rotate-180" />
-              <CornerOrnament className="left-0 bottom-0 -rotate-90" />
-
-              {/* Centered Subtle SSP Logo Watermark (opacity: 0.04) */}
-              <div
-                className="pointer-events-none absolute inset-0 flex items-center justify-center"
-                aria-hidden="true"
-              >
-                <img
-                  src="/assets/ssp_logo.png"
-                  alt=""
-                  className="h-[62%] w-auto object-contain opacity-[0.04] select-none"
-                />
-              </div>
-
-              {/* TOP: Institution Branding */}
-              <div className="relative z-10 flex flex-col items-center text-center gap-1.5">
-                <img
-                  src="/assets/ssp_logo.png"
-                  alt="Science Study Point logo"
-                  className="h-14 w-14 sm:h-16 sm:w-16 rounded-full object-cover ring-2 ring-[#C59B27] shadow-sm"
-                />
-                <div>
-                  <p className="font-display text-xl sm:text-2xl print:text-[26px] font-semibold tracking-tight text-[#0B192C] leading-tight">
-                    {SITE_INFO.brandName}
-                  </p>
-                  <p className="text-[10px] sm:text-[11px] uppercase tracking-[0.26em] text-[#8E6D15] font-semibold mt-0.5">
-                    {SITE_INFO.tagline} • {SITE_INFO.address}
-                  </p>
-                </div>
-              </div>
-
-              {/* CENTER: Title, Recipient, Statement, Metadata */}
-              <div className="relative z-10 text-center space-y-3 sm:space-y-3.5 print:space-y-4">
-                <div className="space-y-1">
-                  <div className="mx-auto flex max-w-md items-center justify-center gap-3">
-                    <span className="h-px flex-1 bg-gradient-to-r from-transparent to-[#C59B27]" />
-                    <span className="h-1.5 w-1.5 rotate-45 bg-[#C59B27]" />
-                    <span className="h-px flex-1 bg-gradient-to-l from-transparent to-[#C59B27]" />
-                  </div>
-                  <h1 className="font-display text-2xl sm:text-4xl print:text-[42px] font-bold tracking-[0.06em] uppercase text-[#0B192C] leading-tight">
-                    Certificate of Achievement
-                  </h1>
-                  <p className="text-[11px] sm:text-xs uppercase tracking-[0.24em] text-[#64748B] font-medium">
-                    This certificate is proudly presented to
-                  </p>
-                </div>
-
-                {/* Student Name + Thin Golden Divider */}
-                <div className="mx-auto max-w-2xl">
-                  <p className="font-display text-3xl sm:text-[44px] print:text-[48px] font-bold text-[#0B192C] leading-none tracking-tight">
-                    {record.studentName}
-                  </p>
-                  <div className="mx-auto mt-2.5 h-[2px] w-72 sm:w-96 bg-gradient-to-r from-transparent via-[#C59B27] to-transparent" />
-                </div>
-
-                {/* Exact Body Statement */}
-                <p className="mx-auto max-w-3xl text-xs sm:text-[15px] print:text-[15.5px] leading-relaxed text-[#334155]">
-                  for successfully completing the{' '}
-                  <strong className="font-semibold text-[#0B192C]">
-                    {programLabel}
-                  </strong>
-                  {record.subjects && record.subjects.length > 0 && (
-                    <>
-                      {' '}covering{' '}
-                      <strong className="font-semibold text-[#0B192C]">
-                        {record.subjects.join(', ')}
-                      </strong>
-                    </>
-                  )}{' '}
-                  at{' '}
-                  <strong className="font-semibold text-[#0B192C]">
-                    {SITE_INFO.brandName}
-                  </strong>
-                  .
-                </p>
-
-                {/* 3-Column Info Card */}
-                <div className="mx-auto max-w-2xl grid grid-cols-3 rounded-md border border-[#C59B27]/55 bg-white/95 shadow-xs overflow-hidden">
-                  <div className="px-3 py-2.5 sm:py-3">
-                    <p className="text-[9px] sm:text-[10px] uppercase tracking-[0.18em] text-[#64748B] font-semibold">
-                      Roll No
-                    </p>
-                    <p className="mt-1 font-mono-num text-xs sm:text-sm font-bold text-[#0B192C]">
-                      {record.rollNo}
-                    </p>
-                  </div>
-                  <div className="border-x border-[#C59B27]/35 bg-[#FAF4E3]/55 px-3 py-2.5 sm:py-3">
-                    <p className="text-[9px] sm:text-[10px] uppercase tracking-[0.18em] text-[#8E6D15] font-semibold">
-                      Grade / Result
-                    </p>
-                    <p className="mt-1 font-display text-sm sm:text-lg font-bold text-[#0B192C] leading-tight">
-                      {record.grade || 'Completed'}
-                    </p>
-                  </div>
-                  <div className="px-3 py-2.5 sm:py-3">
-                    <p className="text-[9px] sm:text-[10px] uppercase tracking-[0.18em] text-[#64748B] font-semibold">
-                      Registration No
-                    </p>
-                    <p className="mt-1 font-mono-num text-xs sm:text-sm font-bold text-[#0B192C]">
-                      {record.regNo}
-                    </p>
-                  </div>
-                </div>
-
-                {/* Admin Remark (Italic) */}
-                {record.resultNote && (
-                  <p className="font-bn text-xs sm:text-sm italic text-[#475569] max-w-2xl mx-auto">
-                    “{record.resultNote}”
-                  </p>
-                )}
-              </div>
-
-              {/* BOTTOM: Date & Verification | Golden Seal | Instructor Signature */}
-              <div className="relative z-10 grid grid-cols-3 items-end gap-4 pt-2">
-                {/* Left: Issue Date & Verify URL */}
-                <div className="text-left space-y-1">
-                  <p className="text-[10px] uppercase tracking-[0.16em] text-[#64748B] font-semibold">
-                    Date of Issue
-                  </p>
-                  <p className="font-mono-num text-xs sm:text-sm font-bold text-[#0B192C]">
-                    {issueDate}
-                  </p>
-                  <p className="text-[10px] text-[#8E6D15] font-medium pt-0.5">
-                    Verify at: <span className="font-mono-num">sspbd.pages.dev</span>
-                  </p>
-                </div>
-
-                {/* Center: Golden Verified Seal */}
-                <div className="flex flex-col items-center justify-center">
-                  <div className="flex h-16 w-16 sm:h-[74px] sm:w-[74px] items-center justify-center rounded-full border-2 border-[#C59B27] bg-gradient-to-br from-[#FFF9E6] via-[#FAF0CE] to-[#E8C96F]/55 p-1 shadow-md">
-                    <div className="flex h-full w-full flex-col items-center justify-center rounded-full border border-dashed border-[#0B192C]/45 text-center">
-                      <Award className="h-5 w-5 text-[#0B192C]" />
-                      <span className="text-[7px] font-bold uppercase tracking-[0.18em] text-[#0B192C] leading-tight mt-0.5">
-                        Verified
-                        <br />
-                        Seal
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Right: Instructor Signature */}
-                <div className="flex justify-end">
-                  <div className="w-48 sm:w-56 text-center">
-                    <div className="h-11 sm:h-12 flex items-end justify-center pb-1">
-                      {signatureUrl && (
-                        <img
-                          src={signatureUrl}
-                          alt="Instructor signature"
-                          className="max-h-11 sm:max-h-12 max-w-[160px] object-contain"
-                        />
-                      )}
-                    </div>
-                    <div className="border-t-[1.5px] border-[#0B192C] pt-1.5">
-                      <p className="font-display text-xs sm:text-sm font-bold text-[#0B192C] leading-tight">
-                        {SITE_INFO.instructorName}
-                      </p>
-                      <p className="text-[10px] text-[#64748B] font-medium">
-                        {SITE_INFO.instructorRole}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </article>
-      </div>
-    </div>
+  const yearMatch = issueDate.match(/\b(20\d{2})\b/);
+  const year = yearMatch ? yearMatch[1] : String(new Date().getFullYear());
+  const defaultCertId = buildDefaultCertificateId(
+    'ACH',
+    year,
+    record.rollNo || record.regNo
   );
 
-  return createPortal(modal, document.body);
+  return (
+    <RoyalCertificateModal
+      mode="achievement"
+      previewLabel="A4 Landscape Certificate Preview"
+      initialRoll={record.rollNo || record.regNo}
+      initialName={record.studentName}
+      initialBatchOrClass={programLabel}
+      initialCertificateId={defaultCertId}
+      initialTypeOrGrade={record.grade || 'Completed'}
+      issueDate={issueDate}
+      year={year}
+      subjectsText={record.subjects?.length ? record.subjects.join(', ') : undefined}
+      note={record.resultNote}
+      signatureUrl={signatureUrl}
+      onClose={onClose}
+    />
+  );
 }
 
-/* ==================== UNIFIED SCHOLARSHIP CERTIFICATE (A4 Landscape 297mm × 210mm) ==================== */
-
-export interface UnifiedScholarshipCertificateData {
-  rollNo: string;
-  studentName: string;
-  classOrBatchLabel: string;
-  institution?: string;
-  scholarshipType: string;
-  year: string;
-  issueDate?: string;
-  note?: string;
-  sourceLabel?: string;
-}
+/* ==================== UNIFIED SCHOLARSHIP CERTIFICATE ==================== */
 
 export function PrintableScholarshipCertificate({
   data,
@@ -570,211 +688,26 @@ export function PrintableScholarshipCertificate({
   signatureUrl?: string;
   onClose: () => void;
 }) {
-  const issueDate =
-    data.issueDate ||
-    new Date().toLocaleDateString('en-GB', {
-      day: '2-digit',
-      month: 'short',
-      year: 'numeric',
-    });
+  const issueDate = formatFullCertificateDate(data.issueDate);
+  const year = (data.year || String(new Date().getFullYear())).trim();
+  const defaultCertId =
+    data.certificateId?.trim() || buildDefaultCertificateId('SCH', year, data.rollNo);
 
-  useEffect(() => {
-    document.body.classList.add('ssp-printing-portal');
-    return () => {
-      document.body.classList.remove('ssp-printing-portal');
-    };
-  }, []);
-
-  const modal = (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-[#0B192C]/85 p-4 backdrop-blur-xs print-overlay print-portal print-certificate-portal">
-      <div className="mx-auto max-w-[1120px] space-y-4 print-certificate-wrap">
-        {/* Toolbar */}
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-white px-4 py-3 shadow-lg print-hidden">
-          <div className="flex items-center gap-2 text-sm font-medium text-[#0B192C]">
-            <Award className="h-4.5 w-4.5 text-[#C59B27]" />
-            <span>
-              Scholarship Certificate Preview ·{' '}
-              <span className="font-semibold">{data.studentName}</span>{' '}
-              <span className="font-mono-num text-xs text-[#8E6D15]">
-                (Roll: {data.rollNo})
-              </span>
-            </span>
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => window.print()}
-              className="inline-flex items-center gap-2 rounded-md bg-[#0B192C] px-4 py-2 text-xs sm:text-sm font-medium text-white hover:bg-[#162842]"
-            >
-              <Printer className="h-4 w-4 text-[#C59B27]" />
-              Print / Save A4 Landscape PDF
-            </button>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close certificate"
-              className="flex h-9 w-9 items-center justify-center rounded-md border border-[#E2E6EC] text-[#475569] hover:bg-[#F1F5F9]"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-        </div>
-
-        {/* Royal A4 Landscape Scholarship Certificate Sheet (297mm × 210mm) */}
-        <article className="print-sheet print-certificate-sheet relative mx-auto rounded-lg bg-[#FDFBF7] p-4 sm:p-6 shadow-2xl border border-[#C59B27]/40 overflow-hidden aspect-[297/210]">
-          {/* Outer Navy Frame */}
-          <div className="relative h-full w-full border-[6px] border-[#0B192C] p-2.5 sm:p-3 bg-[#FDFBF7]">
-            {/* Inner Gold Double Frame */}
-            <div className="relative flex h-full w-full flex-col justify-between border-[2px] border-[#C59B27] px-6 py-5 sm:px-12 sm:py-7 print:px-14 print:py-8 overflow-hidden">
-              {/* Hairline Accent Inset */}
-              <div className="pointer-events-none absolute inset-1.5 border border-[#C59B27]/45" />
-
-              {/* Four Royal Corner Ornaments */}
-              <CornerOrnament className="left-0 top-0" />
-              <CornerOrnament className="right-0 top-0 rotate-90" />
-              <CornerOrnament className="right-0 bottom-0 rotate-180" />
-              <CornerOrnament className="left-0 bottom-0 -rotate-90" />
-
-              {/* Centered Subtle SSP Logo Watermark */}
-              <img
-                src="/assets/ssp_logo.png"
-                alt=""
-                aria-hidden="true"
-                className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 h-64 w-64 sm:h-72 sm:w-72 rounded-full object-cover opacity-[0.045] select-none"
-              />
-
-              {/* TOP: Academy Identity */}
-              <div className="relative z-10 flex flex-col items-center text-center">
-                <div className="flex items-center gap-3">
-                  <img
-                    src="/assets/ssp_logo.png"
-                    alt="Science Study Point logo"
-                    className="h-11 w-11 sm:h-12 sm:w-12 rounded-full object-cover ring-2 ring-[#C59B27]"
-                  />
-                  <div className="text-left">
-                    <p className="font-display text-lg sm:text-xl font-bold tracking-tight text-[#0B192C] leading-tight">
-                      {SITE_INFO.brandName}
-                    </p>
-                    <p className="text-[10px] sm:text-[11px] font-medium tracking-[0.12em] uppercase text-[#8E6D15]">
-                      {SITE_INFO.tagline} • {SITE_INFO.address}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="mt-3 sm:mt-4 inline-flex items-center gap-3">
-                  <span className="h-px w-10 sm:w-14 bg-[#C59B27]" />
-                  <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.26em] text-[#8E6D15]">
-                    {data.sourceLabel || 'Scholarship Award'}
-                  </span>
-                  <span className="h-px w-10 sm:w-14 bg-[#C59B27]" />
-                </div>
-
-                <h1 className="mt-1 font-display text-2xl sm:text-4xl font-bold tracking-tight text-[#0B192C]">
-                  Certificate of Scholarship
-                </h1>
-              </div>
-
-              {/* CENTER: Recipient & Scholarship Type */}
-              <div className="relative z-10 my-auto py-3 text-center space-y-2.5 sm:space-y-3">
-                <p className="text-xs sm:text-sm italic text-[#475569] font-serif">
-                  This prestigious honor is proudly awarded to
-                </p>
-
-                <div className="mx-auto max-w-2xl border-b-2 border-[#C59B27] pb-1.5">
-                  <p className="font-display text-2xl sm:text-[38px] font-bold text-[#0B192C] tracking-tight leading-tight">
-                    {data.studentName}
-                  </p>
-                </div>
-
-                <div className="pt-1">
-                  <span className="inline-flex items-center gap-2 rounded-full border border-[#C59B27] bg-[#0B192C] px-5 py-1.5 text-xs sm:text-sm font-bold tracking-wide text-[#F3D98B]">
-                    <Award className="h-4 w-4 text-[#C59B27]" />
-                    {data.scholarshipType}
-                  </span>
-                </div>
-
-                <p className="mx-auto max-w-2xl text-xs sm:text-sm leading-relaxed text-[#334155]">
-                  in recognition of outstanding academic merit and distinguished performance in{' '}
-                  <strong className="text-[#0B192C]">{data.classOrBatchLabel}</strong>
-                  {data.institution ? (
-                    <>
-                      {' '}
-                      of <strong className="text-[#0B192C]">{data.institution}</strong>
-                    </>
-                  ) : null}{' '}
-                  (<span className="font-mono-num font-semibold text-[#0B192C]">Session/Year: {data.year}</span>).
-                </p>
-
-                <div className="flex flex-wrap items-center justify-center gap-3 pt-1 text-[11px]">
-                  <span className="rounded border border-[#C59B27]/50 bg-[#FAF6E8] px-3 py-1 font-mono-num font-bold text-[#0B192C]">
-                    Roll No: {data.rollNo}
-                  </span>
-                  <span className="rounded border border-[#C59B27]/50 bg-[#FAF6E8] px-3 py-1 font-semibold text-[#0B192C]">
-                    {data.classOrBatchLabel}
-                  </span>
-                  {data.note && (
-                    <span className="rounded border border-[#CBD5E1] bg-white px-3 py-1 font-medium text-[#334155]">
-                      {data.note}
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              {/* BOTTOM: Date & Verification | Golden Seal | Instructor Signature */}
-              <div className="relative z-10 grid grid-cols-3 items-end gap-4 pt-2">
-                <div className="text-left space-y-1">
-                  <p className="text-[10px] uppercase tracking-[0.16em] text-[#64748B] font-semibold">
-                    Date of Issue
-                  </p>
-                  <p className="font-mono-num text-xs sm:text-sm font-bold text-[#0B192C]">
-                    {issueDate}
-                  </p>
-                  <p className="text-[10px] text-[#8E6D15] font-medium pt-0.5">
-                    Verify at: <span className="font-mono-num">sspbd.pages.dev</span>
-                  </p>
-                </div>
-
-                <div className="flex flex-col items-center justify-center">
-                  <div className="flex h-16 w-16 sm:h-[74px] sm:w-[74px] items-center justify-center rounded-full border-2 border-[#C59B27] bg-gradient-to-br from-[#FFF9E6] via-[#FAF0CE] to-[#E8C96F]/55 p-1 shadow-md">
-                    <div className="flex h-full w-full flex-col items-center justify-center rounded-full border border-dashed border-[#0B192C]/45 text-center">
-                      <Award className="h-5 w-5 text-[#0B192C]" />
-                      <span className="text-[7px] font-bold uppercase tracking-[0.18em] text-[#0B192C] leading-tight mt-0.5">
-                        Verified
-                        <br />
-                        Seal
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex justify-end">
-                  <div className="w-48 sm:w-56 text-center">
-                    <div className="h-11 sm:h-12 flex items-end justify-center pb-1">
-                      {signatureUrl && (
-                        <img
-                          src={signatureUrl}
-                          alt="Instructor signature"
-                          className="max-h-11 sm:max-h-12 max-w-[160px] object-contain"
-                        />
-                      )}
-                    </div>
-                    <div className="border-t-[1.5px] border-[#0B192C] pt-1.5">
-                      <p className="font-display text-xs sm:text-sm font-bold text-[#0B192C] leading-tight">
-                        {SITE_INFO.instructorName}
-                      </p>
-                      <p className="text-[10px] text-[#64748B] font-medium">
-                        {SITE_INFO.instructorRole}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </article>
-      </div>
-    </div>
+  return (
+    <RoyalCertificateModal
+      mode="scholarship"
+      previewLabel="Scholarship Certificate Preview"
+      initialRoll={data.rollNo}
+      initialName={data.studentName}
+      initialBatchOrClass={data.classOrBatchLabel}
+      initialCertificateId={defaultCertId}
+      initialTypeOrGrade={data.scholarshipType}
+      issueDate={issueDate}
+      year={year}
+      institution={data.institution}
+      note={data.note}
+      signatureUrl={signatureUrl}
+      onClose={onClose}
+    />
   );
-
-  return createPortal(modal, document.body);
 }
