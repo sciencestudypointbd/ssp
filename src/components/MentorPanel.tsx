@@ -795,6 +795,53 @@ export function MentorPanel({ programs, onBackHome }: MentorPanelProps) {
                         placeholder="ক) ... খ) ... গ) ... ঘ) ..."
                         className="w-full rounded border border-[#CBD5E1] bg-white px-2.5 py-1.5 font-bn text-xs"
                       />
+                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end pt-0.5">
+                        <div className="sm:col-span-4 space-y-0.5">
+                          <label className="block text-[10px] font-semibold uppercase tracking-wide text-[#64748B]">
+                            Marks
+                          </label>
+                          <input
+                            type="number"
+                            min={1}
+                            value={q.marks}
+                            onChange={(e) =>
+                              setCqQuestions((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx
+                                    ? { ...item, marks: Number(e.target.value || 10) }
+                                    : item
+                                )
+                              )
+                            }
+                            className="w-full rounded border border-[#CBD5E1] bg-white px-2.5 py-1 font-mono-num text-xs"
+                          />
+                        </div>
+                        <div className="sm:col-span-8 space-y-0.5">
+                          <label className="block text-[10px] font-semibold text-[#64748B] font-bn">
+                            উত্তর দেওয়ার ধরন (Answer Mode)
+                          </label>
+                          <select
+                            value={q.answerMode || 'both'}
+                            onChange={(e) =>
+                              setCqQuestions((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx
+                                    ? {
+                                        ...item,
+                                        answerMode: e.target.value as 'both' | 'text' | 'photo',
+                                      }
+                                    : item
+                                )
+                              )
+                            }
+                            className="w-full rounded border border-[#CBD5E1] bg-white px-2.5 py-1 font-bn text-xs text-[#0B1220]"
+                          >
+                            <option value="both">উভয় (লিখে অথবা ছবি আপলোড)</option>
+                            <option value="photo">শুধু খাতায় লিখে ছবি আপলোড</option>
+                            <option value="text">শুধু এইখানে টাইপ করে লিখবে</option>
+                          </select>
+                        </div>
+                      </div>
                     </div>
                   ))}
                   <button
@@ -807,6 +854,7 @@ export function MentorPanel({ programs, onBackHome }: MentorPanelProps) {
                           prompt: '',
                           subQuestions: '',
                           marks: 10,
+                          answerMode: 'both',
                         },
                       ])
                     }
