@@ -1721,7 +1721,7 @@ export const ADMISSION_STEPS = [
     number: '02',
     title: 'Verify Your Registration No',
     description:
-      'Enter your Registration Number in the Admission section below Courses to verify in real time.',
+      'Enter your Registration Number in the Admission section in the Exam Hub to verify in real time.',
   },
   {
     number: '03',
