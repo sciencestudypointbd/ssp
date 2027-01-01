@@ -261,8 +261,8 @@ export function AdmissionSection({
       id="admission-section"
       className="border-t border-[#E2E6EC] bg-[#FFFFFF]/70 scroll-mt-20 print:border-0 print:bg-white"
     >
-      <div className="mx-auto max-w-4xl px-4 py-16 sm:px-6 lg:px-8 lg:py-20 print:max-w-none print:px-0 print:py-0">
-        <div className="mb-10 max-w-2xl print-hidden">
+      <div className="mx-auto max-w-[1440px] px-4 py-14 sm:px-6 lg:px-8 lg:py-16 print:max-w-none print:px-0 print:py-0">
+        <div className="mb-10 max-w-3xl print-hidden">
           <p className="text-xs font-medium tracking-wide text-[#A66E12]">
             Verified Admission Portal · {SITE_INFO.shortName}
           </p>
