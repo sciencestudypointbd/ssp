@@ -542,7 +542,7 @@ export function AdminMentorTab({ onContentChanged, flash }: AdminMentorTabProps)
               Mentor Delete Requests ({deleteRequests.length})
             </h2>
             <p className="font-bn text-xs text-[#64748B]">
-              মেন্টর কোনো প্রশ্ন বা ব্যাচ নোটিশ ডিলিট করলে তা সরাসরি মুছে না গিয়ে এখানে Pending থাকে। Approve করলে মুছে যাবে, Reject করলে বহাল থাকবে।
+              মেন্টর কোনো প্রশ্ন, ব্যাচ নোটিশ, কোর্স/ব্যাচ বা নোট/সাজেশন ডিলিট করলে তা সরাসরি মুছে না গিয়ে এখানে Pending থাকে। Approve করলে মুছে যাবে, Reject করলে বহাল থাকবে।
             </p>
           </div>
           {deleteRequests.length === 0 ? (
@@ -556,7 +556,13 @@ export function AdminMentorTab({ onContentChanged, flash }: AdminMentorTabProps)
                   <div className="space-y-0.5">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="rounded bg-[#0B1220] px-2 py-0.5 text-[10px] font-bold uppercase text-[#D99A26]">
-                        {req.targetType === 'exam' ? 'Exam' : 'Batch Notice'}
+                        {req.targetType === 'exam'
+                          ? 'Exam'
+                          : req.targetType === 'course'
+                          ? 'Course / Batch'
+                          : req.targetType === 'note'
+                          ? 'Note / Suggestion'
+                          : 'Batch Notice'}
                       </span>
                       <span className="text-xs font-semibold text-[#0B1220]">
                         {req.targetTitle}
