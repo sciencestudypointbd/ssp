@@ -257,7 +257,7 @@ export function PrintableAdmissionForm({
                     <img
                       src={signatureUrl}
                       alt="Authorized signature"
-                      className="max-h-11 max-w-[155px] object-contain"
+                      className="max-h-11 max-w-[155px] object-contain mix-blend-multiply"
                     />
                   )}
                 </div>
@@ -1022,7 +1022,7 @@ function RoyalCertificateModal({
           <OrnateCertificateFrameSvg />
 
           {/* Main Content Positioned Inside the Frame */}
-          <div className="relative z-10 flex h-full w-full flex-col justify-between px-[9.5%] pt-[4.6%] pb-[10.8%] print:pb-[11%]">
+          <div className="relative z-10 flex h-full w-full flex-col justify-between px-[9.5%] pt-[4.6%] pb-[8.2%] print:pb-[8.2%]">
             {/* TOP: Crest Emblem breaking over top border */}
             <div className="flex flex-col items-center text-center">
               <div className="-mt-[1%] mb-1">
@@ -1120,7 +1120,7 @@ function RoyalCertificateModal({
             {/* FOOTER: Left Notched Date/ID Box | Center Gold Ribbon Seal | Right Notched Dual Signatures Box (cleanly inside inner gold margin) */}
             <div className="relative grid grid-cols-[0.88fr_auto_1.18fr] items-end gap-3 sm:gap-4 px-1">
               {/* Left: Date & Certificate ID */}
-              <NotchedFooterBox className="mb-1 py-2 text-center">
+              <NotchedFooterBox className="mb-0.5 py-2 text-center">
                 <div className="text-[10.5px] sm:text-[12.5px] print:text-[13px] leading-[1.55] text-[#1f2937] whitespace-nowrap">
                   <div>
                     <strong>Date:</strong> {issueDate}
@@ -1133,12 +1133,12 @@ function RoyalCertificateModal({
               </NotchedFooterBox>
 
               {/* Center: Embossed Gold Ribbon Seal */}
-              <div className="-mb-7 sm:-mb-8 print:-mb-8 flex items-end justify-center px-0.5">
+              <div className="-mb-5 sm:-mb-6 print:-mb-6 flex items-end justify-center px-0.5">
                 <EmbossedRibbonSeal archedLabel={sealArchedLabel} year={displayYear} />
               </div>
 
               {/* Right: Dual Signatures Box */}
-              <NotchedFooterBox className="mb-1 px-3 py-2">
+              <NotchedFooterBox className="mb-0.5 px-3 py-2">
                 <div className="grid grid-cols-2 gap-3 text-center items-end">
                   <div className="min-w-0">
                     <div className="mb-1 flex h-[28px] sm:h-[32px] items-end justify-center border-b-[1px] border-dotted border-[#4b5563] pb-0.5">
@@ -1146,7 +1146,7 @@ function RoyalCertificateModal({
                         <img
                           src={effectiveCoordSig}
                           alt="Academic Coordinator signature"
-                          className="max-h-[28px] max-w-[115px] object-contain"
+                          className="max-h-[28px] max-w-[115px] object-contain mix-blend-multiply"
                         />
                       ) : coordName ? (
                         <span className="font-handwriting text-[17px] sm:text-[21px] leading-none text-[#142338] whitespace-nowrap">
@@ -1164,7 +1164,7 @@ function RoyalCertificateModal({
                         <img
                           src={effectiveDirSig}
                           alt="Director signature"
-                          className="max-h-[28px] max-w-[115px] object-contain"
+                          className="max-h-[28px] max-w-[115px] object-contain mix-blend-multiply"
                         />
                       ) : dirName ? (
                         <span className="font-handwriting text-[17px] sm:text-[21px] leading-none text-[#142338] whitespace-nowrap">
