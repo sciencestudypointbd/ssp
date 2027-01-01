@@ -62,6 +62,7 @@ import {
   updateSchoolByAdmin,
 } from '../lib/scholarshipService';
 import {
+  PrintableBulkScholarshipCertificates,
   PrintableScholarshipCertificate,
   UnifiedScholarshipCertificateData,
 } from './AdminPrintViews';
@@ -170,9 +171,16 @@ export function AdminScholarshipTab({
   const [winSchoolName, setWinSchoolName] = useState('');
   const [winNote, setWinNote] = useState('');
   const [savingWinner, setSavingWinner] = useState(false);
+  const [winSchoolFilter, setWinSchoolFilter] = useState<string>('all');
+  const [winClassFilter, setWinClassFilter] = useState<'all' | ScholarshipClass>('all');
+  const [winTypeFilter, setWinTypeFilter] = useState<string>('all');
   const [certPreview, setCertPreview] = useState<UnifiedScholarshipCertificateData | null>(
     null
   );
+  const [bulkCertPreview, setBulkCertPreview] = useState<{
+    title: string;
+    items: UnifiedScholarshipCertificateData[];
+  } | null>(null);
 
   // Notice form
   const [editingNoticeId, setEditingNoticeId] = useState<string | null>(null);
@@ -384,6 +392,44 @@ export function AdminScholarshipTab({
 
   const effectiveWinType =
     winType === '__custom__' ? winCustomType.trim() : winType.trim();
+
+  const winnerSchoolOptions = useMemo(() => {
+    const names = new Set<string>();
+    let hasBlank = false;
+    winners.forEach((w) => {
+      const name = (w.schoolName || '').trim();
+      if (name) names.add(name);
+      else hasBlank = true;
+    });
+    return {
+      list: Array.from(names).sort((a, b) => a.localeCompare(b)),
+      hasBlank,
+    };
+  }, [winners]);
+
+  const winnerTypeOptions = useMemo(() => {
+    const types = new Set<string>();
+    winners.forEach((w) => {
+      const t = (w.scholarshipType || '').trim();
+      if (t) types.add(t);
+    });
+    return Array.from(types).sort((a, b) => a.localeCompare(b));
+  }, [winners]);
+
+  const filteredWinners = useMemo(() => {
+    return winners.filter((w) => {
+      const sName = (w.schoolName || '').trim();
+      if (winSchoolFilter === '__none__' && sName) return false;
+      if (winSchoolFilter !== 'all' && winSchoolFilter !== '__none__' && sName !== winSchoolFilter) {
+        return false;
+      }
+      if (winClassFilter !== 'all' && w.studentClass !== winClassFilter) return false;
+      if (winTypeFilter !== 'all' && (w.scholarshipType || '').trim() !== winTypeFilter) {
+        return false;
+      }
+      return true;
+    });
+  }, [winners, winSchoolFilter, winClassFilter, winTypeFilter]);
 
   const handleWinnerSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -2041,17 +2087,109 @@ export function AdminScholarshipTab({
               </form>
 
               <div className="lg:col-span-7 rounded-xl border border-[#E2E6EC] bg-white overflow-hidden">
-                <div className="border-b border-[#E2E6EC] px-5 py-4">
-                  <h2 className="font-display text-xl font-semibold text-[#0B192C]">
-                    Published Scholarship Winners ({winners.length})
-                  </h2>
-                  <p className="font-bn text-xs text-[#64748B]">
-                    এখানে যুক্ত রোল নম্বরগুলো Check Scholarship Result ও প্রতিষ্ঠানের Scholarship ট্যাবে স্বয়ংক্রিয়ভাবে দেখাবে এবং এক ক্লিকে ইউনিফাইড সার্টিফিকেট প্রিন্ট করা যাবে।
-                  </p>
+                <div className="border-b border-[#E2E6EC] px-5 py-4 space-y-3">
+                  <div>
+                    <h2 className="font-display text-xl font-semibold text-[#0B192C]">
+                      Published Scholarship Winners ({filteredWinners.length}
+                      {filteredWinners.length !== winners.length ? ` / ${winners.length}` : ''})
+                    </h2>
+                    <p className="font-bn text-xs text-[#64748B]">
+                      এখানে যুক্ত রোল নম্বরগুলো Check Scholarship Result ও প্রতিষ্ঠানের Scholarship ট্যাবে স্বয়ংক্রিয়ভাবে দেখাবে এবং এক ক্লিকে ইউনিফাইড সার্টিফিকেট প্রিন্ট করা যাবে।
+                    </p>
+                  </div>
+
+                  {/* Institution / Class / Scholarship Type Filter & Bulk Print Certificates */}
+                  <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                    <select
+                      aria-label="Filter winners by institution"
+                      value={winSchoolFilter}
+                      onChange={(e) => setWinSchoolFilter(e.target.value)}
+                      className="rounded-md border border-[#CBD5E1] bg-white px-2.5 py-1.5 text-xs text-[#0B192C] max-w-[190px]"
+                    >
+                      <option value="all">All Institutions</option>
+                      {winnerSchoolOptions.list.map((name) => (
+                        <option key={name} value={name}>
+                          {name}
+                        </option>
+                      ))}
+                      {winnerSchoolOptions.hasBlank && (
+                        <option value="__none__">No Institution</option>
+                      )}
+                    </select>
+
+                    <select
+                      aria-label="Filter winners by class"
+                      value={winClassFilter}
+                      onChange={(e) =>
+                        setWinClassFilter(e.target.value as 'all' | ScholarshipClass)
+                      }
+                      className="rounded-md border border-[#CBD5E1] bg-white px-2.5 py-1.5 text-xs text-[#0B192C]"
+                    >
+                      <option value="all">All Classes</option>
+                      {SCHOLARSHIP_CLASSES.map((c) => (
+                        <option key={c} value={c}>
+                          Class {c}
+                        </option>
+                      ))}
+                    </select>
+
+                    <select
+                      aria-label="Filter winners by scholarship type"
+                      value={winTypeFilter}
+                      onChange={(e) => setWinTypeFilter(e.target.value)}
+                      className="rounded-md border border-[#CBD5E1] bg-white px-2.5 py-1.5 text-xs text-[#0B192C] max-w-[210px]"
+                    >
+                      <option value="all">All Types</option>
+                      {winnerTypeOptions.map((t) => (
+                        <option key={t} value={t}>
+                          {t}
+                        </option>
+                      ))}
+                    </select>
+
+                    <button
+                      type="button"
+                      disabled={filteredWinners.length === 0}
+                      onClick={() => {
+                        const parts = [
+                          winSchoolFilter === 'all'
+                            ? 'All Institutions'
+                            : winSchoolFilter === '__none__'
+                            ? 'No Institution'
+                            : winSchoolFilter,
+                          winClassFilter === 'all' ? 'All Classes' : `Class ${winClassFilter}`,
+                          winTypeFilter === 'all' ? 'All Types' : winTypeFilter,
+                        ];
+                        setBulkCertPreview({
+                          title: `Bulk Certificates — ${parts.join(' · ')}`,
+                          items: filteredWinners.map((w) => ({
+                            certificateId: w.certificateId || undefined,
+                            rollNo: w.rollNo,
+                            studentName: w.studentName,
+                            classOrBatchLabel: `Class ${w.studentClass}`,
+                            institution: w.schoolName || undefined,
+                            scholarshipType: w.scholarshipType,
+                            year: w.year,
+                            issueDate: w.issuedAt || undefined,
+                            note: w.note || undefined,
+                            sourceLabel: 'Annual Scholarship Examination',
+                          })),
+                        });
+                      }}
+                      className="ml-auto inline-flex items-center gap-1.5 rounded-md bg-[#0B192C] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#132947] disabled:opacity-50 whitespace-nowrap"
+                    >
+                      <Printer className="h-3.5 w-3.5 text-[#C59B27]" />
+                      Print All ({filteredWinners.length})
+                    </button>
+                  </div>
                 </div>
                 {winners.length === 0 ? (
                   <div className="p-10 text-center font-bn text-sm text-[#64748B]">
                     এখনো কোনো বৃত্তিপ্রাপ্ত শিক্ষার্থীর তথ্য যোগ করা হয়নি।
+                  </div>
+                ) : filteredWinners.length === 0 ? (
+                  <div className="p-10 text-center font-bn text-sm text-[#64748B]">
+                    নির্বাচিত ফিল্টার অনুযায়ী কোনো বৃত্তিপ্রাপ্ত শিক্ষার্থী পাওয়া যায়নি।
                   </div>
                 ) : (
                   <div className="overflow-x-auto">
@@ -2067,7 +2205,7 @@ export function AdminScholarshipTab({
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#E2E6EC]">
-                        {winners.map((w) => (
+                        {filteredWinners.map((w) => (
                           <tr key={w.id}>
                             <td className="px-4 py-3 font-mono-num font-bold text-[#0B192C]">
                               {w.rollNo}
@@ -2473,6 +2611,16 @@ export function AdminScholarshipTab({
           coordinatorSignatureUrl={coordinatorSignatureUrl}
           directorSignatureUrl={directorSignatureUrl}
           onClose={() => setCertPreview(null)}
+        />
+      )}
+
+      {bulkCertPreview && (
+        <PrintableBulkScholarshipCertificates
+          items={bulkCertPreview.items}
+          title={bulkCertPreview.title}
+          coordinatorSignatureUrl={coordinatorSignatureUrl}
+          directorSignatureUrl={directorSignatureUrl}
+          onClose={() => setBulkCertPreview(null)}
         />
       )}
     </div>
