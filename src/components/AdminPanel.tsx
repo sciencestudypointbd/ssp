@@ -1886,7 +1886,6 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
                 disabled={savingNotice}
                 className="w-full inline-flex items-center justify-center gap-2 rounded-md bg-[#0B1220] px-4 py-2.5 text-sm font-medium text-white hover:bg-[#1E293B] disabled:opacity-60"
               >
-                <Plus className="h-4 w-4" />
                 {savingNotice
                   ? 'Saving...'
                   : editingNoticeId
