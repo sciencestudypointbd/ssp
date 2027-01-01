@@ -283,6 +283,7 @@ export interface ScholarshipWinner {
   scholarshipType: string;
   schoolCode?: string;
   schoolName?: string;
+  photoBase64?: string;
   note?: string;
   issuedAt?: string;
   createdAtMs: number;
@@ -298,6 +299,7 @@ export interface CourseScholarshipWinner {
   studentName: string;
   institution?: string;
   phone?: string;
+  photoBase64?: string;
   year: string;
   scholarshipType: string;
   note?: string;
