@@ -275,6 +275,7 @@ export type ScholarshipTypeOption = (typeof SCHOLARSHIP_TYPES)[number];
 
 export interface ScholarshipWinner {
   id: string;
+  certificateId?: string;
   rollNo: string;
   studentName: string;
   studentClass: ScholarshipClass;
@@ -289,6 +290,7 @@ export interface ScholarshipWinner {
 
 export interface CourseScholarshipWinner {
   id: string;
+  certificateId?: string;
   courseId: string;
   courseTitle: string;
   batchName: string;
