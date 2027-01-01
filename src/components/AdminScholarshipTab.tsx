@@ -68,6 +68,10 @@ import {
   UnifiedScholarshipCertificateData,
 } from './AdminPrintViews';
 import { PrintableScholarshipAdmitCards } from './ScholarshipAdmitCard';
+import {
+  compareRollSerial,
+  PrintableScholarshipAttendanceSheet,
+} from './ScholarshipAttendanceSheet';
 
 function parseRollTemplate(
   raw: string
@@ -158,6 +162,13 @@ export function AdminScholarshipTab({
   const [indCenterDrafts, setIndCenterDrafts] = useState<Record<string, string>>({});
   const [savingIndId, setSavingIndId] = useState<string | null>(null);
   const [indClassFilter, setIndClassFilter] = useState<'all' | ScholarshipClass>('all');
+  const [attCenterFilter, setAttCenterFilter] = useState<string>('all');
+  const [attClassFilter, setAttClassFilter] = useState<'all' | ScholarshipClass>('all');
+  const [attendanceModal, setAttendanceModal] = useState<{
+    students: ScholarshipStudent[];
+    centerLabel: string;
+    classLabel: string;
+  } | null>(null);
 
   // Winners / Results form
   const [editingWinnerId, setEditingWinnerId] = useState<string | null>(null);
@@ -384,6 +395,32 @@ export function AdminScholarshipTab({
       }))
       .filter((g) => g.students.length > 0);
   }, [allApprovedIndividuals, indClassFilter]);
+
+  // Attendance Sheet options (approved students grouped by Exam Center & Class, sorted by roll serial)
+  const attendanceCenterOptions = useMemo(() => {
+    const centers = new Set<string>();
+    students.forEach((s) => {
+      if (s.status !== 'approved') return;
+      const c = (s.examCenter || '').trim();
+      if (c) centers.add(c);
+    });
+    return Array.from(centers).sort((a, b) => a.localeCompare(b));
+  }, [students]);
+
+  const attendanceStudentsByCenter = useMemo(() => {
+    return students.filter((s) => {
+      if (s.status !== 'approved') return false;
+      const c = (s.examCenter || '').trim();
+      if (attCenterFilter === 'all') return true;
+      return c === attCenterFilter;
+    });
+  }, [students, attCenterFilter]);
+
+  const attendanceCandidates = useMemo(() => {
+    return attendanceStudentsByCenter
+      .filter((s) => attClassFilter === 'all' || s.studentClass === attClassFilter)
+      .sort(compareRollSerial);
+  }, [attendanceStudentsByCenter, attClassFilter]);
 
   // Auto-match Scholarship Student by Roll in Winners form
   const matchedWinnerStudent = useMemo(() => {
@@ -898,8 +935,8 @@ export function AdminScholarshipTab({
           {/* ==================== 2. STUDENTS & INDIVIDUAL APPLICANTS ==================== */}
           {subTab === 'students' && (
             <div className="rounded-xl border border-[#E2E6EC] bg-white overflow-hidden">
-              <div className="border-b border-[#E2E6EC] p-5 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-                <div>
+              <div className="border-b border-[#E2E6EC] p-5 flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+                <div className="min-w-0">
                   <h2 className="font-display text-xl font-semibold text-[#0B192C]">
                     Scholarship Candidates ({filteredStudents.length})
                   </h2>
@@ -907,7 +944,23 @@ export function AdminScholarshipTab({
                     রোল নম্বর দিয়ে Approve করুন। Approve হলে শিক্ষার্থী/প্রতিষ্ঠান অ্যাডমিট কার্ড ডাউনলোড করতে পারবে।
                   </p>
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap lg:flex-nowrap items-center gap-2 shrink-0">
+                  <select
+                    aria-label="Filter by Type"
+                    value={stuTypeFilter}
+                    onChange={(e) => {
+                      const next = e.target.value as typeof stuTypeFilter;
+                      setStuTypeFilter(next);
+                      if (next === 'individual') {
+                        setStuSchoolFilter('all');
+                      }
+                    }}
+                    className="rounded-md border border-[#CBD5E1] bg-white px-2.5 py-1.5 text-xs shrink-0"
+                  >
+                    <option value="all">All Types</option>
+                    <option value="institutional">Institutional</option>
+                    <option value="individual">Individual</option>
+                  </select>
                   <select
                     aria-label="Filter by Institution"
                     value={stuSchoolFilter}
@@ -918,7 +971,7 @@ export function AdminScholarshipTab({
                         setStuTypeFilter('institutional');
                       }
                     }}
-                    className="max-w-[220px] rounded-md border border-[#CBD5E1] bg-white px-2.5 py-1.5 text-xs"
+                    className="max-w-[175px] rounded-md border border-[#CBD5E1] bg-white px-2.5 py-1.5 text-xs"
                   >
                     <option value="all">All Institutions</option>
                     {schoolFilterOptions.map((opt) => (
@@ -928,24 +981,10 @@ export function AdminScholarshipTab({
                     ))}
                   </select>
                   <select
-                    value={stuTypeFilter}
-                    onChange={(e) => {
-                      const next = e.target.value as typeof stuTypeFilter;
-                      setStuTypeFilter(next);
-                      if (next === 'individual') {
-                        setStuSchoolFilter('all');
-                      }
-                    }}
-                    className="rounded-md border border-[#CBD5E1] bg-white px-2.5 py-1.5 text-xs"
-                  >
-                    <option value="all">All Types</option>
-                    <option value="institutional">Institutional</option>
-                    <option value="individual">Individual</option>
-                  </select>
-                  <select
+                    aria-label="Filter by Class"
                     value={stuClassFilter}
                     onChange={(e) => setStuClassFilter(e.target.value as typeof stuClassFilter)}
-                    className="rounded-md border border-[#CBD5E1] bg-white px-2.5 py-1.5 text-xs"
+                    className="rounded-md border border-[#CBD5E1] bg-white px-2.5 py-1.5 text-xs shrink-0"
                   >
                     <option value="all">All Classes</option>
                     {SCHOLARSHIP_CLASSES.map((c) => (
@@ -955,9 +994,10 @@ export function AdminScholarshipTab({
                     ))}
                   </select>
                   <select
+                    aria-label="Filter by Status"
                     value={stuStatusFilter}
                     onChange={(e) => setStuStatusFilter(e.target.value as typeof stuStatusFilter)}
-                    className="rounded-md border border-[#CBD5E1] bg-white px-2.5 py-1.5 text-xs"
+                    className="rounded-md border border-[#CBD5E1] bg-white px-2.5 py-1.5 text-xs shrink-0"
                   >
                     <option value="all">All Status</option>
                     <option value="draft">Draft (Saved)</option>
@@ -968,10 +1008,10 @@ export function AdminScholarshipTab({
                   <button
                     type="button"
                     onClick={handleBulkPrint}
-                    className="inline-flex items-center gap-1.5 rounded-md bg-[#0B192C] px-3 py-1.5 text-xs font-semibold text-white"
+                    className="inline-flex items-center gap-1.5 rounded-md bg-[#0B192C] px-3 py-1.5 text-xs font-semibold text-white whitespace-nowrap shrink-0 hover:bg-[#132947] transition-colors"
                   >
                     <Printer className="h-3.5 w-3.5 text-[#C59B27]" />
-                    Bulk Print Admit Cards
+                    Print Admit Cards
                   </button>
                 </div>
               </div>
@@ -1344,6 +1384,86 @@ export function AdminScholarshipTab({
           {/* ==================== 2B. ROLLS & EXAM CENTERS ==================== */}
           {subTab === 'rolls' && (
             <div className="space-y-5">
+              {/* Attendance Sheet Download Bar (Center + Class, continuous roll-serial A4 sheet) */}
+              <div className="rounded-xl border border-[#C59B27]/50 bg-[#FDFBF5] p-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <FileText className="h-4 w-4 text-[#A66E12] shrink-0" />
+                    <h3 className="font-display text-base font-semibold text-[#0B192C]">
+                      Attendance Sheet Download
+                    </h3>
+                  </div>
+                  <p className="font-bn text-[11px] text-[#475569] mt-0.5">
+                    কেন্দ্র ও ক্লাস সিলেক্ট করলে ওই কেন্দ্রের সব Approved শিক্ষার্থীর রোলের সিরিয়াল অনুযায়ী A4 Attendance Sheet ডাউনলোড / প্রিন্ট হবে।
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <select
+                    aria-label="Select Exam Center for Attendance Sheet"
+                    value={attCenterFilter}
+                    onChange={(e) => setAttCenterFilter(e.target.value)}
+                    className="max-w-[210px] rounded-md border border-[#CBD5E1] bg-white px-2.5 py-2 text-xs text-[#0B192C]"
+                  >
+                    <option value="all">
+                      All Centers ({attendanceCenterOptions.length})
+                    </option>
+                    {attendanceCenterOptions.map((center) => (
+                      <option key={center} value={center}>
+                        {center}
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    aria-label="Select Class for Attendance Sheet"
+                    value={attClassFilter}
+                    onChange={(e) =>
+                      setAttClassFilter(e.target.value as 'all' | ScholarshipClass)
+                    }
+                    className="rounded-md border border-[#CBD5E1] bg-white px-2.5 py-2 text-xs text-[#0B192C]"
+                  >
+                    <option value="all">
+                      All Classes ({attendanceStudentsByCenter.length})
+                    </option>
+                    {SCHOLARSHIP_CLASSES.map((c) => {
+                      const cnt = attendanceStudentsByCenter.filter(
+                        (s) => s.studentClass === c
+                      ).length;
+                      return (
+                        <option key={c} value={c}>
+                          Class {c} ({cnt})
+                        </option>
+                      );
+                    })}
+                  </select>
+
+                  <button
+                    type="button"
+                    disabled={attendanceCandidates.length === 0}
+                    onClick={() => {
+                      if (attendanceCandidates.length === 0) {
+                        flash('error', 'এই কেন্দ্র ও ক্লাসে কোনো Approved শিক্ষার্থী পাওয়া যায়নি।');
+                        return;
+                      }
+                      setAttendanceModal({
+                        students: attendanceCandidates,
+                        centerLabel:
+                          attCenterFilter === 'all' ? 'All Exam Centers' : attCenterFilter,
+                        classLabel:
+                          attClassFilter === 'all'
+                            ? 'All Classes'
+                            : `Class ${attClassFilter}`,
+                      });
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-md bg-[#0B192C] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#132947] disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap shrink-0 transition-colors"
+                  >
+                    <Download className="h-3.5 w-3.5 text-[#C59B27]" />
+                    Attendance Sheet ({attendanceCandidates.length})
+                  </button>
+                </div>
+              </div>
+
               <div className="rounded-xl border border-[#E2E6EC] bg-white p-5 space-y-4">
                 <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#E2E6EC] pb-3">
                   <div>
@@ -2636,6 +2756,17 @@ export function AdminScholarshipTab({
           signatureUrl={controllerSignatureUrl}
           examDate={settings.examDate}
           onClose={() => setPrintModal(null)}
+        />
+      )}
+
+      {attendanceModal && (
+        <PrintableScholarshipAttendanceSheet
+          students={attendanceModal.students}
+          centerLabel={attendanceModal.centerLabel}
+          classLabel={attendanceModal.classLabel}
+          examDate={settings.examDate}
+          signatureUrl={controllerSignatureUrl}
+          onClose={() => setAttendanceModal(null)}
         />
       )}
 
