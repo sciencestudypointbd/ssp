@@ -1,7 +1,6 @@
 import { ArrowRight, ArrowUpRight, CheckCircle2, Clock, Lock, Pin } from 'lucide-react';
 import { useState } from 'react';
 import {
-  AdmissionRecord,
   CourseItem,
   PaymentRequest,
   ProgramGroup,
@@ -10,7 +9,6 @@ import {
   SITE_INFO,
   UserEntitlement,
 } from '../data/siteData';
-import { AdmissionSection } from './AdmissionPage';
 
 type ProgramFilter = 'all' | ProgramId;
 
@@ -23,10 +21,6 @@ interface CoursesPageProps {
   onBuyCourse?: (course: CourseItem) => void;
   onOpenRegister: (programId?: ProgramId, subject?: string) => void;
   onOpenPortal?: () => void;
-  onSubmitAdmission: (record: AdmissionRecord) => Promise<{
-    savedToFirestore?: boolean;
-    firestoreError?: string;
-  }>;
 }
 
 export function CoursesPage({
@@ -38,7 +32,6 @@ export function CoursesPage({
   onBuyCourse,
   onOpenRegister,
   onOpenPortal,
-  onSubmitAdmission,
 }: CoursesPageProps) {
   const [programFilter, setProgramFilter] =
     useState<ProgramFilter>(initialFilter);
@@ -69,7 +62,7 @@ export function CoursesPage({
             Courses &amp; Batches
           </h1>
           <p className="mt-3 max-w-2xl text-base leading-relaxed text-[#475569]">
-            Explore SSC, HSC, and Undergraduate science programs and paid batches with recorded classes and batch notices. Verified students can complete admission directly below.
+            Explore SSC, HSC, and Undergraduate science programs and paid batches with recorded classes and batch notices.
           </p>
         </div>
       </section>
@@ -223,12 +216,6 @@ export function CoursesPage({
           ))}
         </div>
       </section>
-
-      {/* Admission Section placed exclusively underneath Courses */}
-      <AdmissionSection
-        onOpenRegister={() => onOpenRegister('hsc')}
-        onSubmitAdmission={onSubmitAdmission}
-      />
     </div>
   );
 }
