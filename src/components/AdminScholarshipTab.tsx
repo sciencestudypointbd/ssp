@@ -51,6 +51,7 @@ import {
   fetchScholarshipNotices,
   fetchScholarshipSettings,
   fetchScholarshipWinners,
+  generateScholarshipCertificateId,
   readScholarshipNoticeFile,
   saveScholarshipFeeConfig,
   saveScholarshipNoticeByAdmin,
@@ -87,12 +88,16 @@ function formatSequentialRoll(
 }
 
 interface AdminScholarshipTabProps {
-  signatureUrl?: string;
+  controllerSignatureUrl?: string;
+  coordinatorSignatureUrl?: string;
+  directorSignatureUrl?: string;
   flash: (kind: 'success' | 'error', text: string) => void;
 }
 
 export function AdminScholarshipTab({
-  signatureUrl,
+  controllerSignatureUrl,
+  coordinatorSignatureUrl,
+  directorSignatureUrl,
   flash,
 }: AdminScholarshipTabProps) {
   const [subTab, setSubTab] = useState<
@@ -154,6 +159,7 @@ export function AdminScholarshipTab({
 
   // Winners / Results form
   const [editingWinnerId, setEditingWinnerId] = useState<string | null>(null);
+  const [winCertificateId, setWinCertificateId] = useState('');
   const [winRoll, setWinRoll] = useState('');
   const [winName, setWinName] = useState('');
   const [winClass, setWinClass] = useState<ScholarshipClass>('Five');
@@ -364,6 +370,7 @@ export function AdminScholarshipTab({
 
   const resetWinnerForm = () => {
     setEditingWinnerId(null);
+    setWinCertificateId('');
     setWinRoll('');
     setWinName('');
     setWinClass('Five');
@@ -386,8 +393,9 @@ export function AdminScholarshipTab({
     }
     setSavingWinner(true);
     try {
-      await saveScholarshipWinnerByAdmin(
+      const saved = await saveScholarshipWinnerByAdmin(
         {
+          certificateId: winCertificateId.trim().toUpperCase() || undefined,
           rollNo: winRoll,
           studentName: winName,
           studentClass: winClass,
@@ -401,7 +409,10 @@ export function AdminScholarshipTab({
       );
       resetWinnerForm();
       await loadAll();
-      flash('success', 'বৃত্তিপ্রাপ্ত শিক্ষার্থীর তথ্য সংরক্ষিত হয়েছে।');
+      flash(
+        'success',
+        `বৃত্তিপ্রাপ্ত শিক্ষার্থীর তথ্য সংরক্ষিত হয়েছে। Certificate ID: ${saved.certificateId}`
+      );
     } catch (err) {
       flash('error', err instanceof Error ? err.message : 'সংরক্ষণ করা যায়নি।');
     } finally {
@@ -1834,6 +1845,7 @@ export function AdminScholarshipTab({
                       type="button"
                       onClick={() =>
                         setCertPreview({
+                          certificateId: winCertificateId.trim().toUpperCase() || undefined,
                           rollNo: winRoll.trim().toUpperCase(),
                           studentName: winName.trim() || matchedWinnerStudent.studentName,
                           classOrBatchLabel: `Class ${winClass}`,
@@ -1962,6 +1974,35 @@ export function AdminScholarshipTab({
                   />
                 </div>
 
+                <div>
+                  <div className="mb-1 flex items-center justify-between">
+                    <label className="block text-xs font-medium text-[#0B192C]">
+                      Certificate ID (SCSSP-7 Digits)
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const existingIds = new Set(
+                          winners
+                            .map((w) => (w.certificateId || '').trim().toUpperCase())
+                            .filter(Boolean)
+                        );
+                        setWinCertificateId(generateScholarshipCertificateId(existingIds));
+                      }}
+                      className="text-[11px] font-semibold text-[#A66E12] hover:underline"
+                    >
+                      Generate ID
+                    </button>
+                  </div>
+                  <input
+                    type="text"
+                    value={winCertificateId}
+                    onChange={(e) => setWinCertificateId(e.target.value.toUpperCase())}
+                    placeholder="খালি রাখলে আপলোডের সময় অটো তৈরি হবে (যেমন: SCSSP-2456742)"
+                    className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 font-mono-num text-xs uppercase"
+                  />
+                </div>
+
                 <div className="flex flex-wrap gap-2 pt-1">
                   <button
                     type="submit"
@@ -1979,6 +2020,7 @@ export function AdminScholarshipTab({
                       type="button"
                       onClick={() =>
                         setCertPreview({
+                          certificateId: winCertificateId.trim().toUpperCase() || undefined,
                           rollNo: winRoll.trim().toUpperCase(),
                           studentName: winName.trim(),
                           classOrBatchLabel: `Class ${winClass}`,
@@ -2017,6 +2059,7 @@ export function AdminScholarshipTab({
                       <thead className="border-b border-[#E2E6EC] bg-[#F8F9FB] text-[10px] uppercase tracking-wider text-[#64748B]">
                         <tr>
                           <th className="px-4 py-3">Roll</th>
+                          <th className="px-3 py-3">Certificate ID</th>
                           <th className="px-3 py-3">Student</th>
                           <th className="px-3 py-3">Class / Year</th>
                           <th className="px-3 py-3">Scholarship Type</th>
@@ -2028,6 +2071,9 @@ export function AdminScholarshipTab({
                           <tr key={w.id}>
                             <td className="px-4 py-3 font-mono-num font-bold text-[#0B192C]">
                               {w.rollNo}
+                            </td>
+                            <td className="px-3 py-3 font-mono-num text-[11px] font-semibold text-[#8E6D15] whitespace-nowrap">
+                              {w.certificateId || '—'}
                             </td>
                             <td className="px-3 py-3">
                               <p className="font-semibold text-[#0B192C]">{w.studentName}</p>
@@ -2053,6 +2099,7 @@ export function AdminScholarshipTab({
                                   title="Generate Scholarship Certificate"
                                   onClick={() =>
                                     setCertPreview({
+                                      certificateId: w.certificateId || undefined,
                                       rollNo: w.rollNo,
                                       studentName: w.studentName,
                                       classOrBatchLabel: `Class ${w.studentClass}`,
@@ -2070,8 +2117,10 @@ export function AdminScholarshipTab({
                                 </button>
                                 <button
                                   type="button"
+                                  title="Edit winner / Certificate ID"
                                   onClick={() => {
                                     setEditingWinnerId(w.id);
+                                    setWinCertificateId(w.certificateId || '');
                                     setWinRoll(w.rollNo);
                                     setWinName(w.studentName);
                                     setWinClass(w.studentClass);
@@ -2411,7 +2460,7 @@ export function AdminScholarshipTab({
         <PrintableScholarshipAdmitCards
           students={printModal.students}
           title={printModal.title}
-          signatureUrl={signatureUrl}
+          signatureUrl={controllerSignatureUrl}
           examDate={settings.examDate}
           onClose={() => setPrintModal(null)}
         />
@@ -2420,7 +2469,9 @@ export function AdminScholarshipTab({
       {certPreview && (
         <PrintableScholarshipCertificate
           data={certPreview}
-          signatureUrl={signatureUrl}
+          signatureUrl=""
+          coordinatorSignatureUrl={coordinatorSignatureUrl}
+          directorSignatureUrl={directorSignatureUrl}
           onClose={() => setCertPreview(null)}
         />
       )}
