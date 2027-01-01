@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Award, Printer, ShieldCheck, X } from 'lucide-react';
 import { AdmissionRecord, SITE_INFO } from '../data/siteData';
@@ -331,7 +331,14 @@ function buildDefaultCertificateId(
 }
 
 /* Ornate repeating navy filigree border + inner gold diamond lattice + 4 gold corner flourishes */
-function OrnateCertificateFrameSvg() {
+function OrnateCertificateFrameSvg({ idPrefix }: { idPrefix: string }) {
+  const scrollHId = `${idPrefix}-navy-scroll-h`;
+  const scrollVId = `${idPrefix}-navy-scroll-v`;
+  const latticeId = `${idPrefix}-gold-lattice`;
+  const cornerId = `${idPrefix}-corner-flourish`;
+  const medalGradId = `${idPrefix}-medal-grad`;
+  const ribbonGradId = `${idPrefix}-ribbon-grad`;
+
   return (
     <svg
       viewBox="0 0 1122 794"
@@ -342,7 +349,7 @@ function OrnateCertificateFrameSvg() {
       <defs>
         {/* Horizontal navy scroll pattern */}
         <pattern
-          id="ssp-navy-scroll-h"
+          id={scrollHId}
           width="68"
           height="26"
           patternUnits="userSpaceOnUse"
@@ -370,7 +377,7 @@ function OrnateCertificateFrameSvg() {
 
         {/* Vertical navy scroll pattern */}
         <pattern
-          id="ssp-navy-scroll-v"
+          id={scrollVId}
           width="26"
           height="68"
           patternUnits="userSpaceOnUse"
@@ -383,7 +390,7 @@ function OrnateCertificateFrameSvg() {
             strokeWidth="1.6"
           />
           <path
-            d="M13 0 C23 8, 23 18, 13 24 C3 30, 3 40, 13 46 C23 52, 23 60, 13 68"
+            d="M13 0 C23 8, 23 18, 13 24 C23 30, 23 40, 13 46 C3 52, 3 60, 13 68"
             fill="none"
             stroke="#dfc07b"
             strokeWidth="0.9"
@@ -398,7 +405,7 @@ function OrnateCertificateFrameSvg() {
 
         {/* Inner gold diamond lattice strip */}
         <pattern
-          id="ssp-gold-lattice"
+          id={latticeId}
           width="10"
           height="10"
           patternUnits="userSpaceOnUse"
@@ -407,7 +414,7 @@ function OrnateCertificateFrameSvg() {
         </pattern>
 
         {/* Corner scrollwork motif */}
-        <g id="ssp-corner-flourish">
+        <g id={cornerId}>
           <path
             d="M4 4 C26 4, 48 6, 66 20 C52 16, 36 16, 28 24 C40 24, 48 32, 46 42 C38 34, 28 34, 22 40 C22 48, 26 56, 32 62 C20 58, 12 46, 12 34 C12 20, 4 12, 4 4 Z"
             fill="#d4b572"
@@ -450,13 +457,13 @@ function OrnateCertificateFrameSvg() {
         </g>
 
         {/* Gold foil metallic gradient for seal & accents */}
-        <radialGradient id="ssp-medal-grad" cx="38%" cy="32%" r="68%">
+        <radialGradient id={medalGradId} cx="38%" cy="32%" r="68%">
           <stop offset="0%" stopColor="#fff0b8" />
           <stop offset="32%" stopColor="#e6c46d" />
           <stop offset="72%" stopColor="#c99f45" />
           <stop offset="100%" stopColor="#9c7526" />
         </radialGradient>
-        <linearGradient id="ssp-ribbon-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+        <linearGradient id={ribbonGradId} x1="0%" y1="0%" x2="100%" y2="0%">
           <stop offset="0%" stopColor="#a97f2c" />
           <stop offset="45%" stopColor="#edd07e" />
           <stop offset="100%" stopColor="#a17726" />
@@ -468,10 +475,10 @@ function OrnateCertificateFrameSvg() {
       <rect x="30" y="30" width="1062" height="734" fill="none" stroke="#c7a359" strokeWidth="1.8" />
 
       {/* Ornate Navy Scrollwork Band (Top / Bottom / Left / Right) */}
-      <rect x="32" y="32" width="1058" height="26" fill="url(#ssp-navy-scroll-h)" />
-      <rect x="32" y="736" width="1058" height="26" fill="url(#ssp-navy-scroll-h)" />
-      <rect x="32" y="58" width="26" height="678" fill="url(#ssp-navy-scroll-v)" />
-      <rect x="1064" y="58" width="26" height="678" fill="url(#ssp-navy-scroll-v)" />
+      <rect x="32" y="32" width="1058" height="26" fill={`url(#${scrollHId})`} />
+      <rect x="32" y="736" width="1058" height="26" fill={`url(#${scrollHId})`} />
+      <rect x="32" y="58" width="26" height="678" fill={`url(#${scrollVId})`} />
+      <rect x="1064" y="58" width="26" height="678" fill={`url(#${scrollVId})`} />
 
       {/* 4 Navy Corner Medallions */}
       {[
@@ -489,21 +496,24 @@ function OrnateCertificateFrameSvg() {
 
       {/* Inner gold hairline & diamond lattice strip */}
       <rect x="60" y="60" width="1002" height="674" fill="none" stroke="#c7a359" strokeWidth="1.6" />
-      <rect x="64" y="64" width="994" height="666" fill="none" stroke="url(#ssp-gold-lattice)" strokeWidth="8" />
+      <rect x="64" y="64" width="994" height="666" fill="none" stroke={`url(#${latticeId})`} strokeWidth="8" />
       <rect x="69" y="69" width="984" height="656" fill="none" stroke="#b59351" strokeWidth="1.4" />
       <rect x="75" y="75" width="972" height="644" fill="none" stroke="#d5bb7f" strokeWidth="0.9" />
 
       {/* 4 Inner Corner Floral Ornaments */}
-      <use href="#ssp-corner-flourish" x="78" y="78" />
-      <use href="#ssp-corner-flourish" transform="translate(1044,78) scale(-1,1)" />
-      <use href="#ssp-corner-flourish" transform="translate(78,716) scale(1,-1)" />
-      <use href="#ssp-corner-flourish" transform="translate(1044,716) scale(-1,-1)" />
+      <use href={`#${cornerId}`} x="78" y="78" />
+      <use href={`#${cornerId}`} transform="translate(1044,78) scale(-1,1)" />
+      <use href={`#${cornerId}`} transform="translate(78,716) scale(1,-1)" />
+      <use href={`#${cornerId}`} transform="translate(1044,716) scale(-1,-1)" />
     </svg>
   );
 }
 
 /* Circular Science Study Point Emblem Seal (matching Image 1 top center crest) */
-function SspCrestEmblem() {
+function SspCrestEmblem({ idPrefix }: { idPrefix: string }) {
+  const topArcId = `${idPrefix}-crest-top-arc`;
+  const bottomArcId = `${idPrefix}-crest-bottom-arc`;
+
   return (
     <svg
       viewBox="0 0 150 150"
@@ -511,8 +521,8 @@ function SspCrestEmblem() {
       className="h-[92px] w-[92px] sm:h-[114px] sm:w-[114px] print:h-[116px] print:w-[116px] drop-shadow-sm"
     >
       <defs>
-        <path id="ssp-crest-top-arc" d="M 24 75 A 51 51 0 0 1 126 75" />
-        <path id="ssp-crest-bottom-arc" d="M 129 75 A 54 54 0 0 1 21 75" />
+        <path id={topArcId} d="M 24 75 A 51 51 0 0 1 126 75" />
+        <path id={bottomArcId} d="M 129 75 A 54 54 0 0 1 21 75" />
       </defs>
       {/* Cream halo behind crest so it breaks the top border cleanly */}
       <circle cx="75" cy="75" r="73" fill="#fffdf6" />
@@ -531,7 +541,7 @@ function SspCrestEmblem() {
         letterSpacing="1.3"
         className="font-cinzel"
       >
-        <textPath href="#ssp-crest-top-arc" startOffset="50%" textAnchor="middle">
+        <textPath href={`#${topArcId}`} startOffset="50%" textAnchor="middle">
           SCIENCE STUDY POINT
         </textPath>
       </text>
@@ -542,7 +552,7 @@ function SspCrestEmblem() {
         letterSpacing="0.85"
         className="font-cert-sans"
       >
-        <textPath href="#ssp-crest-bottom-arc" startOffset="50%" textAnchor="middle">
+        <textPath href={`#${bottomArcId}`} startOffset="50%" textAnchor="middle">
           EXCELLENCE IN SCIENCE EDUCATION
         </textPath>
       </text>
@@ -608,12 +618,18 @@ function SspCrestEmblem() {
 
 /* Embossed Scalloped Gold Foil Ribbon Seal (matching Image 1 bottom center seal) */
 function EmbossedRibbonSeal({
+  idPrefix,
   archedLabel,
   year,
 }: {
+  idPrefix: string;
   archedLabel: string;
   year: string;
 }) {
+  const topArcId = `${idPrefix}-seal-top-arc`;
+  const foilGradId = `${idPrefix}-gold-foil`;
+  const ribbonGradId = `${idPrefix}-gold-ribbon`;
+
   // Build scalloped starburst outer perimeter
   const spikes = 36;
   const cx = 65;
@@ -634,14 +650,14 @@ function EmbossedRibbonSeal({
       className="h-[104px] w-[96px] sm:h-[124px] sm:w-[114px] print:h-[126px] print:w-[116px] drop-shadow-md"
     >
       <defs>
-        <path id="ssp-seal-top-arc" d="M 32 58 A 33 33 0 0 1 98 58" />
-        <radialGradient id="ssp-gold-foil" cx="35%" cy="30%" r="72%">
+        <path id={topArcId} d="M 32 58 A 33 33 0 0 1 98 58" />
+        <radialGradient id={foilGradId} cx="35%" cy="30%" r="72%">
           <stop offset="0%" stopColor="#fff2be" />
           <stop offset="30%" stopColor="#e8c872" />
           <stop offset="70%" stopColor="#c79c3f" />
           <stop offset="100%" stopColor="#9a7122" />
         </radialGradient>
-        <linearGradient id="ssp-gold-ribbon" x1="0%" y1="0%" x2="100%" y2="0%">
+        <linearGradient id={ribbonGradId} x1="0%" y1="0%" x2="100%" y2="0%">
           <stop offset="0%" stopColor="#a57b28" />
           <stop offset="48%" stopColor="#f0d282" />
           <stop offset="100%" stopColor="#9c7221" />
@@ -651,13 +667,13 @@ function EmbossedRibbonSeal({
       {/* Hanging double ribbons */}
       <polygon
         points="42,92 61,95 45,140 36,129 22,135"
-        fill="url(#ssp-gold-ribbon)"
+        fill={`url(#${ribbonGradId})`}
         stroke="#8d651c"
         strokeWidth="0.9"
       />
       <polygon
         points="88,92 69,95 85,140 94,129 108,135"
-        fill="url(#ssp-gold-ribbon)"
+        fill={`url(#${ribbonGradId})`}
         stroke="#8d651c"
         strokeWidth="0.9"
       />
@@ -665,7 +681,7 @@ function EmbossedRibbonSeal({
       {/* Scalloped outer seal edge */}
       <polygon
         points={points.join(' ')}
-        fill="url(#ssp-gold-foil)"
+        fill={`url(#${foilGradId})`}
         stroke="#9b7223"
         strokeWidth="1"
       />
@@ -682,7 +698,7 @@ function EmbossedRibbonSeal({
         letterSpacing="0.8"
         className="font-cert-sans"
       >
-        <textPath href="#ssp-seal-top-arc" startOffset="50%" textAnchor="middle">
+        <textPath href={`#${topArcId}`} startOffset="50%" textAnchor="middle">
           {archedLabel}
         </textPath>
       </text>
@@ -838,6 +854,7 @@ function RoyalCertificateModal({
     isScholarship ? 'SCHOLAR AWARD' : 'MERIT AWARD'
   );
   const displayYear = (year || String(new Date().getFullYear())).trim();
+  const instanceId = useId().replace(/[^a-zA-Z0-9_-]/g, '');
 
   const modal = (
     <div className="fixed inset-0 z-50 overflow-y-auto bg-[#0B192C]/85 p-4 backdrop-blur-xs print-overlay print-portal print-certificate-portal">
@@ -1019,14 +1036,14 @@ function RoyalCertificateModal({
         {/* Ornate A4 Landscape Certificate Sheet (matching Image 1) */}
         <article className="print-sheet print-certificate-sheet ssp-cert-parchment font-cert-sans relative mx-auto w-full overflow-hidden aspect-[1.414/1]">
           {/* Vector Ornate Navy Filigree Border + Gold Diamond Lattice + Corner Flourishes */}
-          <OrnateCertificateFrameSvg />
+          <OrnateCertificateFrameSvg idPrefix={`single-${instanceId}`} />
 
           {/* Main Content Positioned Inside the Frame */}
           <div className="relative z-10 flex h-full w-full flex-col justify-between px-[9.5%] pt-[4.6%] pb-[8.2%] print:pb-[8.2%]">
             {/* TOP: Crest Emblem breaking over top border */}
             <div className="flex flex-col items-center text-center">
               <div className="-mt-[1%] mb-1">
-                <SspCrestEmblem />
+                <SspCrestEmblem idPrefix={`single-${instanceId}`} />
               </div>
 
               <div className="font-cinzel text-2xl sm:text-[32px] print:text-[33px] font-extrabold tracking-[2px] text-[#1b314e] leading-tight">
@@ -1134,7 +1151,11 @@ function RoyalCertificateModal({
 
               {/* Center: Embossed Gold Ribbon Seal */}
               <div className="-mb-5 sm:-mb-6 print:-mb-6 flex items-end justify-center px-0.5">
-                <EmbossedRibbonSeal archedLabel={sealArchedLabel} year={displayYear} />
+                <EmbossedRibbonSeal
+                  idPrefix={`single-${instanceId}`}
+                  archedLabel={sealArchedLabel}
+                  year={displayYear}
+                />
               </div>
 
               {/* Right: Dual Signatures Box */}
@@ -1273,4 +1294,319 @@ export function PrintableScholarshipCertificate({
       onClose={onClose}
     />
   );
+}
+
+/* ==================== BULK SCHOLARSHIP CERTIFICATES (A4 Landscape, 1 per page) ==================== */
+
+export function PrintableBulkScholarshipCertificates({
+  items,
+  title,
+  coordinatorSignatureUrl,
+  directorSignatureUrl,
+  onClose,
+}: {
+  items: UnifiedScholarshipCertificateData[];
+  title: string;
+  coordinatorSignatureUrl?: string;
+  directorSignatureUrl?: string;
+  onClose: () => void;
+}) {
+  const effectiveCoordSig = coordinatorSignatureUrl || '';
+  const effectiveDirSig = directorSignatureUrl || '';
+  const [coordName, setCoordName] = useState('');
+  const [coordTitle, setCoordTitle] = useState('Academic Coordinator');
+  const [dirName, setDirName] = useState(SITE_INFO.instructorName);
+  const [dirTitle, setDirTitle] = useState('Director, Science Study Point');
+  const [useUploadedCoordSig, setUseUploadedCoordSig] = useState(Boolean(effectiveCoordSig));
+  const [useUploadedDirSig, setUseUploadedDirSig] = useState(Boolean(effectiveDirSig));
+  const [showSigEditor, setShowSigEditor] = useState(false);
+
+  useEffect(() => {
+    setUseUploadedCoordSig(Boolean(effectiveCoordSig));
+  }, [effectiveCoordSig]);
+
+  useEffect(() => {
+    setUseUploadedDirSig(Boolean(effectiveDirSig));
+  }, [effectiveDirSig]);
+
+  useEffect(() => {
+    document.body.classList.add('ssp-printing-portal');
+    return () => {
+      document.body.classList.remove('ssp-printing-portal');
+    };
+  }, []);
+
+  const modal = (
+    <div className="fixed inset-0 z-50 overflow-y-auto bg-[#0B192C]/85 p-4 backdrop-blur-xs print-overlay print-portal print-certificate-portal">
+      <div className="mx-auto max-w-[1122px] space-y-4 print-certificate-wrap print:space-y-0">
+        {/* Toolbar (hidden when printing) */}
+        <div className="rounded-lg bg-white px-4 py-3 shadow-lg print-hidden space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-sm font-medium text-[#1b314e]">
+              <Award className="h-4.5 w-4.5 text-[#a67c37]" />
+              <span>
+                {title} ·{' '}
+                <span className="font-mono-num font-semibold text-[#a67c37]">
+                  Total: {items.length} (A4 Landscape — 1 per page)
+                </span>
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowSigEditor((p) => !p)}
+                className="inline-flex items-center gap-1.5 rounded-md border border-[#d7b46a] bg-[#fbf7ee] px-3 py-2 text-xs font-semibold text-[#1b314e] hover:bg-[#f5ecd7]"
+              >
+                {showSigEditor ? 'Hide Signatures' : 'Edit Signatures'}
+              </button>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="inline-flex items-center gap-2 rounded-md bg-[#1b314e] px-4 py-2 text-xs sm:text-sm font-medium text-white hover:bg-[#244066]"
+              >
+                <Printer className="h-4 w-4 text-[#d7b46a]" />
+                Print All ({items.length}) / Save PDF
+              </button>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close bulk certificate preview"
+                className="flex h-9 w-9 items-center justify-center rounded-md border border-[#E2E6EC] text-[#475569] hover:bg-[#F1F5F9]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+
+          {showSigEditor && (
+            <div className="grid grid-cols-1 gap-2.5 border-t border-[#E2E6EC] pt-3 sm:grid-cols-2 lg:grid-cols-4 items-end">
+              <div>
+                <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-[#64748B]">
+                  Signature 1 Name
+                </label>
+                <input
+                  type="text"
+                  value={coordName}
+                  onChange={(e) => setCoordName(e.target.value)}
+                  placeholder="Blank or type"
+                  className="w-full rounded-md border border-[#CBD5E1] px-2.5 py-1.5 text-xs"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-[#64748B]">
+                  Signature 1 Title
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={coordTitle}
+                    onChange={(e) => setCoordTitle(e.target.value)}
+                    className="w-full rounded-md border border-[#CBD5E1] px-2.5 py-1.5 text-xs"
+                  />
+                  {effectiveCoordSig && (
+                    <label className="inline-flex shrink-0 items-center gap-1 text-[10px] font-medium text-[#475569] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={useUploadedCoordSig}
+                        onChange={(e) => setUseUploadedCoordSig(e.target.checked)}
+                      />
+                      Image
+                    </label>
+                  )}
+                </div>
+              </div>
+              <div>
+                <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-[#64748B]">
+                  Signature 2 Name
+                </label>
+                <input
+                  type="text"
+                  value={dirName}
+                  onChange={(e) => setDirName(e.target.value)}
+                  className="w-full rounded-md border border-[#CBD5E1] px-2.5 py-1.5 text-xs"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-[#64748B]">
+                  Signature 2 Title
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={dirTitle}
+                    onChange={(e) => setDirTitle(e.target.value)}
+                    className="w-full rounded-md border border-[#CBD5E1] px-2.5 py-1.5 text-xs"
+                  />
+                  {effectiveDirSig && (
+                    <label className="inline-flex shrink-0 items-center gap-1 text-[10px] font-medium text-[#475569] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={useUploadedDirSig}
+                        onChange={(e) => setUseUploadedDirSig(e.target.checked)}
+                      />
+                      Image
+                    </label>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* All certificates stacked (1 per A4 Landscape page when printing) */}
+        {items.map((item, idx) => {
+          const issueDate = formatFullCertificateDate(item.issueDate);
+          const displayYear = (item.year || String(new Date().getFullYear())).trim();
+          const certificateId =
+            item.certificateId?.trim() || buildDefaultCertificateId('SCH', displayYear, item.rollNo);
+          const sealArchedLabel = extractSealArchedText(item.scholarshipType, 'SCHOLAR AWARD');
+          const prefix = `bulk-${idx}-${item.rollNo.replace(/[^a-zA-Z0-9]/g, '')}`;
+
+          return (
+            <article
+              key={`${item.certificateId || item.rollNo}-${idx}`}
+              className="print-sheet print-certificate-sheet print-certificate-sheet-multi ssp-cert-parchment font-cert-sans relative mx-auto w-full overflow-hidden aspect-[1.414/1]"
+            >
+              <OrnateCertificateFrameSvg idPrefix={prefix} />
+
+              <div className="relative z-10 flex h-full w-full flex-col justify-between px-[9.5%] pt-[4.6%] pb-[8.2%] print:pb-[8.2%]">
+                <div className="flex flex-col items-center text-center">
+                  <div className="-mt-[1%] mb-1">
+                    <SspCrestEmblem idPrefix={prefix} />
+                  </div>
+
+                  <div className="font-cinzel text-2xl sm:text-[32px] print:text-[33px] font-extrabold tracking-[2px] text-[#1b314e] leading-tight">
+                    SCIENCE STUDY POINT
+                  </div>
+                  <div className="mt-0.5 text-[10px] sm:text-[12.5px] print:text-[13px] font-medium uppercase tracking-[1.9px] text-[#1f2937]">
+                    ACADEMIC EXCELLENCE &amp; SCHOLARSHIP PROGRAM
+                  </div>
+
+                  <h1 className="ssp-cert-gold-title font-cinzel-dec mt-2 sm:mt-2.5 text-2xl sm:text-[40px] print:text-[42px] font-bold uppercase tracking-[1.5px] leading-[1.1]">
+                    Certificate of Scholarship
+                  </h1>
+
+                  <p className="mt-1.5 sm:mt-2 text-xs sm:text-[15.5px] print:text-[16px] font-medium text-[#1f2937]">
+                    This certificate is proudly awarded to
+                  </p>
+
+                  <div className="font-script mx-auto mt-0.5 w-full max-w-[660px] border-b-[1.5px] border-[#b89a5c] pb-0.5 text-4xl sm:text-[60px] print:text-[64px] text-[#1b314e] leading-[1.04]">
+                    {item.studentName}
+                  </div>
+
+                  <div className="mt-1.5 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-0.5 text-xs sm:text-[14.5px] print:text-[15px] font-medium text-[#1f2937]">
+                    <span>
+                      Roll No: <strong className="font-semibold font-mono-num">{item.rollNo}</strong>
+                    </span>
+                    <span aria-hidden="true" className="text-[#1b314e]">▪</span>
+                    <span>
+                      Batch: <strong className="font-semibold">{item.classOrBatchLabel}</strong>
+                    </span>
+                  </div>
+
+                  <div className="mt-2 sm:mt-2.5 flex w-full max-w-[760px] items-center justify-center">
+                    <span className="h-[1.5px] flex-1 bg-gradient-to-r from-transparent via-[#c7a359] to-[#b8954d]" />
+                    <span
+                      aria-hidden="true"
+                      className="mx-1 h-2 w-2 rotate-45 border border-[#b8954d] bg-[#fdfaf1]"
+                    />
+                    <div className="rounded-full border-[1.5px] border-[#b8954d] bg-[#fdfaf1] px-5 sm:px-7 py-0.5 text-xs sm:text-[14.5px] print:text-[15px] font-bold text-[#142338] shadow-2xs ring-1 ring-[#e2cca0]/70 ring-inset">
+                      Scholarship Type: <span>{item.scholarshipType}</span>
+                    </div>
+                    <span
+                      aria-hidden="true"
+                      className="mx-1 h-2 w-2 rotate-45 border border-[#b8954d] bg-[#fdfaf1]"
+                    />
+                    <span className="h-[1.5px] flex-1 bg-gradient-to-l from-transparent via-[#c7a359] to-[#b8954d]" />
+                  </div>
+
+                  <p className="mx-auto mt-2.5 sm:mt-3 max-w-[760px] text-center text-xs sm:text-[14.5px] print:text-[15px] leading-[1.5] text-[#1f2937]">
+                    In recognition of outstanding academic merit, exceptional performance in the
+                    Scholarship Evaluation Examination
+                    {item.institution ? (
+                      <>
+                        {' '}representing <strong>{item.institution}</strong>
+                      </>
+                    ) : null}
+                    , and dedicated pursuit of scientific knowledge, the recipient is honored with
+                    the <strong>Science Study Point {item.scholarshipType}.</strong>
+                    {item.note ? (
+                      <span className="mt-0.5 block italic text-[11.5px] sm:text-[12.5px] text-[#4b5563]">
+                        {item.note}
+                      </span>
+                    ) : null}
+                  </p>
+                </div>
+
+                <div className="relative grid grid-cols-[0.88fr_auto_1.18fr] items-end gap-3 sm:gap-4 px-1">
+                  <NotchedFooterBox className="mb-0.5 py-2 text-center">
+                    <div className="text-[10.5px] sm:text-[12.5px] print:text-[13px] leading-[1.55] text-[#1f2937] whitespace-nowrap">
+                      <div>
+                        <strong>Date:</strong> {issueDate}
+                      </div>
+                      <div>
+                        <strong>Certificate ID:</strong>{' '}
+                        <span className="font-mono-num font-semibold">{certificateId}</span>
+                      </div>
+                    </div>
+                  </NotchedFooterBox>
+
+                  <div className="-mb-5 sm:-mb-6 print:-mb-6 flex items-end justify-center px-0.5">
+                    <EmbossedRibbonSeal
+                      idPrefix={prefix}
+                      archedLabel={sealArchedLabel}
+                      year={displayYear}
+                    />
+                  </div>
+
+                  <NotchedFooterBox className="mb-0.5 px-3 py-2">
+                    <div className="grid grid-cols-2 gap-3 text-center items-end">
+                      <div className="min-w-0">
+                        <div className="mb-1 flex h-[28px] sm:h-[32px] items-end justify-center border-b-[1px] border-dotted border-[#4b5563] pb-0.5">
+                          {effectiveCoordSig && useUploadedCoordSig ? (
+                            <img
+                              src={effectiveCoordSig}
+                              alt="Academic Coordinator signature"
+                              className="max-h-[28px] max-w-[115px] object-contain mix-blend-multiply"
+                            />
+                          ) : coordName ? (
+                            <span className="font-handwriting text-[17px] sm:text-[21px] leading-none text-[#142338] whitespace-nowrap">
+                              {coordName}
+                            </span>
+                          ) : null}
+                        </div>
+                        <div className="text-[8.5px] sm:text-[10px] print:text-[10px] font-semibold text-[#1f2937] leading-tight whitespace-nowrap">
+                          {coordTitle}
+                        </div>
+                      </div>
+                      <div className="min-w-0">
+                        <div className="mb-1 flex h-[28px] sm:h-[32px] items-end justify-center border-b-[1px] border-dotted border-[#4b5563] pb-0.5">
+                          {effectiveDirSig && useUploadedDirSig ? (
+                            <img
+                              src={effectiveDirSig}
+                              alt="Director signature"
+                              className="max-h-[28px] max-w-[115px] object-contain mix-blend-multiply"
+                            />
+                          ) : dirName ? (
+                            <span className="font-handwriting text-[17px] sm:text-[21px] leading-none text-[#142338] whitespace-nowrap">
+                              {dirName}
+                            </span>
+                          ) : null}
+                        </div>
+                        <div className="text-[8.5px] sm:text-[10px] print:text-[10px] font-semibold text-[#1f2937] leading-tight whitespace-nowrap">
+                          {dirTitle}
+                        </div>
+                      </div>
+                    </div>
+                  </NotchedFooterBox>
+                </div>
+              </div>
+            </article>
+          );
+        })}
+      </div>
+    </div>
+  );
+
+  return createPortal(modal, document.body);
 }
