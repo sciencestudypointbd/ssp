@@ -1518,7 +1518,11 @@ export function AdminExamsTab({
                     className="w-full rounded-md border border-[#CBD5E1] bg-white px-3 py-2 text-sm"
                   >
                     {(SUBJECTS_BY_EXAM_CLASS[catClass] || []).map((subj) => {
-                      const bn = SUBJECT_LABEL_BN[subj];
+                      const showBn =
+                        catClass === 'Class 6' ||
+                        catClass === 'Class 7' ||
+                        catClass === 'Class 8';
+                      const bn = showBn ? SUBJECT_LABEL_BN[subj] : undefined;
                       return (
                         <option key={subj} value={subj}>
                           {bn ? `${subj} (${bn})` : subj}
