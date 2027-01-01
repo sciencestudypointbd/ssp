@@ -383,6 +383,11 @@ service cloud.firestore {
       allow create, update, delete: if isAdmin();
     }
 
+    match /courseScholarships/{awardId} {
+      allow read: if true;
+      allow create, update, delete: if isAdmin();
+    }
+
     match /scholarshipPayments/{paymentId} {
       allow get: if isAdmin() || (isSignedIn() && resource.data.schoolUid == request.auth.uid);
       allow list: if isAdmin() || (isSignedIn() && resource.data.schoolUid == request.auth.uid);
