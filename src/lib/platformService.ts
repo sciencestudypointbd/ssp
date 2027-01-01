@@ -710,6 +710,7 @@ export async function fetchProtectedCourseAsset(
 export async function saveProtectedCourseAssetByAdmin(params: {
   courseId: string;
   recordedClasses: RecordedClassItem[];
+  updatedByMentorId?: string;
 }): Promise<void> {
   const ordered = params.recordedClasses
     .map((item, idx) => ({
@@ -722,11 +723,18 @@ export async function saveProtectedCourseAssetByAdmin(params: {
     .filter((item) => item.title && item.url);
 
   try {
-    await setDoc(doc(db, PLATFORM_COLLECTIONS.protectedCourses, params.courseId), {
-      courseId: params.courseId,
-      recordedClasses: ordered,
-      updatedAtMs: Date.now(),
-    });
+    await setDoc(
+      doc(db, PLATFORM_COLLECTIONS.protectedCourses, params.courseId),
+      {
+        courseId: params.courseId,
+        recordedClasses: ordered,
+        ...(params.updatedByMentorId
+          ? { updatedByMentorId: params.updatedByMentorId }
+          : {}),
+        updatedAtMs: Date.now(),
+      },
+      { merge: true }
+    );
   } catch (err) {
     throw new Error(
       formatFirestoreError(
