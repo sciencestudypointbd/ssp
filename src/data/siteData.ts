@@ -310,6 +310,7 @@ export interface ScholarshipStudent {
   schoolCode?: string;
   schoolName?: string;
   institutionName?: string; // Current institution for individual applicants
+  presentAddress?: string; // Present address for individual applicants (used for exam center allocation)
   studentClass: ScholarshipClass;
   studentName: string;
   fatherName: string;
