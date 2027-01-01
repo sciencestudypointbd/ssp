@@ -391,6 +391,8 @@ export function AdminExamsTab({
   const [resultSubjectFilter, setResultSubjectFilter] = useState<string>('All');
 
   // Category Form State
+  const [editingCatId, setEditingCatId] = useState<string | null>(null);
+  const [confirmDeleteCatId, setConfirmDeleteCatId] = useState<string | null>(null);
   const [catName, setCatName] = useState('');
   const [catBnName, setCatBnName] = useState('');
   const [catClass, setCatClass] = useState<'SSC' | 'HSC' | 'All'>('SSC');
@@ -464,6 +466,28 @@ export function AdminExamsTab({
     ]);
   };
 
+  const resetCategoryForm = () => {
+    setEditingCatId(null);
+    setCatName('');
+    setCatBnName('');
+    setCatClass('SSC');
+    setCatSubject('Physics');
+    setCatIsPaid(true);
+    setCatPrice('150');
+    setCatDesc('');
+  };
+
+  const handleEditCategory = (cat: ExamCategory) => {
+    setEditingCatId(cat.id);
+    setCatName(cat.name);
+    setCatBnName(cat.bnName || '');
+    setCatClass(cat.studentClass);
+    setCatSubject(cat.subject);
+    setCatIsPaid(Boolean(cat.isPaid));
+    setCatPrice(String(cat.price ?? 0));
+    setCatDesc(cat.description || '');
+  };
+
   const handleCreateCategory = async (e: FormEvent) => {
     e.preventDefault();
     if (!catName.trim() || !catSubject.trim()) {
@@ -472,20 +496,25 @@ export function AdminExamsTab({
     }
     setSavingCat(true);
     try {
-      await saveExamCategory({
-        name: catName,
-        bnName: catBnName || catName,
-        studentClass: catClass,
-        subject: catSubject,
-        isPaid: catIsPaid,
-        price: catIsPaid ? Number(catPrice || 0) : 0,
-        description: catDesc,
-      });
-      setCatName('');
-      setCatBnName('');
-      setCatDesc('');
+      await saveExamCategory(
+        {
+          name: catName,
+          bnName: catBnName || catName,
+          studentClass: catClass,
+          subject: catSubject,
+          isPaid: catIsPaid,
+          price: catIsPaid ? Number(catPrice || 0) : 0,
+          description: catDesc,
+        },
+        editingCatId || undefined
+      );
+      const wasEdit = Boolean(editingCatId);
+      resetCategoryForm();
       await onRefresh();
-      flash('success', 'নতুন Exam Category তৈরি হয়েছে।');
+      flash(
+        'success',
+        wasEdit ? 'Exam Category আপডেট হয়েছে।' : 'নতুন Exam Category তৈরি হয়েছে।'
+      );
     } catch (err) {
       flash('error', err instanceof Error ? err.message : 'ক্যাটাগরি সেভ হয়নি।');
     } finally {
@@ -1146,9 +1175,20 @@ export function AdminExamsTab({
             onSubmit={handleCreateCategory}
             className="lg:col-span-5 rounded-xl border border-[#E2E6EC] bg-white p-6 space-y-4"
           >
-            <h2 className="font-display text-xl font-semibold text-[#0B1220]">
-              Add Exam Category
-            </h2>
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-display text-xl font-semibold text-[#0B1220]">
+                {editingCatId ? 'Edit Exam Category' : 'Add Exam Category'}
+              </h2>
+              {editingCatId && (
+                <button
+                  type="button"
+                  onClick={resetCategoryForm}
+                  className="text-xs font-medium text-[#64748B] hover:text-[#0B1220]"
+                >
+                  Cancel Edit
+                </button>
+              )}
+            </div>
             <input
               type="text"
               required
@@ -1215,7 +1255,11 @@ export function AdminExamsTab({
               disabled={savingCat}
               className="w-full rounded-md bg-[#0B1220] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#1E293B] disabled:opacity-60"
             >
-              {savingCat ? 'Saving...' : 'Create Category'}
+              {savingCat
+                ? 'Saving...'
+                : editingCatId
+                ? 'Update Category'
+                : 'Create Category'}
             </button>
           </form>
 
@@ -1240,22 +1284,56 @@ export function AdminExamsTab({
                       {cat.isPaid ? `Paid ৳${cat.price}` : 'Free'}
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      try {
-                        await deleteExamCategory(cat.id);
-                        await onRefresh();
-                        flash('success', 'ক্যাটাগরি ডিলিট করা হয়েছে।');
-                      } catch (err) {
-                        flash('error', err instanceof Error ? err.message : 'ডিলিট ব্যর্থ।');
-                      }
-                    }}
-                    className="rounded border border-[#E2E6EC] p-1.5 text-[#64748B] hover:border-red-200 hover:bg-red-50 hover:text-red-700"
-                    title="Delete Category"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleEditCategory(cat)}
+                      className="rounded border border-[#E2E6EC] p-1.5 text-[#475569] hover:border-[#C59B27] hover:bg-[#FDF6E7] hover:text-[#0B1220]"
+                      title="Edit Category"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </button>
+                    {confirmDeleteCatId === cat.id ? (
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              await deleteExamCategory(cat.id);
+                              setConfirmDeleteCatId(null);
+                              if (editingCatId === cat.id) resetCategoryForm();
+                              await onRefresh();
+                              flash('success', 'ক্যাটাগরি ডিলিট করা হয়েছে।');
+                            } catch (err) {
+                              flash(
+                                'error',
+                                err instanceof Error ? err.message : 'ডিলিট ব্যর্থ।'
+                              );
+                            }
+                          }}
+                          className="rounded bg-red-600 px-2 py-1 text-[10px] font-semibold text-white hover:bg-red-700"
+                        >
+                          Confirm
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteCatId(null)}
+                          className="rounded border border-[#CBD5E1] px-2 py-1 text-[10px] font-medium text-[#475569]"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteCatId(cat.id)}
+                        className="rounded border border-[#E2E6EC] p-1.5 text-[#64748B] hover:border-red-200 hover:bg-red-50 hover:text-red-700"
+                        title="Delete Category"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
                 </li>
               ))}
             </ul>
