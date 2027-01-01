@@ -1,6 +1,7 @@
 import { User } from 'firebase/auth';
 import {
   AlertCircle,
+  ArrowLeft,
   CheckCircle2,
   Clock,
   GraduationCap,
@@ -33,11 +34,30 @@ import {
   fetchExamCategoriesWithDefaults,
   fetchExamsWithDemo,
   fetchUserExamSubmissions,
+  NormalizedProgramKey,
+  normalizeProgramKey,
   submitExamAttempt,
+  VerifiedCourseStudent,
   verifyAdmissionRollForPaidExam,
+  verifyStudentAccessForCourse,
+  WRONG_PROGRAM_NOTICE,
 } from '../lib/platformService';
 import { PaidExamFlowAnimation } from './PaidExamFlowAnimation';
 import { PaymentModal } from './PaymentModal';
+
+interface ExamCourseGroup {
+  key: string;
+  studentClass: 'SSC' | 'HSC' | 'All';
+  subject: string;
+  programKey: NormalizedProgramKey;
+  title: string;
+  subtitle: string;
+  exams: ExamItem[];
+  mcqCount: number;
+  cqCount: number;
+  hasFree: boolean;
+  hasPaid: boolean;
+}
 
 interface ExamHubPageProps {
   user: User | null;
@@ -61,6 +81,14 @@ export function ExamHubPage({
   const [loading, setLoading] = useState(true);
   const [selectedClass, setSelectedClass] = useState<'All' | 'SSC' | 'HSC'>('All');
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('all');
+
+  // Course access verification gate (Reg No OR Admission Roll)
+  const [verifiedStudent, setVerifiedStudent] = useState<VerifiedCourseStudent | null>(null);
+  const [activeCourseKey, setActiveCourseKey] = useState<string | null>(null);
+  const [courseGateGroup, setCourseGateGroup] = useState<ExamCourseGroup | null>(null);
+  const [courseGateInput, setCourseGateInput] = useState('');
+  const [courseGateBusy, setCourseGateBusy] = useState(false);
+  const [courseGateError, setCourseGateError] = useState<string | null>(null);
 
   // Gate modal before starting an exam
   const [gateExam, setGateExam] = useState<ExamItem | null>(null);
@@ -230,9 +258,51 @@ export function ExamHubPage({
     }
     setGateError(null);
     setPreviousAttempt(null);
-    setGateRegNo(profile?.regNo || '');
-    setGateRollNo(profile?.admissionRoll || '');
+    setGateRegNo(verifiedStudent?.regNo || profile?.regNo || '');
+    setGateRollNo(verifiedStudent?.admissionRoll || profile?.admissionRoll || '');
     setGateExam(exam);
+  };
+
+  const handleOpenCourse = (group: ExamCourseGroup) => {
+    if (verifiedStudent) {
+      if (group.programKey === 'all' || verifiedStudent.programKey === group.programKey) {
+        setActiveCourseKey(group.key);
+        return;
+      }
+      setCourseGateGroup(group);
+      setCourseGateInput('');
+      setCourseGateError(WRONG_PROGRAM_NOTICE);
+      return;
+    }
+    setCourseGateGroup(group);
+    setCourseGateInput(profile?.regNo || profile?.admissionRoll || '');
+    setCourseGateError(null);
+  };
+
+  const handleVerifyCourseAccess = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!courseGateGroup) return;
+    setCourseGateError(null);
+    setCourseGateBusy(true);
+    try {
+      const check = await verifyStudentAccessForCourse({
+        idInput: courseGateInput,
+        courseClass: courseGateGroup.studentClass,
+      });
+      if (!check.valid || !check.student) {
+        setCourseGateError(
+          check.message || 'রেজিস্ট্রেশন বা রোল নম্বর ডাটাবেজে পাওয়া যায়নি।'
+        );
+        return;
+      }
+      setVerifiedStudent(check.student);
+      setActiveCourseKey(courseGateGroup.key);
+      setCourseGateGroup(null);
+      setCourseGateInput('');
+      setCourseGateError(null);
+    } finally {
+      setCourseGateBusy(false);
+    }
   };
 
   const handleStartExam = async (e: FormEvent) => {
@@ -263,6 +333,12 @@ export function ExamHubPage({
           setGateError(rollCheck.message || 'Admission Roll যাচাই করা যায়নি।');
           return;
         }
+        const paidProgramKey = normalizeProgramKey(rollCheck.programId);
+        const examProgramKey = normalizeProgramKey(gateExam.studentClass);
+        if (examProgramKey !== 'all' && paidProgramKey && paidProgramKey !== examProgramKey) {
+          setGateError(WRONG_PROGRAM_NOTICE);
+          return;
+        }
 
         const existingPaidAttempt = await checkExistingExamAttempt({
           examId: gateExam.id,
@@ -285,6 +361,12 @@ export function ExamHubPage({
           setGateError(
             `রেজিস্ট্রেশন নম্বর "${cleanedReg}" পাওয়া যায়নি। হোম পেজ থেকে আগে রেজিস্ট্রেশন করুন।`
           );
+          return;
+        }
+        const regProgramKey = normalizeProgramKey(regCheck.registration.programId);
+        const examProgramKey = normalizeProgramKey(gateExam.studentClass);
+        if (examProgramKey !== 'all' && regProgramKey !== examProgramKey) {
+          setGateError(WRONG_PROGRAM_NOTICE);
           return;
         }
 
@@ -343,15 +425,71 @@ export function ExamHubPage({
     (c) => selectedClass === 'All' || c.studentClass === selectedClass || c.studentClass === 'All'
   );
 
-  const visibleExams = exams.filter((ex) => {
-    if (selectedClass !== 'All' && ex.studentClass !== selectedClass && ex.studentClass !== 'All') {
-      return false;
+  const visibleExams = useMemo(
+    () =>
+      exams.filter((ex) => {
+        if (
+          selectedClass !== 'All' &&
+          ex.studentClass !== selectedClass &&
+          ex.studentClass !== 'All'
+        ) {
+          return false;
+        }
+        if (selectedCategoryId !== 'all' && ex.categoryId !== selectedCategoryId) {
+          return false;
+        }
+        return true;
+      }),
+    [exams, selectedClass, selectedCategoryId]
+  );
+
+  // Group published exams into unique course cards (e.g., SSC · Physics, SSC · Chemistry)
+  const courseGroups = useMemo<ExamCourseGroup[]>(() => {
+    const map = new Map<string, ExamCourseGroup>();
+    for (const ex of visibleExams) {
+      const subjectClean = (ex.subject || 'General').trim();
+      const key = `${ex.studentClass}::${subjectClean.toLowerCase()}`;
+      const existing = map.get(key);
+      if (existing) {
+        existing.exams.push(ex);
+        if (ex.type === 'MCQ') existing.mcqCount += 1;
+        else existing.cqCount += 1;
+        if (ex.isPaid) existing.hasPaid = true;
+        else existing.hasFree = true;
+      } else {
+        const matchedCat = categories.find(
+          (c) =>
+            c.id === ex.categoryId ||
+            (c.studentClass === ex.studentClass &&
+              c.subject.trim().toLowerCase() === subjectClean.toLowerCase())
+        );
+        const title =
+          matchedCat?.name ||
+          (ex.studentClass === 'All'
+            ? subjectClean
+            : `${ex.studentClass} ${subjectClean}`);
+        map.set(key, {
+          key,
+          studentClass: ex.studentClass,
+          subject: subjectClean,
+          programKey: normalizeProgramKey(ex.studentClass),
+          title,
+          subtitle: matchedCat?.description || `${subjectClean} বিষয়ের পাবলিস্টকৃত পরীক্ষা`,
+          exams: [ex],
+          mcqCount: ex.type === 'MCQ' ? 1 : 0,
+          cqCount: ex.type === 'CQ' ? 1 : 0,
+          hasFree: !ex.isPaid,
+          hasPaid: ex.isPaid,
+        });
+      }
     }
-    if (selectedCategoryId !== 'all' && ex.categoryId !== selectedCategoryId) {
-      return false;
-    }
-    return true;
-  });
+    return Array.from(map.values());
+  }, [categories, visibleExams]);
+
+  const activeCourseGroup = useMemo(
+    () => (activeCourseKey ? courseGroups.find((g) => g.key === activeCourseKey) || null : null),
+    [activeCourseKey, courseGroups]
+  );
 
   const formatTimer = (secs: number) => {
     const m = Math.floor(secs / 60);
@@ -748,6 +886,7 @@ export function ExamHubPage({
                 onClick={() => {
                   setSelectedClass(cls);
                   setSelectedCategoryId('all');
+                  setActiveCourseKey(null);
                 }}
                 className={`rounded-md px-4 py-1.5 text-sm font-medium transition-colors ${
                   selectedClass === cls
@@ -825,9 +964,10 @@ export function ExamHubPage({
                     <div className="flex flex-wrap gap-2">
                       <button
                         type="button"
-                        onClick={() =>
-                          setSelectedCategoryId((prev) => (prev === cat.id ? 'all' : cat.id))
-                        }
+                        onClick={() => {
+                          setSelectedCategoryId((prev) => (prev === cat.id ? 'all' : cat.id));
+                          setActiveCourseKey(null);
+                        }}
                         className="flex-1 rounded-md border border-[#CBD5E1] px-3 py-1.5 text-xs font-semibold text-[#0B1220] hover:bg-[#F8F9FB]"
                       >
                         {selected ? 'Show All' : 'View Exams'}
@@ -861,108 +1001,335 @@ export function ExamHubPage({
           )}
         </div>
 
-        {/* Exams Grid */}
+        {/* Available Exams — Course Cards first, Published Exams inside after Reg/Roll verification */}
         <div className="space-y-4">
-          <div className="flex items-center justify-between border-b border-[#E2E6EC] pb-3">
-            <h2 className="font-display text-2xl font-semibold text-[#0B1220] flex items-center gap-2">
-              <GraduationCap className="h-5 w-5 text-[#A66E12]" />
-              Available Exams ({visibleExams.length})
-            </h2>
-          </div>
-
-          {visibleExams.length === 0 ? (
-            <p className="font-bn text-sm text-[#64748B] py-8">
-              এই ক্যাটাগরিতে এখনো কোনো পরীক্ষা যুক্ত করা হয়নি।
-            </p>
-          ) : (
-            <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
-              {visibleExams.map((exam) => {
-                const isUnlocked = !exam.isPaid || unlockedExamCatIds.has(exam.categoryId);
-                const mySubmission = userSubmissions.find((s) => s.examId === exam.id);
-                return (
-                  <div
-                    key={exam.id}
-                    className="rounded-xl border border-[#E2E6EC] bg-white p-6 flex flex-col justify-between gap-4 hover:border-[#0B1220]/30 transition-colors"
-                  >
-                    <div className="space-y-2">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-xs text-[#64748B]">
-                          {exam.studentClass} · {exam.subject} · <strong>{exam.type}</strong>
+          {!activeCourseGroup ? (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2E6EC] pb-3">
+                <h2 className="font-display text-2xl font-semibold text-[#0B1220] flex items-center gap-2">
+                  <GraduationCap className="h-5 w-5 text-[#A66E12]" />
+                  Available Exams ({courseGroups.length})
+                </h2>
+                {verifiedStudent && (
+                  <div className="flex items-center gap-2 text-xs text-[#475569]">
+                    <span className="font-bn">
+                      যাচাইকৃত:{' '}
+                      <strong className="font-mono-num text-[#0B1220]">
+                        {verifiedStudent.regNo}
+                      </strong>
+                      {verifiedStudent.admissionRoll ? (
+                        <span className="font-mono-num text-[#0B1220]">
+                          {' '}
+                          · {verifiedStudent.admissionRoll}
                         </span>
-                        <div className="flex items-center gap-1.5">
-                          {mySubmission && (
-                            <span className="rounded bg-blue-50 border border-blue-200 px-2 py-0.5 font-mono-num text-[11px] font-semibold text-blue-800">
-                              {mySubmission.status === 'graded'
-                                ? `Done: ${mySubmission.obtainedMarks}/${mySubmission.totalMarks}`
-                                : 'Submitted'}
-                            </span>
-                          )}
-                          {exam.isPaid ? (
-                            isUnlocked ? (
-                              <span className="rounded bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
-                                Unlocked
-                              </span>
-                            ) : (
-                              <span className="inline-flex items-center gap-1 rounded bg-[#FDF6E7] border border-[#D99A26]/50 px-2 py-0.5 text-[11px] font-semibold text-[#A66E12]">
-                                <Lock className="h-3 w-3" /> Paid
-                              </span>
-                            )
-                          ) : (
-                            <span className="rounded bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
-                              Free
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                      <h3 className="font-display text-xl font-semibold text-[#0B1220]">
-                        {exam.title}
-                      </h3>
-                      <p className="font-bn text-xs font-medium text-[#A66E12]">
-                        {exam.bnTitle}
-                      </p>
-                      <p className="font-mono-num text-xs text-[#64748B]">
-                        {exam.durationMinutes} min · {exam.totalMarks} marks ·{' '}
-                        {exam.type === 'MCQ'
-                          ? `${exam.mcqQuestions?.length || 0} MCQs`
-                          : `${exam.cqQuestions?.length || 0} CQs`}
-                      </p>
-                    </div>
-
+                      ) : null}
+                    </span>
                     <button
                       type="button"
-                      onClick={() => handleOpenExam(exam)}
-                      className={`w-full inline-flex items-center justify-center gap-2 rounded-md px-4 py-2.5 text-sm font-semibold transition-colors ${
-                        mySubmission
-                          ? 'border border-blue-200 bg-blue-50 text-blue-900 hover:bg-blue-100'
-                          : isUnlocked
-                          ? 'bg-[#0B1220] text-white hover:bg-[#1E293B]'
-                          : 'border border-[#D99A26]/60 bg-[#FDF6E7] text-[#92600A] hover:bg-[#FBEAC6]'
-                      }`}
+                      onClick={() => setVerifiedStudent(null)}
+                      className="rounded-md border border-[#CBD5E1] px-2.5 py-1 text-[11px] font-semibold text-[#0B1220] hover:bg-[#F1F5F9]"
                     >
-                      {mySubmission ? (
-                        <>
-                          <CheckCircle2 className="h-4 w-4 text-blue-700" />
-                          View Previous Score
-                        </>
-                      ) : isUnlocked ? (
-                        <>
-                          <PlayCircle className="h-4 w-4 text-[#D99A26]" />
-                          Start Exam
-                        </>
-                      ) : (
-                        <>
-                          <Lock className="h-4 w-4" />
-                          Unlock Subject Course
-                        </>
-                      )}
+                      Change ID
                     </button>
                   </div>
-                );
-              })}
-            </div>
+                )}
+              </div>
+
+              {loading ? (
+                <div className="py-8 text-sm text-[#64748B] flex items-center gap-2">
+                  <Loader2 className="h-4 w-4 animate-spin" /> Loading exams...
+                </div>
+              ) : courseGroups.length === 0 ? (
+                <p className="font-bn text-sm text-[#64748B] py-8">
+                  এই ক্যাটাগরিতে এখনো কোনো পরীক্ষা পাবলিস্ট করা হয়নি।
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
+                  {courseGroups.map((group) => {
+                    const isVerifiedForProgram =
+                      verifiedStudent !== null &&
+                      (group.programKey === 'all' ||
+                        verifiedStudent.programKey === group.programKey);
+                    return (
+                      <div
+                        key={group.key}
+                        className="rounded-xl border border-[#E2E6EC] bg-white p-6 flex flex-col justify-between gap-4 hover:border-[#0B1220]/30 transition-colors"
+                      >
+                        <div className="space-y-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-xs text-[#64748B]">
+                              {group.studentClass} · <strong>{group.subject}</strong>
+                            </span>
+                            <div className="flex items-center gap-1.5">
+                              {group.hasFree && !group.hasPaid && (
+                                <span className="rounded bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
+                                  Free
+                                </span>
+                              )}
+                              {group.hasPaid && !group.hasFree && (
+                                <span className="inline-flex items-center gap-1 rounded bg-[#FDF6E7] border border-[#D99A26]/50 px-2 py-0.5 text-[11px] font-semibold text-[#A66E12]">
+                                  <Lock className="h-3 w-3" /> Paid
+                                </span>
+                              )}
+                              {group.hasFree && group.hasPaid && (
+                                <span className="rounded bg-[#FDF6E7] border border-[#D99A26]/50 px-2 py-0.5 text-[11px] font-semibold text-[#A66E12]">
+                                  Free &amp; Paid
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                          <h3 className="font-display text-xl font-semibold text-[#0B1220]">
+                            {group.title}
+                          </h3>
+                          <p className="font-bn text-xs font-medium text-[#A66E12]">
+                            পাবলিস্টকৃত মোট {group.exams.length}টি পরীক্ষা
+                          </p>
+                          <p className="font-mono-num text-xs text-[#64748B]">
+                            {group.exams.length}{' '}
+                            {group.exams.length === 1 ? 'Exam' : 'Exams'}
+                            {group.mcqCount > 0 ? ` · ${group.mcqCount} MCQ` : ''}
+                            {group.cqCount > 0 ? ` · ${group.cqCount} CQ` : ''}
+                          </p>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => handleOpenCourse(group)}
+                          className="w-full inline-flex items-center justify-center gap-2 rounded-md bg-[#0B1220] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#1E293B] transition-colors"
+                        >
+                          {isVerifiedForProgram ? (
+                            <>
+                              <PlayCircle className="h-4 w-4 text-[#D99A26]" />
+                              View Exams
+                            </>
+                          ) : (
+                            <>
+                              <PlayCircle className="h-4 w-4 text-[#D99A26]" />
+                              Enter Course
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </>
+          ) : (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E2E6EC] pb-3">
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setActiveCourseKey(null)}
+                    className="inline-flex items-center gap-1.5 rounded-md border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs font-semibold text-[#0B1220] hover:bg-[#F1F5F9]"
+                  >
+                    <ArrowLeft className="h-3.5 w-3.5" />
+                    Back to Courses
+                  </button>
+                  <h2 className="font-display text-2xl font-semibold text-[#0B1220] flex items-center gap-2">
+                    <GraduationCap className="h-5 w-5 text-[#A66E12]" />
+                    {activeCourseGroup.title} ({activeCourseGroup.exams.length})
+                  </h2>
+                </div>
+                {verifiedStudent && (
+                  <div className="flex items-center gap-2 text-xs text-[#475569]">
+                    <span className="font-bn">
+                      <strong className="text-[#0B1220]">{verifiedStudent.studentName}</strong> ·{' '}
+                      <span className="font-mono-num">Reg: {verifiedStudent.regNo}</span>
+                      {verifiedStudent.admissionRoll ? (
+                        <span className="font-mono-num">
+                          {' '}
+                          · Roll: {verifiedStudent.admissionRoll}
+                        </span>
+                      ) : null}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setVerifiedStudent(null);
+                        setActiveCourseKey(null);
+                      }}
+                      className="rounded-md border border-[#CBD5E1] px-2.5 py-1 text-[11px] font-semibold text-[#0B1220] hover:bg-[#F1F5F9]"
+                    >
+                      Change ID
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
+                {activeCourseGroup.exams.map((exam) => {
+                  const isUnlocked = !exam.isPaid || unlockedExamCatIds.has(exam.categoryId);
+                  const mySubmission = userSubmissions.find((s) => s.examId === exam.id);
+                  return (
+                    <div
+                      key={exam.id}
+                      className="rounded-xl border border-[#E2E6EC] bg-white p-6 flex flex-col justify-between gap-4 hover:border-[#0B1220]/30 transition-colors"
+                    >
+                      <div className="space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-xs text-[#64748B]">
+                            {exam.studentClass} · {exam.subject} · <strong>{exam.type}</strong>
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            {mySubmission && (
+                              <span className="rounded bg-blue-50 border border-blue-200 px-2 py-0.5 font-mono-num text-[11px] font-semibold text-blue-800">
+                                {mySubmission.status === 'graded'
+                                  ? `Done: ${mySubmission.obtainedMarks}/${mySubmission.totalMarks}`
+                                  : 'Submitted'}
+                              </span>
+                            )}
+                            {exam.isPaid ? (
+                              isUnlocked ? (
+                                <span className="rounded bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
+                                  Unlocked
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 rounded bg-[#FDF6E7] border border-[#D99A26]/50 px-2 py-0.5 text-[11px] font-semibold text-[#A66E12]">
+                                  <Lock className="h-3 w-3" /> Paid
+                                </span>
+                              )
+                            ) : (
+                              <span className="rounded bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
+                                Free
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        <h3 className="font-display text-xl font-semibold text-[#0B1220]">
+                          {exam.title}
+                        </h3>
+                        <p className="font-bn text-xs font-medium text-[#A66E12]">
+                          {exam.bnTitle}
+                        </p>
+                        <p className="font-mono-num text-xs text-[#64748B]">
+                          {exam.durationMinutes} min · {exam.totalMarks} marks ·{' '}
+                          {exam.type === 'MCQ'
+                            ? `${exam.mcqQuestions?.length || 0} MCQs`
+                            : `${exam.cqQuestions?.length || 0} CQs`}
+                        </p>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => handleOpenExam(exam)}
+                        className={`w-full inline-flex items-center justify-center gap-2 rounded-md px-4 py-2.5 text-sm font-semibold transition-colors ${
+                          mySubmission
+                            ? 'border border-blue-200 bg-blue-50 text-blue-900 hover:bg-blue-100'
+                            : isUnlocked
+                            ? 'bg-[#0B1220] text-white hover:bg-[#1E293B]'
+                            : 'border border-[#D99A26]/60 bg-[#FDF6E7] text-[#92600A] hover:bg-[#FBEAC6]'
+                        }`}
+                      >
+                        {mySubmission ? (
+                          <>
+                            <CheckCircle2 className="h-4 w-4 text-blue-700" />
+                            View Previous Score
+                          </>
+                        ) : isUnlocked ? (
+                          <>
+                            <PlayCircle className="h-4 w-4 text-[#D99A26]" />
+                            Start Exam
+                          </>
+                        ) : (
+                          <>
+                            <Lock className="h-4 w-4" />
+                            Unlock Subject Course
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </>
           )}
         </div>
       </section>
+
+      {/* Course Access Verification Modal (Registration No OR Admission Roll) */}
+      {courseGateGroup && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B1220]/70 p-4 backdrop-blur-xs"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              setCourseGateGroup(null);
+              setCourseGateError(null);
+            }
+          }}
+        >
+          <form
+            onSubmit={handleVerifyCourseAccess}
+            className="w-full max-w-md rounded-2xl bg-white border border-[#E2E6EC] shadow-2xl overflow-hidden"
+          >
+            <div className="flex items-start justify-between border-b border-[#E2E6EC] px-6 py-4">
+              <div>
+                <h3 className="font-display text-xl font-semibold text-[#0B1220]">
+                  {courseGateGroup.title}
+                </h3>
+                <p className="font-bn text-xs text-[#64748B]">
+                  {courseGateGroup.studentClass} · {courseGateGroup.subject} · মোট{' '}
+                  {courseGateGroup.exams.length}টি পাবলিস্টকৃত পরীক্ষা
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setCourseGateGroup(null);
+                  setCourseGateError(null);
+                }}
+                className="rounded-md p-1.5 hover:bg-[#F1F5F9]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="p-6 space-y-4">
+              <div>
+                <label className="mb-1 block font-bn text-xs font-medium text-[#0B1220]">
+                  রেজিস্ট্রেশন নম্বর অথবা অ্যাডমিশন রোল নম্বর *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={courseGateInput}
+                  onChange={(e) => {
+                    setCourseGateInput(e.target.value.toUpperCase());
+                    if (courseGateError) setCourseGateError(null);
+                  }}
+                  placeholder="REG-2034567 অথবা SSP-63245"
+                  className="w-full rounded-md border border-[#CBD5E1] px-3.5 py-2.5 font-mono-num text-sm uppercase focus:border-[#0B1220] focus:outline-none"
+                />
+                <p className="mt-1.5 font-bn text-[11px] text-[#64748B]">
+                  দুটির যেকোনো একটি দিলেই যাচাই করে এই কোর্সের পরীক্ষাসমূহ দেখতে পারবেন।
+                </p>
+              </div>
+
+              {courseGateError && (
+                <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 font-bn text-xs text-red-900 flex items-start gap-2">
+                  <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-red-700" />
+                  <span>{courseGateError}</span>
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={courseGateBusy}
+                className="w-full inline-flex items-center justify-center gap-2 rounded-md bg-[#0B1220] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#1E293B] disabled:opacity-60"
+              >
+                {courseGateBusy ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    যাচাই করা হচ্ছে...
+                  </>
+                ) : (
+                  'Verify & Enter Course'
+                )}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {/* Pre-Exam Gate Modal (Reg No for Free / Reg No + Admission Roll for Paid) */}
       {gateExam && (
