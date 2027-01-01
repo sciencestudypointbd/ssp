@@ -17,6 +17,7 @@ import {
   PaymentRequest,
   PaymentTargetType,
   SITE_INFO,
+  AcademicClass,
   UserProfile,
 } from '../data/siteData';
 import {
@@ -30,7 +31,7 @@ interface PaymentModalProps {
   targetType: PaymentTargetType;
   targetId: string;
   targetTitle: string;
-  studentClass?: 'SSC' | 'HSC' | 'All';
+  studentClass?: AcademicClass;
   subject?: string;
   amount: number;
   resubmitPayment?: PaymentRequest;
