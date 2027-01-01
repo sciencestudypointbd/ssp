@@ -66,9 +66,6 @@ export function OfficialNoticeDocument({
         </div>
       )}
 
-      {/* Optional Attachment / PDF Preview */}
-      {attachment && <div className="pt-2 print-hidden">{attachment}</div>}
-
       {/* Official Signature Footer */}
       <div
         className="pt-8 flex justify-end"
@@ -94,6 +91,11 @@ export function OfficialNoticeDocument({
           </div>
         </div>
       </div>
+
+      {/* Optional Attachment / PDF Preview (below signature) */}
+      {attachment && (
+        <div className="pt-5 border-t border-[#E2E6EC] print-hidden">{attachment}</div>
+      )}
     </div>
   );
 }
