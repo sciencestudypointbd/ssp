@@ -2,22 +2,31 @@ import {
   Atom,
   BookOpen,
   GraduationCap,
-  Mail,
-  MapPin,
   MessageCircle,
   Microscope,
   ShieldCheck,
 } from 'lucide-react';
 import { useState } from 'react';
 import {
+  CourseScholarshipWinner,
   DEFAULT_MENTORS,
   MentorProfile,
+  ScholarshipWinner,
   SITE_INFO,
   TEACHING_PILLARS,
 } from '../data/siteData';
+import {
+  AboutScholarshipSection,
+  ScholarshipFilterTab,
+} from './ScholarshipShowcase';
 
 interface AboutPageProps {
   mentors?: MentorProfile[];
+  courseScholarships?: CourseScholarshipWinner[];
+  scholarshipWinners?: ScholarshipWinner[];
+  scholarshipsLoading?: boolean;
+  initialScholarshipFilter?: ScholarshipFilterTab;
+  initialExpandScholarships?: boolean;
   onOpenRegister: () => void;
 }
 
@@ -44,46 +53,128 @@ const ACADEMIC_HIGHLIGHTS = [
   },
 ];
 
-export function AboutPage({ mentors, onOpenRegister }: AboutPageProps) {
+const PLATFORM_PROFILE_ROWS = [
+  {
+    label: 'Core Disciplines',
+    value: 'Physics, Chemistry, Mathematics & ICT',
+  },
+  {
+    label: 'Academic Programs',
+    value: 'SSC, HSC & Undergraduate Batches',
+  },
+  {
+    label: 'Learning Format',
+    value: 'Concept-First Classes, Notes & Weekly Tests',
+  },
+  {
+    label: 'Scholarship Track',
+    value: 'Course Merit & Annual Evaluation Exams',
+  },
+  {
+    label: 'Learning Center',
+    value: 'Kurigram, Bangladesh · Guided Online Support',
+  },
+];
+
+export function AboutPage({
+  mentors,
+  courseScholarships = [],
+  scholarshipWinners = [],
+  scholarshipsLoading = false,
+  initialScholarshipFilter = 'all',
+  initialExpandScholarships = false,
+  onOpenRegister,
+}: AboutPageProps) {
   const [brokenPhotos, setBrokenPhotos] = useState<Record<string, boolean>>({});
   const sourceMentors = mentors !== undefined ? mentors : DEFAULT_MENTORS;
   const displayMentors = sourceMentors.filter((m) => m.active !== false);
 
   return (
     <div className="pb-16">
-      {/* Clean Academic Header */}
+      {/* Balanced 2-Column Academic Header */}
       <section className="border-b border-[#E2E6EC] bg-white physics-grid">
-        <div className="mx-auto max-w-[1440px] px-4 py-14 sm:px-6 lg:px-8 lg:py-20">
-          <div className="max-w-3xl space-y-5">
-            <p className="text-xs font-semibold uppercase tracking-widest text-[#A66E12]">
-              About · {SITE_INFO.brandName} · {SITE_INFO.address}
-            </p>
-            <h1 className="font-display text-4xl sm:text-5xl font-semibold tracking-tight text-[#0B1220] text-balance">
-              An Academic Learning Platform Built Around Clarity &amp; Logic
-            </h1>
-            <p className="text-[15px] sm:text-base leading-relaxed text-[#475569] max-w-2xl">
-              {SITE_INFO.brandName} helps SSC, HSC, and Undergraduate learners build lasting confidence in Physics, Chemistry, Mathematics, and ICT. Rather than memorizing disconnected formulas, students learn structured reasoning through guided classes, concise notes, regular assessments, and mentorship.
-            </p>
-            <p className="font-bn text-[15px] leading-relaxed text-[#0B1220] border-l-2 border-[#D99A26] pl-4 max-w-2xl">
-              {SITE_INFO.missionQuoteBn.join(' ')}
-            </p>
-            <div className="pt-2 flex flex-wrap items-center gap-3">
-              <button
-                type="button"
-                onClick={onOpenRegister}
-                className="rounded-md bg-[#0B1220] px-5 py-2.5 text-sm font-medium text-white hover:bg-[#1E293B] transition-colors"
-              >
-                Register Now
-              </button>
-              <a
-                href={`https://wa.me/${SITE_INFO.whatsappIntl}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-2 rounded-md border border-[#16A34A]/40 bg-[#F0FDF4] px-4 py-2.5 text-sm font-medium text-[#15803D] hover:bg-[#DCFCE7] transition-colors"
-              >
-                <MessageCircle className="h-4 w-4" />
-                Chat on WhatsApp
-              </a>
+        <div className="mx-auto max-w-[1440px] px-4 py-12 sm:px-6 lg:px-8 lg:py-16">
+          <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 lg:gap-12 items-stretch">
+            <div className="lg:col-span-7 flex flex-col justify-center space-y-5">
+              <p className="text-xs font-semibold uppercase tracking-widest text-[#A66E12]">
+                About · {SITE_INFO.brandName} · {SITE_INFO.address}
+              </p>
+              <h1 className="font-display text-4xl sm:text-5xl font-semibold leading-[1.1] tracking-tight text-[#0B1220] text-balance">
+                An Academic Learning Platform Built Around Clarity &amp; Logic
+              </h1>
+              <p className="text-[15px] sm:text-base leading-relaxed text-[#475569] max-w-2xl">
+                {SITE_INFO.brandName} helps SSC, HSC, and Undergraduate learners build lasting confidence in Physics, Chemistry, Mathematics, and ICT. Rather than memorizing disconnected formulas, students learn structured reasoning through guided classes, concise notes, regular assessments, and mentorship.
+              </p>
+              <p className="font-bn text-[15px] leading-relaxed text-[#0B1220] rounded-xl border border-[#E2E6EC] bg-[#FAF8F3] px-4 py-3.5 max-w-2xl">
+                {SITE_INFO.missionQuoteBn.join(' ')}
+              </p>
+              <div className="pt-1 flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={onOpenRegister}
+                  className="rounded-md bg-[#0B1220] px-5 py-2.5 text-sm font-medium text-white hover:bg-[#1E293B] transition-colors whitespace-nowrap"
+                >
+                  Register Now
+                </button>
+                <a
+                  href={`https://wa.me/${SITE_INFO.whatsappIntl}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2 rounded-md border border-[#16A34A]/40 bg-[#F0FDF4] px-4 py-2.5 text-sm font-medium text-[#15803D] hover:bg-[#DCFCE7] transition-colors whitespace-nowrap"
+                >
+                  <MessageCircle className="h-4 w-4" />
+                  Chat on WhatsApp
+                </a>
+              </div>
+            </div>
+
+            {/* Right: Institutional Academic Profile Panel */}
+            <div className="lg:col-span-5 flex flex-col">
+              <div className="flex h-full flex-col justify-between rounded-2xl border border-[#D99A26]/30 bg-[#0B1220] physics-grid-dark p-6 sm:p-8 text-white shadow-xl">
+                <div className="flex items-center justify-between gap-4 border-b border-white/10 pb-5">
+                  <div className="min-w-0">
+                    <p className="text-xs font-medium tracking-wide text-[#D99A26]">
+                      Institutional Overview
+                    </p>
+                    <h2 className="mt-1 font-display text-2xl font-semibold text-white leading-tight">
+                      {SITE_INFO.brandName}
+                    </h2>
+                    <p className="mt-1 text-xs text-[#CBD5E1]">
+                      {SITE_INFO.tagline}
+                    </p>
+                  </div>
+                  <img
+                    src="/assets/ssp_logo.png"
+                    alt={`${SITE_INFO.brandName} Emblem`}
+                    referrerPolicy="no-referrer"
+                    className="h-14 w-14 rounded-full object-cover ring-2 ring-[#D99A26]/50 shrink-0"
+                  />
+                </div>
+
+                <dl className="my-5 divide-y divide-white/10">
+                  {PLATFORM_PROFILE_ROWS.map((row) => (
+                    <div
+                      key={row.label}
+                      className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-1 py-3"
+                    >
+                      <dt className="text-xs text-[#94A3B8] shrink-0">
+                        {row.label}
+                      </dt>
+                      <dd className="text-sm font-medium text-white sm:text-right">
+                        {row.value}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+
+                <div className="border-t border-white/10 pt-4 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-xs text-[#CBD5E1] font-bn leading-relaxed">
+                      ধারণাগত স্পষ্টতা, নিয়মিত মূল্যায়ন ও অভিজ্ঞ মেন্টরশিপে গড়ে তুলুন শক্ত একাডেমিক ভিত্তি।
+                    </p>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -189,9 +280,9 @@ export function AboutPage({ mentors, onOpenRegister }: AboutPageProps) {
                     </div>
                   )}
                   <div className="min-w-0 space-y-1">
-                    <span className="inline-block rounded bg-[#FDF6E7] border border-[#D99A26]/40 px-2 py-0.5 text-[11px] font-semibold text-[#A66E12]">
+                    <p className="text-[11px] font-semibold text-[#A66E12]">
                       {mentor.subject}
-                    </span>
+                    </p>
                     <h3 className="font-display text-xl font-semibold text-[#0B1220] leading-snug">
                       {mentor.name}
                     </h3>
@@ -210,6 +301,15 @@ export function AboutPage({ mentors, onOpenRegister }: AboutPageProps) {
           </div>
         </section>
       )}
+
+      {/* Recent Scholarship Recipients (between Mentors and Founder) */}
+      <AboutScholarshipSection
+        courseScholarships={courseScholarships}
+        scholarshipWinners={scholarshipWinners}
+        loading={scholarshipsLoading}
+        initialFilter={initialScholarshipFilter}
+        initialExpanded={initialExpandScholarships}
+      />
 
       {/* Founder Academic Profile */}
       <section className="mx-auto max-w-[1440px] px-4 py-14 sm:px-6 lg:px-8">
@@ -234,59 +334,6 @@ export function AboutPage({ mentors, onOpenRegister }: AboutPageProps) {
             </p>
             <p className="text-sm leading-relaxed text-[#475569]">
               Committed to making core science education approachable, disciplined, and exam-ready for students in Kurigram and across Bangladesh.
-            </p>
-          </div>
-        </div>
-      </section>
-
-      {/* Direct Contact (No numeric phone numbers shown publicly) */}
-      <section className="mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-8">
-        <div className="rounded-xl border border-[#E2E6EC] bg-white p-8 grid grid-cols-1 gap-6 md:grid-cols-3">
-          <div className="space-y-1.5">
-            <div className="flex items-center gap-2 text-xs font-medium text-[#64748B]">
-              <MapPin className="h-4 w-4 text-[#A66E12]" />
-              Location
-            </div>
-            <p className="text-base font-medium text-[#0B1220]">
-              {SITE_INFO.address}
-            </p>
-            <p className="text-xs text-[#64748B]">
-              In-person &amp; guided academic support
-            </p>
-          </div>
-          <div className="space-y-2">
-            <div className="flex items-center gap-2 text-xs font-medium text-[#64748B]">
-              <MessageCircle className="h-4 w-4 text-[#16A34A]" />
-              WhatsApp
-            </div>
-            <a
-              href={`https://wa.me/${SITE_INFO.whatsappIntl}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="Message Science Study Point on WhatsApp"
-              className="inline-flex items-center gap-2 rounded-md bg-[#16A34A] px-4 py-2 text-sm font-medium text-white hover:bg-[#15803D] transition-colors"
-            >
-              <MessageCircle className="h-4 w-4" />
-              Message on WhatsApp
-            </a>
-            <p className="text-xs text-[#64748B]">
-              Direct batch schedule &amp; academic inquiry
-            </p>
-          </div>
-          <div className="space-y-1.5">
-            <div className="flex items-center gap-2 text-xs font-medium text-[#64748B]">
-              <Mail className="h-4 w-4 text-[#A66E12]" />
-              Email
-            </div>
-            <a
-              href={`mailto:${SITE_INFO.email}?subject=${encodeURIComponent('Inquiry — Science Study Point.bd')}`}
-              target="_top"
-              className="block break-all text-base font-medium text-[#0B1220] hover:text-[#A66E12] transition-colors"
-            >
-              {SITE_INFO.email}
-            </a>
-            <p className="text-xs text-[#64748B]">
-              Academic questions &amp; formal messages
             </p>
           </div>
         </div>
