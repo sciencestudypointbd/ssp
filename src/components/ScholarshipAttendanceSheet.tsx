@@ -164,28 +164,28 @@ export function PrintableScholarshipAttendanceSheet({
           </div>
 
           {/* Continuous Attendance Table (repeats thead on every A4 page) */}
-          <table className="w-full border-collapse text-[11px] attendance-print-table">
+          <table className="w-full table-fixed border-collapse text-[11px] attendance-print-table">
             <thead>
               <tr className="bg-[#0B192C] text-white">
-                <th className="border border-[#0B192C] px-1.5 py-2 text-center font-semibold w-8">
+                <th className="border border-[#0B192C] px-1 py-2 text-center font-semibold w-[5%]">
                   SL
                 </th>
-                <th className="border border-[#0B192C] px-2 py-2 text-center font-semibold w-20">
+                <th className="border border-[#0B192C] px-1.5 py-2 text-center font-semibold w-[9%]">
                   Roll No
                 </th>
-                <th className="border border-[#0B192C] px-1.5 py-2 text-center font-semibold w-12">
+                <th className="border border-[#0B192C] px-1 py-2 text-center font-semibold w-[6.5%]">
                   Photo
                 </th>
-                <th className="border border-[#0B192C] px-2.5 py-2 text-left font-semibold">
+                <th className="border border-[#0B192C] px-2 py-2 text-left font-semibold w-[27.5%]">
                   Candidate Name &amp; Guardian
                 </th>
-                <th className="border border-[#0B192C] px-2 py-2 text-left font-semibold w-36">
+                <th className="border border-[#0B192C] px-2 py-2 text-left font-semibold w-[19%]">
                   Institution
                 </th>
-                <th className="border border-[#0B192C] px-1.5 py-2 text-center font-semibold w-12">
-                  Set
+                <th className="border border-[#0B192C] px-1.5 py-2 text-center font-semibold w-[15%]">
+                  Set / Serial No
                 </th>
-                <th className="border border-[#0B192C] px-2 py-2 text-center font-semibold w-32">
+                <th className="border border-[#0B192C] px-1.5 py-2 text-center font-semibold w-[18%]">
                   Candidate Signature
                 </th>
               </tr>
@@ -193,10 +193,10 @@ export function PrintableScholarshipAttendanceSheet({
             <tbody>
               {sortedStudents.map((student, idx) => (
                 <tr key={student.id} className="attendance-print-row">
-                  <td className="border border-[#94A3B8] px-1.5 py-1.5 text-center font-mono-num text-[#334155]">
+                  <td className="border border-[#94A3B8] px-1 py-1.5 text-center font-mono-num text-[#334155]">
                     {idx + 1}
                   </td>
-                  <td className="border border-[#94A3B8] px-2 py-1.5 text-center font-mono-num font-bold text-[#0B192C]">
+                  <td className="border border-[#94A3B8] px-1.5 py-1.5 text-center font-mono-num font-bold text-[#0B192C] break-words">
                     {student.rollNo || '—'}
                   </td>
                   <td className="border border-[#94A3B8] p-1 text-center">
@@ -212,7 +212,7 @@ export function PrintableScholarshipAttendanceSheet({
                       )}
                     </div>
                   </td>
-                  <td className="border border-[#94A3B8] px-2.5 py-1.5 align-middle">
+                  <td className="border border-[#94A3B8] px-2 py-1.5 align-middle break-words">
                     <p className="font-semibold text-[#0B192C] leading-snug">
                       {student.studentName}
                     </p>
@@ -220,10 +220,10 @@ export function PrintableScholarshipAttendanceSheet({
                       F: {student.fatherName} · M: {student.motherName}
                     </p>
                   </td>
-                  <td className="border border-[#94A3B8] px-2 py-1.5 align-middle text-[10px] text-[#334155] leading-snug">
+                  <td className="border border-[#94A3B8] px-2 py-1.5 align-middle text-[10px] text-[#334155] leading-snug break-words">
                     {student.schoolName || student.institutionName || 'Individual'}
                   </td>
-                  <td className="border border-[#94A3B8] px-1.5 py-1.5" />
+                  <td className="border border-[#94A3B8] px-2 py-1.5" />
                   <td className="border border-[#94A3B8] px-2 py-1.5 h-[46px]" />
                 </tr>
               ))}
