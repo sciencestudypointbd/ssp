@@ -48,32 +48,34 @@
   font-family: "Cinzel", Georgia, Cambria, serif;
 }
 
+.font-cinzel-dec {
+  font-family: "Cinzel Decorative", "Cinzel", Georgia, serif;
+}
+
 .font-script {
   font-family: "Great Vibes", Georgia, cursive;
+}
+
+.font-handwriting {
+  font-family: "Dancing Script", "Great Vibes", cursive;
 }
 
 .font-cert-sans {
   font-family: "Inter", "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
 }
 
-.ssp-cert-shell {
+.ssp-cert-parchment {
   background:
-    radial-gradient(circle at center, rgba(255, 255, 255, 0.92), rgba(251, 247, 238, 0.98)),
-    #fbf7ee;
-  border: 8px solid #14284b;
-  outline: 3px solid #d7b46a;
-  outline-offset: -16px;
-  box-shadow: 0 20px 50px rgba(20, 40, 75, 0.18);
+    radial-gradient(ellipse at center, #fffdf8 0%, #faf5e8 68%, #f1e8d3 100%);
+  box-shadow: 0 24px 60px rgba(20, 40, 75, 0.25);
 }
 
-.ssp-cert-emblem {
-  box-shadow: inset 0 0 0 3px rgba(215, 180, 106, 0.35);
-}
-
-.ssp-cert-seal {
-  background: radial-gradient(circle, #f3d58d 0%, #c4963e 78%, #9b6f22 100%);
-  border: 3px solid #fff7e0;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.16);
+.ssp-cert-gold-title {
+  background: linear-gradient(180deg, #8a6627 0%, #d9b86c 34%, #b58d3e 55%, #e6cb85 78%, #8b6623 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 1px 0 rgba(102, 72, 20, 0.35));
 }
 
 .text-balance {
@@ -194,16 +196,23 @@
     height: 210mm !important;
     max-width: 297mm !important;
     max-height: 210mm !important;
-    padding: 26px !important;
+    padding: 0 !important;
     margin: 0 !important;
-    border: 8px solid #14284b !important;
-    outline: 3px solid #d7b46a !important;
-    outline-offset: -16px !important;
+    border: none !important;
+    outline: none !important;
     box-shadow: none !important;
     border-radius: 0 !important;
     overflow: hidden !important;
     page-break-after: avoid !important;
     break-inside: avoid !important;
+  }
+  .print-certificate-sheet-multi {
+    page-break-after: always !important;
+    break-after: page !important;
+  }
+  .print-certificate-sheet-multi:last-child {
+    page-break-after: avoid !important;
+    break-after: avoid !important;
   }
   .print-admission-wrap {
     max-width: none !important;
