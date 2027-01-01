@@ -29,12 +29,20 @@ service cloud.firestore {
 
     match /notes/{noteId} {
       allow read: if true;
-      allow create, update, delete: if isAdmin();
+      allow create, update: if isAdmin()
+        || ('createdByMentorId' in request.resource.data
+            && request.resource.data.createdByMentorId is string
+            && exists(/databases/$(database)/documents/mentors/$(request.resource.data.createdByMentorId)));
+      allow delete: if isAdmin();
     }
 
     match /courses/{courseId} {
       allow read: if true;
-      allow create, update, delete: if isAdmin();
+      allow create, update: if isAdmin()
+        || ('createdByMentorId' in request.resource.data
+            && request.resource.data.createdByMentorId is string
+            && exists(/databases/$(database)/documents/mentors/$(request.resource.data.createdByMentorId)));
+      allow delete: if isAdmin();
     }
 
     // Protected PDF links & Base64 data for Paid Notes:
@@ -42,9 +50,16 @@ service cloud.firestore {
     match /protectedNotes/{noteId} {
       allow get: if isAdmin()
         || (isVerifiedUser()
-            && exists(/databases/$(database)/documents/entitlements/$(request.auth.uid + '__note__' + noteId)));
+            && exists(/databases/$(database)/documents/entitlements/$(request.auth.uid + '__note__' + noteId)))
+        || ('updatedByMentorId' in resource.data
+            && resource.data.updatedByMentorId is string
+            && exists(/databases/$(database)/documents/mentors/$(resource.data.updatedByMentorId)));
       allow list: if isAdmin();
-      allow create, update, delete: if isAdmin();
+      allow create, update: if isAdmin()
+        || ('updatedByMentorId' in request.resource.data
+            && request.resource.data.updatedByMentorId is string
+            && exists(/databases/$(database)/documents/mentors/$(request.resource.data.updatedByMentorId)));
+      allow delete: if isAdmin();
     }
 
     // Site settings (pinned presentation IDs & hidden default note IDs)
@@ -251,9 +266,16 @@ service cloud.firestore {
     match /protectedCourses/{courseId} {
       allow get: if isAdmin()
         || (isVerifiedUser()
-            && exists(/databases/$(database)/documents/entitlements/$(request.auth.uid + '__course__' + courseId)));
+            && exists(/databases/$(database)/documents/entitlements/$(request.auth.uid + '__course__' + courseId)))
+        || ('updatedByMentorId' in resource.data
+            && resource.data.updatedByMentorId is string
+            && exists(/databases/$(database)/documents/mentors/$(resource.data.updatedByMentorId)));
       allow list: if isAdmin();
-      allow create, update, delete: if isAdmin();
+      allow create, update: if isAdmin()
+        || ('updatedByMentorId' in request.resource.data
+            && request.resource.data.updatedByMentorId is string
+            && exists(/databases/$(database)/documents/mentors/$(request.resource.data.updatedByMentorId)));
+      allow delete: if isAdmin();
     }
 
     // Batch-specific Course Notices (separate from general site Notices):
