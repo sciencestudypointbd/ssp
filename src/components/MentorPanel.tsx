@@ -5,6 +5,7 @@ import {
   BookOpen,
   CheckCircle2,
   Clock,
+  Code2,
   Eye,
   EyeOff,
   FileText,
@@ -61,6 +62,7 @@ import {
 } from '../lib/platformService';
 import { MentorCoursesTab } from './MentorCoursesTab';
 import { MentorNotesTab } from './MentorNotesTab';
+import { McqHtmlImportModal } from './McqHtmlImportModal';
 
 interface MentorPanelProps {
   programs: ProgramGroup[];
@@ -236,6 +238,7 @@ export function MentorPanel({
   ]);
   const [savingExam, setSavingExam] = useState<'publish' | 'save' | null>(null);
   const [togglingExamId, setTogglingExamId] = useState<string | null>(null);
+  const [htmlImportOpen, setHtmlImportOpen] = useState(false);
 
   useEffect(() => {
     if (subjectCourses.length > 0 && !noticeCourseId) {
@@ -816,103 +819,170 @@ export function MentorPanel({
               </div>
 
               {examType === 'MCQ' ? (
-                <div className="space-y-3">
-                  {mcqQuestions.map((q, idx) => (
-                    <div
-                      key={q.id}
-                      className="rounded-lg border border-[#E2E6EC] bg-[#F8F9FB] p-3 space-y-2"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[11px] font-bold text-[#0B1220]">
-                          Q{idx + 1}
-                        </span>
-                        {mcqQuestions.length > 1 && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setMcqQuestions((prev) => prev.filter((_, i) => i !== idx))
-                            }
-                            className="text-red-600 text-[11px]"
-                          >
-                            Remove
-                          </button>
-                        )}
-                      </div>
-                      <input
-                        type="text"
-                        required
-                        value={q.question}
-                        onChange={(e) =>
-                          setMcqQuestions((prev) =>
-                            prev.map((item, i) =>
-                              i === idx ? { ...item, question: e.target.value } : item
-                            )
-                          )
+                <div className="space-y-3 border-t border-[#E2E6EC] pt-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-[#475569]">
+                      MCQ Questions ({mcqQuestions.length})
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setHtmlImportOpen(true)}
+                        className="inline-flex items-center gap-1 rounded border border-[#D99A26]/60 bg-[#FDF6E7] px-2.5 py-1 text-xs font-semibold text-[#92600A] hover:bg-[#FBEAC6]"
+                      >
+                        <Code2 className="h-3.5 w-3.5" /> Import HTML
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setMcqQuestions((prev) => [
+                            ...prev,
+                            {
+                              id: `q-${Date.now()}-${prev.length}`,
+                              question: '',
+                              options: ['', '', '', ''],
+                              correctIndex: 0,
+                              marks: 1,
+                              explanation: '',
+                            },
+                          ])
                         }
-                        placeholder="প্রশ্ন লিখুন..."
-                        className="w-full rounded border border-[#CBD5E1] bg-white px-2.5 py-1.5 font-bn text-xs"
-                      />
-                      <div className="grid grid-cols-2 gap-1.5">
-                        {q.options.map((opt, oi) => (
-                          <div key={oi} className="flex items-center gap-1">
-                            <input
-                              type="radio"
-                              name={`correct-${q.id}`}
-                              checked={q.correctIndex === oi}
-                              onChange={() =>
-                                setMcqQuestions((prev) =>
-                                  prev.map((item, i) =>
-                                    i === idx ? { ...item, correctIndex: oi } : item
-                                  )
-                                )
-                              }
-                            />
-                            <input
-                              type="text"
-                              required
-                              value={opt}
-                              onChange={(e) =>
-                                setMcqQuestions((prev) =>
-                                  prev.map((item, i) => {
-                                    if (i !== idx) return item;
-                                    const nextOpts = [...item.options] as [
-                                      string,
-                                      string,
-                                      string,
-                                      string,
-                                    ];
-                                    nextOpts[oi] = e.target.value;
-                                    return { ...item, options: nextOpts };
-                                  })
-                                )
-                              }
-                              placeholder={`Option ${oi + 1}`}
-                              className="flex-1 rounded border border-[#CBD5E1] bg-white px-2 py-1 text-xs"
-                            />
-                          </div>
-                        ))}
-                      </div>
+                        className="inline-flex items-center gap-1 rounded border border-[#CBD5E1] bg-[#F8F9FB] px-2.5 py-1 text-xs font-semibold hover:bg-[#F1F5F9]"
+                      >
+                        <Plus className="h-3.5 w-3.5" /> Add MCQ
+                      </button>
                     </div>
-                  ))}
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setMcqQuestions((prev) => [
-                        ...prev,
-                        {
-                          id: `q-${Date.now()}-${prev.length}`,
-                          question: '',
-                          options: ['', '', '', ''],
-                          correctIndex: 0,
-                          marks: 1,
-                        },
-                      ])
-                    }
-                    className="inline-flex items-center gap-1 rounded-md border border-[#CBD5E1] px-3 py-1.5 text-xs font-semibold"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    Add MCQ Question
-                  </button>
+                  </div>
+                  <div className="space-y-3 max-h-[460px] overflow-y-auto pr-1">
+                    {mcqQuestions.map((q, idx) => (
+                      <div
+                        key={q.id}
+                        className="rounded-lg border border-[#E2E6EC] bg-[#F8F9FB] p-3 space-y-2"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono-num text-[11px] font-bold text-[#A66E12]">
+                            Q{idx + 1}
+                          </span>
+                          {mcqQuestions.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setMcqQuestions((prev) => prev.filter((_, i) => i !== idx))
+                              }
+                              className="text-red-600 text-[11px] hover:underline"
+                            >
+                              Remove
+                            </button>
+                          )}
+                        </div>
+                        <input
+                          type="text"
+                          required
+                          value={q.question}
+                          onChange={(e) =>
+                            setMcqQuestions((prev) =>
+                              prev.map((item, i) =>
+                                i === idx ? { ...item, question: e.target.value } : item
+                              )
+                            )
+                          }
+                          placeholder="প্রশ্ন লিখুন..."
+                          className="w-full rounded border border-[#CBD5E1] bg-white px-2.5 py-1.5 font-bn text-xs"
+                        />
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                          {q.options.map((opt, oi) => {
+                            const isCorrect = q.correctIndex === oi;
+                            return (
+                              <div
+                                key={oi}
+                                className={`flex items-center gap-1.5 rounded-md border px-2 py-1.5 text-xs transition-colors ${
+                                  isCorrect
+                                    ? 'border-emerald-500 bg-emerald-50/80 ring-1 ring-emerald-500/30'
+                                    : 'border-[#CBD5E1] bg-white'
+                                }`}
+                              >
+                                <input
+                                  type="radio"
+                                  name={`correct-${q.id}`}
+                                  checked={isCorrect}
+                                  aria-label={`Set Option ${oi + 1} as correct answer`}
+                                  onChange={() =>
+                                    setMcqQuestions((prev) =>
+                                      prev.map((item, i) =>
+                                        i === idx ? { ...item, correctIndex: oi } : item
+                                      )
+                                    )
+                                  }
+                                  className="accent-emerald-600 h-3.5 w-3.5 shrink-0 cursor-pointer"
+                                />
+                                <span className="font-mono-num text-[10px] font-bold text-[#64748B] shrink-0">
+                                  {String.fromCharCode(65 + oi)}.
+                                </span>
+                                <input
+                                  type="text"
+                                  required
+                                  value={opt}
+                                  onChange={(e) =>
+                                    setMcqQuestions((prev) =>
+                                      prev.map((item, i) => {
+                                        if (i !== idx) return item;
+                                        const nextOpts = [...item.options] as [
+                                          string,
+                                          string,
+                                          string,
+                                          string,
+                                        ];
+                                        nextOpts[oi] = e.target.value;
+                                        return { ...item, options: nextOpts };
+                                      })
+                                    )
+                                  }
+                                  placeholder={`Option ${oi + 1}`}
+                                  className="w-full bg-transparent font-bn text-xs focus:outline-none"
+                                />
+                                {isCorrect && (
+                                  <span className="shrink-0 rounded bg-emerald-600 px-1.5 py-0.5 text-[9.5px] font-semibold text-white">
+                                    সঠিক
+                                  </span>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                          <input
+                            type="text"
+                            value={q.explanation || ''}
+                            onChange={(e) =>
+                              setMcqQuestions((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx ? { ...item, explanation: e.target.value } : item
+                                )
+                              )
+                            }
+                            placeholder="ব্যাখ্যা (ঐচ্ছিক)"
+                            className="sm:col-span-3 rounded border border-[#CBD5E1] bg-white px-2.5 py-1 font-bn text-xs"
+                          />
+                          <input
+                            type="number"
+                            min={1}
+                            value={q.marks}
+                            onChange={(e) =>
+                              setMcqQuestions((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx
+                                    ? { ...item, marks: Number(e.target.value || 1) }
+                                    : item
+                                )
+                              )
+                            }
+                            placeholder="Marks"
+                            className="rounded border border-[#CBD5E1] bg-white px-2.5 py-1 font-mono-num text-xs"
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               ) : (
                 <div className="space-y-3">
@@ -1211,6 +1281,20 @@ export function MentorPanel({
                 </div>
               );
             })()}
+
+            {htmlImportOpen && (
+              <McqHtmlImportModal
+                onImport={(imported, mode) => {
+                  setMcqQuestions((prev) => {
+                    if (mode === 'replace') return imported;
+                    const nonEmpty = prev.filter((item) => item.question.trim());
+                    return [...nonEmpty, ...imported];
+                  });
+                  flash('success', `HTML থেকে ${imported.length}টি MCQ প্রশ্ন যোগ হয়েছে।`);
+                }}
+                onClose={() => setHtmlImportOpen(false)}
+              />
+            )}
           </div>
         ) : tab === 'batches' ? (
           <MentorCoursesTab
