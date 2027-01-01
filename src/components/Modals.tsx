@@ -19,6 +19,7 @@ import {
   PageView,
   ProgramId,
   PROGRAMS,
+  REGISTRATION_PROGRAMS,
   SavedRegistration,
   SITE_INFO,
   STUDY_RESOURCES,
@@ -243,9 +244,9 @@ export function CourseDetailModal({
                   onEnroll(course.programId, course.title);
                 }
               }}
-              className="font-bn inline-flex items-center gap-2 rounded-md bg-[#0B1220] px-5 py-2 text-sm font-medium text-white hover:bg-[#1E293B] transition-colors"
+              className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#CBD5E1] bg-[#F1F5F9] px-5 py-2 text-sm font-bold text-[#0B1220] hover:border-[#C59B27] hover:bg-[#FEF8E7] hover:text-[#8A5A0A] transition-colors"
             >
-              কিনতে লগইন করুন
+              Sign in _Buy this
               <ArrowRight className="h-4 w-4" />
             </button>
           )}
@@ -351,7 +352,9 @@ export function RegisterModal({
     useState<SavedRegistration | null>(null);
   const [copied, setCopied] = useState(false);
 
-  const activeProgram = PROGRAMS.find((p) => p.id === programId)!;
+  const activeProgram =
+    REGISTRATION_PROGRAMS.find((p) => p.id === programId) ||
+    REGISTRATION_PROGRAMS[0];
 
   const handleProgramSwitch = (nextId: ProgramId) => {
     setProgramId(nextId);
@@ -685,8 +688,8 @@ export function RegisterModal({
             <p className="mb-2 text-sm font-medium text-[#0B1220]">
               Program <span className="text-red-600">*</span>
             </p>
-            <div className="grid grid-cols-3 gap-2 rounded-lg bg-[#F1F5F9] p-1">
-              {PROGRAMS.map((p) => (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 rounded-lg bg-[#F1F5F9] p-1">
+              {REGISTRATION_PROGRAMS.map((p) => (
                 <button
                   key={p.id}
                   type="button"
@@ -697,7 +700,7 @@ export function RegisterModal({
                       : 'text-[#475569] hover:text-[#0B1220]'
                   }`}
                 >
-                  {p.title.replace(' Program', '')}
+                  {p.shortLabel}
                 </button>
               ))}
             </div>
