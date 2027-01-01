@@ -790,7 +790,6 @@ export default function App() {
             onBuyCourse={handleBuyCourse}
             onOpenRegister={(progId, subj) => openRegister(progId, subj)}
             onOpenPortal={() => handleNavigate('portal')}
-            onSubmitAdmission={handleSubmitAdmission}
           />
         )}
 
@@ -832,12 +831,15 @@ export default function App() {
             onPaymentSubmitted={(payment) =>
               setStudentPayments((prev) => [payment, ...prev])
             }
+            onOpenRegister={() => openRegister('hsc')}
+            onSubmitAdmission={handleSubmitAdmission}
           />
         )}
 
         {currentPage === 'portal' && (
           <UserPanel
             notes={notesAndSuggestions}
+            officialSignatureUrl={officialSignatureUrl}
             onNavigate={handleNavigate}
             onOpenRegister={() => openRegister('hsc')}
             onAuthChanged={() => syncStudentState(auth.currentUser)}
