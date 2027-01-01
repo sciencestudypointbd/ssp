@@ -89,14 +89,14 @@ export function Navbar({
           </button>
           <button
             type="button"
-            onClick={() => handleNav('courses')}
+            onClick={() => handleNav('presentations')}
             className={`whitespace-nowrap shrink-0 py-1 transition-colors border-b-2 ${
-              currentPage === 'courses'
+              currentPage === 'presentations'
                 ? 'border-[#D99A26] text-[#0B1220]'
                 : 'border-transparent hover:text-[#0B1220]'
             }`}
           >
-            Courses
+            Presentation
           </button>
           <button
             type="button"
@@ -253,14 +253,14 @@ export function Navbar({
             </button>
             <button
               type="button"
-              onClick={() => handleNav('courses')}
+              onClick={() => handleNav('presentations')}
               className={`block w-full rounded-md px-3 py-2.5 text-left text-sm font-medium ${
-                currentPage === 'courses'
+                currentPage === 'presentations'
                   ? 'bg-[#FDF6E7] text-[#0B1220]'
                   : 'text-[#475569] hover:bg-[#F8F9FB]'
               }`}
             >
-              Courses
+              Presentation
             </button>
             <button
               type="button"
