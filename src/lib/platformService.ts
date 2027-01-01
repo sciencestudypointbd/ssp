@@ -1119,7 +1119,7 @@ export async function deleteExamByAdmin(examId: string): Promise<void> {
 export async function verifyAdmissionRollForPaidExam(params: {
   regNo: string;
   rollNo: string;
-}): Promise<{ valid: boolean; studentName?: string; message?: string }> {
+}): Promise<{ valid: boolean; studentName?: string; programId?: string; message?: string }> {
   const cleanReg = params.regNo.trim().toUpperCase();
   const cleanRoll = params.rollNo.trim().toUpperCase();
   if (!cleanReg || !cleanRoll) {
@@ -1146,10 +1146,167 @@ export async function verifyAdmissionRollForPaidExam(params: {
         message: 'Admission Roll নম্বরটি আপনার রেজিস্ট্রেশনের সাথে মেলেনি।',
       };
     }
-    return { valid: true, studentName: String(data.studentName || '') };
+    return {
+      valid: true,
+      studentName: String(data.studentName || ''),
+      programId: String(data.programId || ''),
+    };
   } catch {
     return { valid: false, message: 'Admission Roll যাচাই করা যায়নি। আবার চেষ্টা করুন।' };
   }
+}
+
+export const WRONG_PROGRAM_NOTICE =
+  'দুঃখিত আপনার রেজিস্ট্রেশন / রোল নম্বর এই কোর্সের জন্য নয়, অনুগ্রহ করে সঠিক কোর্সে চেষ্টা করুন।';
+
+export type NormalizedProgramKey = 'ssc' | 'hsc' | 'undergraduate' | 'all' | '';
+
+export function normalizeProgramKey(value?: string | null): NormalizedProgramKey {
+  const clean = (value || '').trim().toLowerCase();
+  if (!clean) return '';
+  if (clean === 'all') return 'all';
+  if (clean === 'ssc' || clean.includes('ssc')) return 'ssc';
+  if (clean === 'hsc' || clean.includes('hsc')) return 'hsc';
+  if (clean === 'undergraduate' || clean === 'ug' || clean.includes('undergrad')) {
+    return 'undergraduate';
+  }
+  return '';
+}
+
+export interface VerifiedCourseStudent {
+  regNo: string;
+  admissionRoll?: string;
+  studentName: string;
+  programId: string;
+  programKey: NormalizedProgramKey;
+}
+
+/**
+ * Verifies a student using EITHER Registration Number OR Admission Roll Number,
+ * and checks that their registered/admitted program matches the requested course class.
+ */
+export async function verifyStudentAccessForCourse(params: {
+  idInput: string;
+  courseClass: 'SSC' | 'HSC' | 'All';
+}): Promise<{
+  valid: boolean;
+  student?: VerifiedCourseStudent;
+  wrongProgram?: boolean;
+  message?: string;
+}> {
+  const cleanId = params.idInput.trim().toUpperCase();
+  if (!cleanId) {
+    return {
+      valid: false,
+      message: 'অনুগ্রহ করে আপনার রেজিস্ট্রেশন নম্বর অথবা অ্যাডমিশন রোল নম্বর লিখুন।',
+    };
+  }
+
+  let matchedRegNo = '';
+  let matchedRoll = '';
+  let matchedName = '';
+  let matchedProgramId = '';
+
+  // 1) Try direct Registration Number lookup
+  try {
+    const regSnap = await getDoc(doc(db, 'registrations', cleanId));
+    if (regSnap.exists()) {
+      const regData = regSnap.data();
+      matchedRegNo = String(regData.refId || cleanId).trim().toUpperCase();
+      matchedName = String(regData.studentName || '').trim();
+      matchedProgramId = String(regData.programId || '').trim();
+
+      // Opportunistically fetch confirmed admission roll if present
+      try {
+        const admSnap = await getDoc(doc(db, 'admissions', matchedRegNo));
+        if (admSnap.exists()) {
+          const admData = admSnap.data();
+          if (!matchedProgramId && admData.programId) {
+            matchedProgramId = String(admData.programId).trim();
+          }
+          if (admData.status === 'Confirmed' && admData.rollNo) {
+            matchedRoll = String(admData.rollNo).trim().toUpperCase();
+          }
+        }
+      } catch {
+        // Ignore optional admission fetch failure
+      }
+    }
+  } catch {
+    // Fall through to Roll lookup
+  }
+
+  // 2) If not found by Registration No, try Admission Roll lookup via rollIndex
+  if (!matchedRegNo) {
+    try {
+      const rollSnap = await getDoc(doc(db, 'rollIndex', cleanId));
+      if (rollSnap.exists()) {
+        const rollData = rollSnap.data();
+        const linkedReg = String(rollData.regNo || '').trim().toUpperCase();
+        if (linkedReg) {
+          const admSnap = await getDoc(doc(db, 'admissions', linkedReg));
+          if (admSnap.exists()) {
+            const admData = admSnap.data();
+            if (admData.status === 'Confirmed') {
+              matchedRegNo = linkedReg;
+              matchedRoll = String(admData.rollNo || cleanId).trim().toUpperCase();
+              matchedName = String(admData.studentName || '').trim();
+              matchedProgramId = String(admData.programId || '').trim();
+            }
+          }
+          // Fallback to registration record if admission programId is missing
+          if (matchedRegNo && !matchedProgramId) {
+            try {
+              const regSnap = await getDoc(doc(db, 'registrations', linkedReg));
+              if (regSnap.exists()) {
+                const regData = regSnap.data();
+                matchedProgramId = String(regData.programId || '').trim();
+                if (!matchedName) {
+                  matchedName = String(regData.studentName || '').trim();
+                }
+              }
+            } catch {
+              // Ignore fallback error
+            }
+          }
+        }
+      }
+    } catch {
+      return {
+        valid: false,
+        message: 'ডাটাবেজে যাচাই করা যায়নি। অনুগ্রহ করে আবার চেষ্টা করুন।',
+      };
+    }
+  }
+
+  if (!matchedRegNo) {
+    return {
+      valid: false,
+      message: `রেজিস্ট্রেশন বা রোল নম্বর "${cleanId}" ডাটাবেজে পাওয়া যায়নি।`,
+    };
+  }
+
+  const studentProgramKey = normalizeProgramKey(matchedProgramId);
+  const courseProgramKey = normalizeProgramKey(params.courseClass);
+
+  if (courseProgramKey !== 'all' && studentProgramKey !== courseProgramKey) {
+    return {
+      valid: false,
+      wrongProgram: true,
+      message: WRONG_PROGRAM_NOTICE,
+    };
+  }
+
+  return {
+    valid: true,
+    student: {
+      regNo: matchedRegNo,
+      admissionRoll: matchedRoll || undefined,
+      studentName: matchedName || matchedRegNo,
+      programId: matchedProgramId,
+      programKey: studentProgramKey,
+    },
+  };
 }
 
 export interface ExamAttemptSummary {
