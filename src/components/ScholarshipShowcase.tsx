@@ -425,12 +425,14 @@ export function ScholarshipDetailModal({
 interface HomeCourseScholarshipsSectionProps {
   courseScholarships: CourseScholarshipWinner[];
   loading?: boolean;
+  embedded?: boolean;
   onSeeAll: () => void;
 }
 
 export function HomeCourseScholarshipsSection({
   courseScholarships,
   loading = false,
+  embedded = false,
   onSeeAll,
 }: HomeCourseScholarshipsSectionProps) {
   const [selectedRecord, setSelectedRecord] =
@@ -440,25 +442,20 @@ export function HomeCourseScholarshipsSection({
   const featured = useMemo(
     () =>
       sortCourseScholarshipsTopRecent(courseScholarships)
-        .slice(0, 4)
+        .slice(0, embedded ? 2 : 4)
         .map(toUnifiedFromCourse),
-    [courseScholarships]
+    [courseScholarships, embedded]
   );
 
-  return (
-    <section className="mx-auto max-w-[1440px] px-4 pt-12 sm:px-6 lg:px-8">
-      <div className="rounded-2xl border border-[#E2E6EC] bg-white overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E2E6EC] bg-[#FAF8F3] px-6 py-4">
+  const card = (
+    <>
+      <div className="rounded-xl border border-[#E2E6EC] bg-white overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E2E6EC] bg-[#FAF8F3] px-5 py-3.5 sm:px-6">
           <div className="flex items-center gap-2.5 min-w-0">
             <Award className="h-5 w-5 text-[#A66E12] shrink-0" />
-            <div className="min-w-0">
-              <h2 className="font-display text-xl sm:text-2xl font-semibold text-[#0B1220] leading-tight">
-                Top Course Scholarship Recipients
-              </h2>
-              <p className="font-bn text-xs text-[#64748B]">
-                সাম্প্রতিক কোর্স পরীক্ষায় সর্বোচ্চ বৃত্তিপ্রাপ্ত শিক্ষার্থীদের সংক্ষিপ্ত পোর্টফোলিও
-              </p>
-            </div>
+            <h2 className="font-display text-lg sm:text-xl font-semibold text-[#0B1220] leading-tight">
+              Top Course Scholarship Recipients
+            </h2>
           </div>
 
           <button
@@ -471,18 +468,22 @@ export function HomeCourseScholarshipsSection({
           </button>
         </div>
 
-        <div className="px-6 py-8">
+        <div className={embedded ? 'px-5 py-6' : 'px-6 py-8'}>
           {loading ? (
-            <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4 place-items-center">
-              {[0, 1, 2, 3].map((idx) => (
+            <div
+              className={`grid grid-cols-1 gap-5 sm:grid-cols-2 ${
+                embedded ? '' : 'lg:grid-cols-4'
+              } place-items-center`}
+            >
+              {(embedded ? [0, 1] : [0, 1, 2, 3]).map((idx) => (
                 <div
                   key={idx}
-                  className="ssp-regular-octagon w-full max-w-[248px] aspect-square bg-[#F1F5F9] animate-pulse"
+                  className="ssp-regular-octagon w-full max-w-[240px] aspect-square bg-[#F1F5F9] animate-pulse"
                 />
               ))}
             </div>
           ) : featured.length === 0 ? (
-            <div className="py-6 text-center space-y-1">
+            <div className="py-5 text-center space-y-1">
               <p className="font-bn text-sm font-medium text-[#334155]">
                 কোর্স পরীক্ষার বৃত্তিপ্রাপ্ত শিক্ষার্থীদের তথ্য প্রকাশিত হলে এখানে প্রদর্শিত হবে।
               </p>
@@ -492,8 +493,12 @@ export function HomeCourseScholarshipsSection({
             </div>
           ) : (
             <div
-              className={`grid grid-cols-1 gap-6 sm:grid-cols-2 place-items-center ${
-                featured.length === 1
+              className={`grid grid-cols-1 gap-5 sm:grid-cols-2 place-items-center ${
+                embedded
+                  ? featured.length === 1
+                    ? 'sm:grid-cols-1'
+                    : ''
+                  : featured.length === 1
                   ? 'lg:grid-cols-1'
                   : featured.length === 2
                   ? 'lg:grid-cols-2 max-w-2xl mx-auto'
@@ -506,8 +511,8 @@ export function HomeCourseScholarshipsSection({
                 <OctagonScholarshipCard
                   key={item.uid}
                   record={item}
-                  maxWidthClass="max-w-[252px]"
-                  avatarSizeClass="h-[70px] w-[70px]"
+                  maxWidthClass={embedded ? 'max-w-[232px]' : 'max-w-[252px]'}
+                  avatarSizeClass={embedded ? 'h-[62px] w-[62px]' : 'h-[70px] w-[70px]'}
                   photoFailed={Boolean(brokenPhotos[item.uid])}
                   onPhotoError={() =>
                     setBrokenPhotos((prev) => ({
@@ -529,6 +534,14 @@ export function HomeCourseScholarshipsSection({
           onClose={() => setSelectedRecord(null)}
         />
       )}
+    </>
+  );
+
+  if (embedded) return card;
+
+  return (
+    <section className="mx-auto max-w-[1440px] px-4 pt-12 sm:px-6 lg:px-8">
+      {card}
     </section>
   );
 }
