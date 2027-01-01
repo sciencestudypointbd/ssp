@@ -16,6 +16,7 @@ import {
 import { ChangeEvent, FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AcademicClass,
+  AdmissionRecord,
   ExamCategory,
   ExamItem,
   ExamSubmission,
@@ -45,6 +46,7 @@ import {
   verifyStudentAccessForCourse,
   WRONG_PROGRAM_NOTICE,
 } from '../lib/platformService';
+import { AdmissionSection } from './AdmissionPage';
 import { PaidExamFlowAnimation } from './PaidExamFlowAnimation';
 import { PaymentModal } from './PaymentModal';
 
@@ -70,6 +72,11 @@ interface ExamHubPageProps {
   payments: PaymentRequest[];
   onNavigate: (page: PageView) => void;
   onPaymentSubmitted: (payment: PaymentRequest) => void;
+  onOpenRegister: () => void;
+  onSubmitAdmission: (record: AdmissionRecord) => Promise<{
+    savedToFirestore?: boolean;
+    firestoreError?: string;
+  }>;
 }
 
 export function ExamHubPage({
@@ -79,6 +86,8 @@ export function ExamHubPage({
   payments,
   onNavigate,
   onPaymentSubmitted,
+  onOpenRegister,
+  onSubmitAdmission,
 }: ExamHubPageProps) {
   const [categories, setCategories] = useState<ExamCategory[]>([]);
   const [exams, setExams] = useState<ExamItem[]>([]);
@@ -141,12 +150,26 @@ export function ExamHubPage({
   }, [loadExamData]);
 
   useEffect(() => {
-    if (!user?.uid) {
+    const activeReg = verifiedStudent?.regNo || profile?.regNo || '';
+    const activeRoll = verifiedStudent?.admissionRoll || profile?.admissionRoll || '';
+    if (!user?.uid && !activeReg && !activeRoll) {
       setUserSubmissions([]);
       return;
     }
-    fetchUserExamSubmissions(user.uid).then(setUserSubmissions);
-  }, [user?.uid, finishedResult]);
+    fetchUserExamSubmissions(user?.uid || '', {
+      regNo: activeReg,
+      admissionRoll: activeRoll,
+      examsCatalog: exams,
+    }).then(setUserSubmissions);
+  }, [
+    user?.uid,
+    profile?.regNo,
+    profile?.admissionRoll,
+    verifiedStudent?.regNo,
+    verifiedStudent?.admissionRoll,
+    exams,
+    finishedResult,
+  ]);
 
   const unlockedExamCatIds = useMemo(
     () =>
@@ -404,9 +427,17 @@ export function ExamHubPage({
           return;
         }
 
+        const confirmedRoll =
+          regCheck.existingAdmission?.status === 'Confirmed' &&
+          regCheck.existingAdmission?.rollNo &&
+          regCheck.existingAdmission.rollNo !== 'PENDING'
+            ? regCheck.existingAdmission.rollNo.trim().toUpperCase()
+            : cleanedRoll || verifiedStudent?.admissionRoll || '';
+
         const existingFreeAttempt = await checkExistingExamAttempt({
           examId: gateExam.id,
           regNo: cleanedReg,
+          rollNo: confirmedRoll || undefined,
         });
         if (existingFreeAttempt) {
           setPreviousAttempt(existingFreeAttempt);
@@ -416,6 +447,7 @@ export function ExamHubPage({
         setExaminee({
           regNo: cleanedReg,
           studentName: regCheck.registration.studentName,
+          admissionRoll: confirmedRoll || undefined,
         });
       }
 
@@ -1338,6 +1370,13 @@ export function ExamHubPage({
           )}
         </div>
       </section>
+
+      <div className="mt-12">
+        <AdmissionSection
+          onOpenRegister={onOpenRegister}
+          onSubmitAdmission={onSubmitAdmission}
+        />
+      </div>
 
       {/* Course Access Verification Modal (Registration No OR Admission Roll) */}
       {courseGateGroup && (
