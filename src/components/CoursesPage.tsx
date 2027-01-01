@@ -209,13 +209,13 @@ export function CoursesPage({
                 </ul>
               </div>
 
-              <div className="mt-6 flex items-center justify-between gap-3">
+              <div className="mt-6 flex items-center justify-center">
                 <button
                   type="button"
                   onClick={() => (onOpenPortal ? onOpenPortal() : onOpenRegister(program.id))}
-                  className="font-bn text-sm font-semibold text-[#0B1220] hover:text-[#A66E12] inline-flex items-center gap-1.5 transition-colors"
+                  className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#CBD5E1] bg-[#F1F5F9] px-5 py-2 text-sm font-bold text-[#0B1220] hover:border-[#C59B27] hover:bg-[#FEF8E7] hover:text-[#8A5A0A] transition-colors"
                 >
-                  অ্যাকাউন্ট করে কিনুন
+                  Sign in _Buy this
                   <ArrowRight className="h-4 w-4" />
                 </button>
               </div>
