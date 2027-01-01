@@ -28,6 +28,7 @@ import {
   DEFAULT_EXAM_CATEGORIES,
 } from '../data/examDefaults';
 import {
+  AcademicClass,
   CourseNoticeItem,
   ExamCategory,
   ExamItem,
@@ -496,7 +497,7 @@ export async function submitManualPayment(params: {
   targetType: PaymentTargetType;
   targetId: string;
   targetTitle: string;
-  studentClass?: 'SSC' | 'HSC' | 'All';
+  studentClass?: AcademicClass;
   subject?: string;
   amount: number;
   method: PaymentMethod;
@@ -1119,7 +1120,13 @@ export async function deleteExamByAdmin(examId: string): Promise<void> {
 export async function verifyAdmissionRollForPaidExam(params: {
   regNo: string;
   rollNo: string;
-}): Promise<{ valid: boolean; studentName?: string; programId?: string; message?: string }> {
+}): Promise<{
+  valid: boolean;
+  studentName?: string;
+  programId?: string;
+  subClass?: string;
+  message?: string;
+}> {
   const cleanReg = params.regNo.trim().toUpperCase();
   const cleanRoll = params.rollNo.trim().toUpperCase();
   if (!cleanReg || !cleanRoll) {
@@ -1150,6 +1157,7 @@ export async function verifyAdmissionRollForPaidExam(params: {
       valid: true,
       studentName: String(data.studentName || ''),
       programId: String(data.programId || ''),
+      subClass: data.subClass ? String(data.subClass) : undefined,
     };
   } catch {
     return { valid: false, message: 'Admission Roll যাচাই করা যায়নি। আবার চেষ্টা করুন।' };
@@ -1159,18 +1167,75 @@ export async function verifyAdmissionRollForPaidExam(params: {
 export const WRONG_PROGRAM_NOTICE =
   'দুঃখিত আপনার রেজিস্ট্রেশন / রোল নম্বর এই কোর্সের জন্য নয়, অনুগ্রহ করে সঠিক কোর্সে চেষ্টা করুন।';
 
-export type NormalizedProgramKey = 'ssc' | 'hsc' | 'undergraduate' | 'all' | '';
+export const BELOW_SSC_PAID_ROLL_REQUIRED_NOTICE =
+  'SSC এর নিচের পেইড পরীক্ষায় প্রবেশ করতে অবশ্যই অ্যাডমিশন রোল নম্বর (SSP-xxxxx) দিতে হবে — রেজিস্ট্রেশন নম্বর দিয়ে হবে না।';
+
+export type NormalizedProgramKey =
+  | 'class6'
+  | 'class7'
+  | 'class8'
+  | 'below_ssc'
+  | 'ssc'
+  | 'hsc'
+  | 'undergraduate'
+  | 'all'
+  | '';
 
 export function normalizeProgramKey(value?: string | null): NormalizedProgramKey {
   const clean = (value || '').trim().toLowerCase();
   if (!clean) return '';
   if (clean === 'all') return 'all';
-  if (clean === 'ssc' || clean.includes('ssc')) return 'ssc';
-  if (clean === 'hsc' || clean.includes('hsc')) return 'hsc';
+  if (clean === 'class 6' || clean === 'class6' || clean === 'six' || clean === '6') {
+    return 'class6';
+  }
+  if (clean === 'class 7' || clean === 'class7' || clean === 'seven' || clean === '7') {
+    return 'class7';
+  }
+  if (clean === 'class 8' || clean === 'class8' || clean === 'eight' || clean === '8') {
+    return 'class8';
+  }
+  if (clean === 'below_ssc' || clean === 'below ssc' || clean.includes('below')) {
+    return 'below_ssc';
+  }
+  if (clean === 'ssc' || clean === 'ssc program') return 'ssc';
+  if (clean === 'hsc' || clean === 'hsc program') return 'hsc';
   if (clean === 'undergraduate' || clean === 'ug' || clean.includes('undergrad')) {
     return 'undergraduate';
   }
   return '';
+}
+
+export function isBelowSscClass(value?: string | null): boolean {
+  const key = normalizeProgramKey(value);
+  return key === 'class6' || key === 'class7' || key === 'class8';
+}
+
+export function doesStudentMatchCourse(params: {
+  studentProgramId?: string | null;
+  studentSubClass?: string | null;
+  courseClass?: string | null;
+  viaRoll?: boolean;
+}): boolean {
+  const courseKey = normalizeProgramKey(params.courseClass);
+  if (!courseKey || courseKey === 'all') return true;
+
+  const subKey = normalizeProgramKey(params.studentSubClass);
+  const progKey = normalizeProgramKey(params.studentProgramId);
+
+  if (courseKey === 'class6' || courseKey === 'class7' || courseKey === 'class8') {
+    // If student has a specific subClass (from admission), require exact match
+    if (subKey === 'class6' || subKey === 'class7' || subKey === 'class8') {
+      return subKey === courseKey;
+    }
+    // Registered via Below SSC (no subClass chosen yet): allowed for free registration checks only
+    if (!params.viaRoll && progKey === 'below_ssc') {
+      return true;
+    }
+    // Direct class match fallback
+    return progKey === courseKey;
+  }
+
+  return progKey === courseKey;
 }
 
 export interface VerifiedCourseStudent {
@@ -1178,16 +1243,20 @@ export interface VerifiedCourseStudent {
   admissionRoll?: string;
   studentName: string;
   programId: string;
+  subClass?: string;
   programKey: NormalizedProgramKey;
+  verifiedViaRoll: boolean;
 }
 
 /**
- * Verifies a student using EITHER Registration Number OR Admission Roll Number,
- * and checks that their registered/admitted program matches the requested course class.
+ * Verifies a student using Registration Number OR Admission Roll Number
+ * (or Admission Roll ONLY when requireRollOnly is true for Below-SSC Paid courses),
+ * and checks that their registered/admitted program & class match the requested course.
  */
 export async function verifyStudentAccessForCourse(params: {
   idInput: string;
-  courseClass: 'SSC' | 'HSC' | 'All';
+  courseClass: AcademicClass;
+  requireRollOnly?: boolean;
 }): Promise<{
   valid: boolean;
   student?: VerifiedCourseStudent;
@@ -1198,7 +1267,9 @@ export async function verifyStudentAccessForCourse(params: {
   if (!cleanId) {
     return {
       valid: false,
-      message: 'অনুগ্রহ করে আপনার রেজিস্ট্রেশন নম্বর অথবা অ্যাডমিশন রোল নম্বর লিখুন।',
+      message: params.requireRollOnly
+        ? 'অনুগ্রহ করে আপনার অ্যাডমিশন রোল নম্বর (যেমন: SSP-63245) লিখুন।'
+        : 'অনুগ্রহ করে আপনার রেজিস্ট্রেশন নম্বর অথবা অ্যাডমিশন রোল নম্বর লিখুন।',
     };
   }
 
@@ -1206,37 +1277,44 @@ export async function verifyStudentAccessForCourse(params: {
   let matchedRoll = '';
   let matchedName = '';
   let matchedProgramId = '';
+  let matchedSubClass = '';
+  let verifiedViaRoll = false;
 
-  // 1) Try direct Registration Number lookup
-  try {
-    const regSnap = await getDoc(doc(db, 'registrations', cleanId));
-    if (regSnap.exists()) {
-      const regData = regSnap.data();
-      matchedRegNo = String(regData.refId || cleanId).trim().toUpperCase();
-      matchedName = String(regData.studentName || '').trim();
-      matchedProgramId = String(regData.programId || '').trim();
+  // 1) Try direct Registration Number lookup ONLY when Roll-only mode is NOT enforced
+  if (!params.requireRollOnly) {
+    try {
+      const regSnap = await getDoc(doc(db, 'registrations', cleanId));
+      if (regSnap.exists()) {
+        const regData = regSnap.data();
+        matchedRegNo = String(regData.refId || cleanId).trim().toUpperCase();
+        matchedName = String(regData.studentName || '').trim();
+        matchedProgramId = String(regData.programId || '').trim();
 
-      // Opportunistically fetch confirmed admission roll if present
-      try {
-        const admSnap = await getDoc(doc(db, 'admissions', matchedRegNo));
-        if (admSnap.exists()) {
-          const admData = admSnap.data();
-          if (!matchedProgramId && admData.programId) {
-            matchedProgramId = String(admData.programId).trim();
+        // Opportunistically fetch confirmed admission roll & subClass if present
+        try {
+          const admSnap = await getDoc(doc(db, 'admissions', matchedRegNo));
+          if (admSnap.exists()) {
+            const admData = admSnap.data();
+            if (!matchedProgramId && admData.programId) {
+              matchedProgramId = String(admData.programId).trim();
+            }
+            if (admData.subClass) {
+              matchedSubClass = String(admData.subClass).trim();
+            }
+            if (admData.status === 'Confirmed' && admData.rollNo) {
+              matchedRoll = String(admData.rollNo).trim().toUpperCase();
+            }
           }
-          if (admData.status === 'Confirmed' && admData.rollNo) {
-            matchedRoll = String(admData.rollNo).trim().toUpperCase();
-          }
+        } catch {
+          // Ignore optional admission fetch failure
         }
-      } catch {
-        // Ignore optional admission fetch failure
       }
+    } catch {
+      // Fall through to Roll lookup
     }
-  } catch {
-    // Fall through to Roll lookup
   }
 
-  // 2) If not found by Registration No, try Admission Roll lookup via rollIndex
+  // 2) Try Admission Roll lookup via rollIndex
   if (!matchedRegNo) {
     try {
       const rollSnap = await getDoc(doc(db, 'rollIndex', cleanId));
@@ -1252,9 +1330,10 @@ export async function verifyStudentAccessForCourse(params: {
               matchedRoll = String(admData.rollNo || cleanId).trim().toUpperCase();
               matchedName = String(admData.studentName || '').trim();
               matchedProgramId = String(admData.programId || '').trim();
+              matchedSubClass = admData.subClass ? String(admData.subClass).trim() : '';
+              verifiedViaRoll = true;
             }
           }
-          // Fallback to registration record if admission programId is missing
           if (matchedRegNo && !matchedProgramId) {
             try {
               const regSnap = await getDoc(doc(db, 'registrations', linkedReg));
@@ -1280,22 +1359,47 @@ export async function verifyStudentAccessForCourse(params: {
   }
 
   if (!matchedRegNo) {
+    if (params.requireRollOnly) {
+      // Check if user accidentally typed a Registration Number
+      try {
+        const regSnap = await getDoc(doc(db, 'registrations', cleanId));
+        if (regSnap.exists()) {
+          return {
+            valid: false,
+            message: BELOW_SSC_PAID_ROLL_REQUIRED_NOTICE,
+          };
+        }
+      } catch {
+        // ignore check failure
+      }
+      return {
+        valid: false,
+        message: `অ্যাডমিশন রোল নম্বর "${cleanId}" ডাটাবেজে পাওয়া যায়নি।`,
+      };
+    }
     return {
       valid: false,
       message: `রেজিস্ট্রেশন বা রোল নম্বর "${cleanId}" ডাটাবেজে পাওয়া যায়নি।`,
     };
   }
 
-  const studentProgramKey = normalizeProgramKey(matchedProgramId);
-  const courseProgramKey = normalizeProgramKey(params.courseClass);
+  const matched = doesStudentMatchCourse({
+    studentProgramId: matchedProgramId,
+    studentSubClass: matchedSubClass,
+    courseClass: params.courseClass,
+    viaRoll: verifiedViaRoll,
+  });
 
-  if (courseProgramKey !== 'all' && studentProgramKey !== courseProgramKey) {
+  if (!matched) {
     return {
       valid: false,
       wrongProgram: true,
       message: WRONG_PROGRAM_NOTICE,
     };
   }
+
+  const effectiveKey =
+    normalizeProgramKey(matchedSubClass) || normalizeProgramKey(matchedProgramId);
 
   return {
     valid: true,
@@ -1304,7 +1408,9 @@ export async function verifyStudentAccessForCourse(params: {
       admissionRoll: matchedRoll || undefined,
       studentName: matchedName || matchedRegNo,
       programId: matchedProgramId,
-      programKey: studentProgramKey,
+      subClass: matchedSubClass || undefined,
+      programKey: effectiveKey,
+      verifiedViaRoll,
     },
   };
 }
