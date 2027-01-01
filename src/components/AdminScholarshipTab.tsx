@@ -149,6 +149,7 @@ export function AdminScholarshipTab({
   const [indRollDrafts, setIndRollDrafts] = useState<Record<string, string>>({});
   const [indCenterDrafts, setIndCenterDrafts] = useState<Record<string, string>>({});
   const [savingIndId, setSavingIndId] = useState<string | null>(null);
+  const [indClassFilter, setIndClassFilter] = useState<'all' | ScholarshipClass>('all');
 
   // Winners / Results form
   const [editingWinnerId, setEditingWinnerId] = useState<string | null>(null);
@@ -284,13 +285,24 @@ export function AdminScholarshipTab({
       .sort((a, b) => a.schoolName.localeCompare(b.schoolName));
   }, [approvedInRollClass]);
 
-  const rollClassIndividuals = useMemo(
+  const allApprovedIndividuals = useMemo(
     () =>
-      approvedInRollClass
-        .filter((s) => s.type === 'individual')
+      students
+        .filter((s) => s.status === 'approved' && s.type === 'individual')
         .sort((a, b) => (a.createdAtMs || 0) - (b.createdAtMs || 0)),
-    [approvedInRollClass]
+    [students]
   );
+
+  const individualClassGroups = useMemo(() => {
+    const classesToShow =
+      indClassFilter === 'all' ? SCHOLARSHIP_CLASSES : [indClassFilter];
+    return classesToShow
+      .map((cls) => ({
+        studentClass: cls,
+        students: allApprovedIndividuals.filter((s) => s.studentClass === cls),
+      }))
+      .filter((g) => g.students.length > 0);
+  }, [allApprovedIndividuals, indClassFilter]);
 
   // Auto-match Scholarship Student by Roll in Winners form
   const matchedWinnerStudent = useMemo(() => {
@@ -1463,130 +1475,216 @@ export function AdminScholarshipTab({
                 )}
               </div>
 
-              {/* Individual Approved Students (Manual Roll & Center Entry) */}
+              {/* Individual Approved Students (Grouped Class-by-Class, Manual Roll & Center Entry) */}
               <div className="rounded-xl border border-[#E2E6EC] bg-white overflow-hidden">
-                <div className="border-b border-[#E2E6EC] px-5 py-3.5">
-                  <h3 className="text-sm font-bold text-[#0B192C] flex items-center gap-2">
-                    <Users className="h-4 w-4 text-[#C59B27]" />
-                    Individual Approved Candidates — Class {rollClass} ({rollClassIndividuals.length})
-                  </h3>
-                  <p className="font-bn text-[11px] text-[#64748B]">
-                    ব্যক্তিগত শিক্ষার্থীদের ক্ষেত্রে অ্যাডমিন হাতে রোল নম্বর ও পরীক্ষা কেন্দ্রের নাম লিখে সেভ করবেন।
-                  </p>
+                <div className="border-b border-[#E2E6EC] px-5 py-4 space-y-3">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <h3 className="text-sm font-bold text-[#0B192C] flex items-center gap-2">
+                        <Users className="h-4 w-4 text-[#C59B27]" />
+                        Individual Approved Candidates ({allApprovedIndividuals.length})
+                      </h3>
+                      <p className="font-bn text-[11px] text-[#64748B]">
+                        ব্যক্তিগত Approved শিক্ষার্থীরা ক্লাস অনুযায়ী আলাদাভাবে সাজানো আছে। অ্যাডমিন হাতে রোল নম্বর ও পরীক্ষা কেন্দ্রের নাম লিখে সেভ করবেন।
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Individual Class Filter Pills */}
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setIndClassFilter('all')}
+                      className={`rounded-md border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                        indClassFilter === 'all'
+                          ? 'border-[#0B192C] bg-[#0B192C] text-white'
+                          : 'border-[#CBD5E1] bg-[#F8F9FB] text-[#334155] hover:bg-[#EDF2F7]'
+                      }`}
+                    >
+                      All Classes{' '}
+                      <span
+                        className={`ml-0.5 font-mono-num text-[10px] ${
+                          indClassFilter === 'all' ? 'text-[#F3D98B]' : 'text-[#64748B]'
+                        }`}
+                      >
+                        ({allApprovedIndividuals.length})
+                      </span>
+                    </button>
+                    {SCHOLARSHIP_CLASSES.map((c) => {
+                      const count = allApprovedIndividuals.filter(
+                        (s) => s.studentClass === c
+                      ).length;
+                      const active = indClassFilter === c;
+                      return (
+                        <button
+                          key={c}
+                          type="button"
+                          onClick={() => setIndClassFilter(c)}
+                          className={`rounded-md border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                            active
+                              ? 'border-[#0B192C] bg-[#0B192C] text-white'
+                              : 'border-[#CBD5E1] bg-[#F8F9FB] text-[#334155] hover:bg-[#EDF2F7]'
+                          }`}
+                        >
+                          Class {c}{' '}
+                          <span
+                            className={`ml-0.5 font-mono-num text-[10px] ${
+                              active ? 'text-[#F3D98B]' : 'text-[#64748B]'
+                            }`}
+                          >
+                            ({count})
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
 
-                {rollClassIndividuals.length === 0 ? (
+                {individualClassGroups.length === 0 ? (
                   <div className="p-8 text-center font-bn text-sm text-[#64748B]">
-                    Class {rollClass}-এ কোনো ব্যক্তিগত Approved শিক্ষার্থী নেই।
+                    {indClassFilter === 'all'
+                      ? 'কোনো ব্যক্তিগত Approved শিক্ষার্থী নেই।'
+                      : `Class ${indClassFilter}-এ কোনো ব্যক্তিগত Approved শিক্ষার্থী নেই।`}
                   </div>
                 ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left text-xs">
-                      <thead className="border-b border-[#E2E6EC] bg-[#F8F9FB] text-[10px] uppercase tracking-wider text-[#64748B]">
-                        <tr>
-                          <th className="px-4 py-3">Candidate</th>
-                          <th className="px-3 py-3">Roll No</th>
-                          <th className="px-3 py-3">Exam Center</th>
-                          <th className="px-4 py-3 text-right">Actions</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[#E2E6EC]">
-                        {rollClassIndividuals.map((st) => {
-                          const rVal = indRollDrafts[st.id] ?? st.rollNo ?? '';
-                          const cVal = indCenterDrafts[st.id] ?? st.examCenter ?? '';
-                          const saving = savingIndId === st.id;
-                          return (
-                            <tr key={st.id}>
-                              <td className="px-4 py-3">
-                                <p className="font-semibold text-[#0B192C]">
-                                  {st.studentName}
-                                </p>
-                                <p className="text-[10px] text-[#64748B]">
-                                  {st.institutionName || 'Individual'} ·{' '}
-                                  <span className="font-mono-num">{st.phone}</span>
-                                </p>
-                              </td>
-                              <td className="px-3 py-3">
-                                <input
-                                  type="text"
-                                  value={rVal}
-                                  onChange={(e) =>
-                                    setIndRollDrafts((prev) => ({
-                                      ...prev,
-                                      [st.id]: e.target.value.toUpperCase(),
-                                    }))
-                                  }
-                                  placeholder="Roll No"
-                                  className="w-28 rounded border border-[#CBD5E1] px-2.5 py-1.5 font-mono-num text-xs font-semibold uppercase"
-                                />
-                              </td>
-                              <td className="px-3 py-3">
-                                <input
-                                  type="text"
-                                  value={cVal}
-                                  onChange={(e) =>
-                                    setIndCenterDrafts((prev) => ({
-                                      ...prev,
-                                      [st.id]: e.target.value,
-                                    }))
-                                  }
-                                  placeholder="Exam Center Name"
-                                  className="w-full min-w-[200px] rounded border border-[#CBD5E1] px-2.5 py-1.5 text-xs"
-                                />
-                              </td>
-                              <td className="px-4 py-3 text-right">
-                                <div className="inline-flex items-center gap-1.5">
-                                  <button
-                                    type="button"
-                                    disabled={saving}
-                                    onClick={async () => {
-                                      setSavingIndId(st.id);
-                                      try {
-                                        await updateScholarshipStudentByAdmin(st.id, {
-                                          rollNo: rVal.trim().toUpperCase(),
-                                          examCenter: cVal.trim(),
-                                        });
-                                        await loadAll();
-                                        flash(
-                                          'success',
-                                          `${st.studentName}-এর রোল ও কেন্দ্র সেভ হয়েছে।`
-                                        );
-                                      } catch (err) {
-                                        flash(
-                                          'error',
-                                          err instanceof Error
-                                            ? err.message
-                                            : 'সেভ করা যায়নি।'
-                                        );
-                                      } finally {
-                                        setSavingIndId(null);
-                                      }
-                                    }}
-                                    className="inline-flex items-center gap-1 rounded bg-[#0B192C] px-3 py-1.5 text-[11px] font-semibold text-white disabled:opacity-60"
-                                  >
-                                    <Save className="h-3 w-3 text-[#C59B27]" />
-                                    {saving ? '...' : 'Save'}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    title="Print Admit Card"
-                                    onClick={() =>
-                                      setPrintModal({
-                                        students: [st],
-                                        title: `Admit Card — ${st.studentName} (${st.rollNo || 'PENDING'})`,
-                                      })
-                                    }
-                                    className="rounded border border-[#C59B27] bg-[#FDF6E7] p-1.5 text-[#A66E12]"
-                                  >
-                                    <Printer className="h-3.5 w-3.5" />
-                                  </button>
-                                </div>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
+                  <div className="divide-y divide-[#E2E6EC]">
+                    {individualClassGroups.map((group) => (
+                      <div key={group.studentClass}>
+                        <div className="bg-[#FAF8F3] border-b border-[#E2E6EC] px-5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                          <h4 className="text-xs font-bold uppercase tracking-wider text-[#0B192C]">
+                            Class {group.studentClass}{' '}
+                            <span className="ml-1 font-mono-num text-[#8E6D15]">
+                              ({group.students.length})
+                            </span>
+                          </h4>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPrintModal({
+                                students: group.students,
+                                title: `Individual Candidates — Class ${group.studentClass} Admit Cards`,
+                              })
+                            }
+                            className="inline-flex items-center gap-1 rounded-md border border-[#C59B27] bg-white px-2.5 py-1 text-[10px] font-semibold text-[#0B192C] hover:bg-[#FDF6E7]"
+                          >
+                            <Printer className="h-3 w-3 text-[#A66E12]" />
+                            Print Class {group.studentClass} Admits
+                          </button>
+                        </div>
+                        <div className="overflow-x-auto">
+                          <table className="w-full text-left text-xs">
+                            <thead className="border-b border-[#E2E6EC] bg-[#F8F9FB] text-[10px] uppercase tracking-wider text-[#64748B]">
+                              <tr>
+                                <th className="px-4 py-2.5">Candidate</th>
+                                <th className="px-3 py-2.5">Roll No</th>
+                                <th className="px-3 py-2.5">Exam Center</th>
+                                <th className="px-4 py-2.5 text-right">Actions</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-[#E2E6EC]">
+                              {group.students.map((st) => {
+                                const rVal = indRollDrafts[st.id] ?? st.rollNo ?? '';
+                                const cVal =
+                                  indCenterDrafts[st.id] ?? st.examCenter ?? '';
+                                const saving = savingIndId === st.id;
+                                return (
+                                  <tr key={st.id}>
+                                    <td className="px-4 py-3">
+                                      <p className="font-semibold text-[#0B192C]">
+                                        {st.studentName}
+                                      </p>
+                                      <p className="text-[10px] text-[#64748B]">
+                                        {st.institutionName || 'Individual'} ·{' '}
+                                        <span className="font-mono-num">{st.phone}</span>
+                                      </p>
+                                    </td>
+                                    <td className="px-3 py-3">
+                                      <input
+                                        type="text"
+                                        value={rVal}
+                                        onChange={(e) =>
+                                          setIndRollDrafts((prev) => ({
+                                            ...prev,
+                                            [st.id]: e.target.value.toUpperCase(),
+                                          }))
+                                        }
+                                        placeholder="Roll No"
+                                        className="w-28 rounded border border-[#CBD5E1] px-2.5 py-1.5 font-mono-num text-xs font-semibold uppercase"
+                                      />
+                                    </td>
+                                    <td className="px-3 py-3">
+                                      <input
+                                        type="text"
+                                        value={cVal}
+                                        onChange={(e) =>
+                                          setIndCenterDrafts((prev) => ({
+                                            ...prev,
+                                            [st.id]: e.target.value,
+                                          }))
+                                        }
+                                        placeholder="Exam Center Name"
+                                        className="w-full min-w-[200px] rounded border border-[#CBD5E1] px-2.5 py-1.5 text-xs"
+                                      />
+                                    </td>
+                                    <td className="px-4 py-3 text-right">
+                                      <div className="inline-flex items-center gap-1.5">
+                                        <button
+                                          type="button"
+                                          disabled={saving}
+                                          onClick={async () => {
+                                            setSavingIndId(st.id);
+                                            try {
+                                              await updateScholarshipStudentByAdmin(
+                                                st.id,
+                                                {
+                                                  rollNo: rVal.trim().toUpperCase(),
+                                                  examCenter: cVal.trim(),
+                                                }
+                                              );
+                                              await loadAll();
+                                              flash(
+                                                'success',
+                                                `${st.studentName}-এর রোল ও কেন্দ্র সেভ হয়েছে।`
+                                              );
+                                            } catch (err) {
+                                              flash(
+                                                'error',
+                                                err instanceof Error
+                                                  ? err.message
+                                                  : 'সেভ করা যায়নি।'
+                                              );
+                                            } finally {
+                                              setSavingIndId(null);
+                                            }
+                                          }}
+                                          className="inline-flex items-center gap-1 rounded bg-[#0B192C] px-3 py-1.5 text-[11px] font-semibold text-white disabled:opacity-60"
+                                        >
+                                          <Save className="h-3 w-3 text-[#C59B27]" />
+                                          {saving ? '...' : 'Save'}
+                                        </button>
+                                        <button
+                                          type="button"
+                                          title="Print Admit Card"
+                                          onClick={() =>
+                                            setPrintModal({
+                                              students: [st],
+                                              title: `Admit Card — ${st.studentName} (${st.rollNo || 'PENDING'})`,
+                                            })
+                                          }
+                                          className="rounded border border-[#C59B27] bg-[#FDF6E7] p-1.5 text-[#A66E12]"
+                                        >
+                                          <Printer className="h-3.5 w-3.5" />
+                                        </button>
+                                      </div>
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 )}
               </div>
