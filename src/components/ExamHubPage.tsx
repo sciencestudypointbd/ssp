@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { ChangeEvent, FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  AcademicClass,
   ExamCategory,
   ExamItem,
   ExamSubmission,
@@ -30,10 +31,12 @@ import {
 } from '../lib/firebaseService';
 import {
   checkExistingExamAttempt,
+  doesStudentMatchCourse,
   ExamAttemptSummary,
   fetchExamCategoriesWithDefaults,
   fetchExamsWithDemo,
   fetchUserExamSubmissions,
+  isBelowSscClass,
   NormalizedProgramKey,
   normalizeProgramKey,
   submitExamAttempt,
@@ -47,7 +50,7 @@ import { PaymentModal } from './PaymentModal';
 
 interface ExamCourseGroup {
   key: string;
-  studentClass: 'SSC' | 'HSC' | 'All';
+  studentClass: AcademicClass;
   subject: string;
   programKey: NormalizedProgramKey;
   title: string;
@@ -80,7 +83,7 @@ export function ExamHubPage({
   const [categories, setCategories] = useState<ExamCategory[]>([]);
   const [exams, setExams] = useState<ExamItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const [selectedClass, setSelectedClass] = useState<'All' | 'SSC' | 'HSC'>('All');
+  const [selectedClass, setSelectedClass] = useState<'All' | AcademicClass>('All');
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('all');
 
   // Course access verification gate (Reg No OR Admission Roll)
@@ -265,34 +268,56 @@ export function ExamHubPage({
   };
 
   const handleOpenCourse = (group: ExamCourseGroup) => {
+    const requiresRollOnly = isBelowSscClass(group.studentClass) && group.hasPaid;
     if (verifiedStudent) {
-      if (group.programKey === 'all' || verifiedStudent.programKey === group.programKey) {
+      const canReuseVerified = !requiresRollOnly || verifiedStudent.verifiedViaRoll;
+      const matches = doesStudentMatchCourse({
+        studentProgramId: verifiedStudent.programId,
+        studentSubClass: verifiedStudent.subClass,
+        courseClass: group.studentClass,
+        viaRoll: verifiedStudent.verifiedViaRoll,
+      });
+      if (canReuseVerified && matches) {
         setActiveCourseKey(group.key);
         return;
       }
       setCourseGateGroup(group);
-      setCourseGateInput('');
-      setCourseGateError(WRONG_PROGRAM_NOTICE);
+      setCourseGateInput(requiresRollOnly ? verifiedStudent.admissionRoll || '' : '');
+      setCourseGateError(
+        !canReuseVerified
+          ? 'SSC এর নিচের পেইড পরীক্ষায় প্রবেশ করতে অবশ্যই অ্যাডমিশন রোল নম্বর (SSP-xxxxx) দিতে হবে — রেজিস্ট্রেশন নম্বর দিয়ে হবে না।'
+          : WRONG_PROGRAM_NOTICE
+      );
       return;
     }
     setCourseGateGroup(group);
-    setCourseGateInput(profile?.regNo || profile?.admissionRoll || '');
+    setCourseGateInput(
+      requiresRollOnly
+        ? profile?.admissionRoll || ''
+        : profile?.regNo || profile?.admissionRoll || ''
+    );
     setCourseGateError(null);
   };
 
   const handleVerifyCourseAccess = async (e: FormEvent) => {
     e.preventDefault();
     if (!courseGateGroup) return;
+    const requiresRollOnly =
+      isBelowSscClass(courseGateGroup.studentClass) && courseGateGroup.hasPaid;
     setCourseGateError(null);
     setCourseGateBusy(true);
     try {
       const check = await verifyStudentAccessForCourse({
         idInput: courseGateInput,
         courseClass: courseGateGroup.studentClass,
+        requireRollOnly: requiresRollOnly,
       });
       if (!check.valid || !check.student) {
         setCourseGateError(
-          check.message || 'রেজিস্ট্রেশন বা রোল নম্বর ডাটাবেজে পাওয়া যায়নি।'
+          check.message ||
+            (requiresRollOnly
+              ? 'অ্যাডমিশন রোল নম্বর ডাটাবেজে পাওয়া যায়নি।'
+              : 'রেজিস্ট্রেশন বা রোল নম্বর ডাটাবেজে পাওয়া যায়নি।')
         );
         return;
       }
@@ -334,9 +359,13 @@ export function ExamHubPage({
           setGateError(rollCheck.message || 'Admission Roll যাচাই করা যায়নি।');
           return;
         }
-        const paidProgramKey = normalizeProgramKey(rollCheck.programId);
-        const examProgramKey = normalizeProgramKey(gateExam.studentClass);
-        if (examProgramKey !== 'all' && paidProgramKey && paidProgramKey !== examProgramKey) {
+        const matchesPaid = doesStudentMatchCourse({
+          studentProgramId: rollCheck.programId,
+          studentSubClass: rollCheck.subClass,
+          courseClass: gateExam.studentClass,
+          viaRoll: true,
+        });
+        if (!matchesPaid) {
           setGateError(WRONG_PROGRAM_NOTICE);
           return;
         }
@@ -364,9 +393,13 @@ export function ExamHubPage({
           );
           return;
         }
-        const regProgramKey = normalizeProgramKey(regCheck.registration.programId);
-        const examProgramKey = normalizeProgramKey(gateExam.studentClass);
-        if (examProgramKey !== 'all' && regProgramKey !== examProgramKey) {
+        const matchesFree = doesStudentMatchCourse({
+          studentProgramId: regCheck.registration.programId,
+          studentSubClass: regCheck.existingAdmission?.subClass,
+          courseClass: gateExam.studentClass,
+          viaRoll: false,
+        });
+        if (!matchesFree) {
           setGateError(WRONG_PROGRAM_NOTICE);
           return;
         }
@@ -422,29 +455,54 @@ export function ExamHubPage({
     }
   };
 
-  // Build interactive Class cards for Exam Categories section
+  // Build interactive Class cards dynamically for Exam Categories section
   const classSummaries = useMemo(() => {
-    const classOrder: Array<'SSC' | 'HSC'> = ['SSC', 'HSC'];
-    const descriptions: Record<'SSC' | 'HSC', string> = {
+    const ordered: Exclude<AcademicClass, 'All'>[] = [
+      'Class 6',
+      'Class 7',
+      'Class 8',
+      'SSC',
+      'HSC',
+      'Undergraduate',
+    ];
+    const descriptions: Record<Exclude<AcademicClass, 'All'>, string> = {
+      'Class 6': 'ষষ্ঠ শ্রেণির গণিত, ইংরেজি ও বিজ্ঞান পরীক্ষা',
+      'Class 7': 'সপ্তম শ্রেণির গণিত, ইংরেজি ও বিজ্ঞান পরীক্ষা',
+      'Class 8': 'অষ্টম শ্রেণির গণিত, ইংরেজি ও বিজ্ঞান পরীক্ষা',
       SSC: 'এসএসসি পর্যায়ের বিষয়ভিত্তিক MCQ ও CQ পরীক্ষা',
       HSC: 'এইচএসসি পর্যায়ের বিষয়ভিত্তিক MCQ ও CQ পরীক্ষা',
+      Undergraduate: 'অনার্স / স্নাতক পর্যায়ের বিষয়ভিত্তিক পরীক্ষা',
     };
-    return classOrder.map((cls) => {
-      const clsExams = exams.filter(
-        (ex) => ex.studentClass === cls || ex.studentClass === 'All'
-      );
-      const subjectSet = new Set(
-        clsExams.map((ex) => (ex.subject || 'General').trim().toLowerCase())
-      );
-      return {
-        studentClass: cls,
-        label: `${cls} Program`,
-        description: descriptions[cls],
-        subjectCount: subjectSet.size,
-        examCount: clsExams.length,
-      };
+    const classesWithData = new Set<string>(['SSC', 'HSC']);
+    categories.forEach((c) => {
+      if (c.studentClass !== 'All') classesWithData.add(c.studentClass);
     });
-  }, [exams]);
+    exams.forEach((ex) => {
+      if (ex.studentClass !== 'All') classesWithData.add(ex.studentClass);
+    });
+    return ordered
+      .filter((cls) => classesWithData.has(cls))
+      .map((cls) => {
+        const clsExams = exams.filter(
+          (ex) => ex.studentClass === cls || ex.studentClass === 'All'
+        );
+        const subjectSet = new Set(
+          clsExams.map((ex) => (ex.subject || 'General').trim().toLowerCase())
+        );
+        return {
+          studentClass: cls,
+          label:
+            cls === 'SSC' || cls === 'HSC'
+              ? `${cls} Program`
+              : cls === 'Undergraduate'
+              ? 'Undergraduate'
+              : 'Below SSC',
+          description: descriptions[cls],
+          subjectCount: subjectSet.size,
+          examCount: clsExams.length,
+        };
+      });
+  }, [categories, exams]);
 
   const visibleExams = useMemo(
     () =>
@@ -1040,10 +1098,17 @@ export function ExamHubPage({
               ) : (
                 <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
                   {courseGroups.map((group) => {
+                    const requiresRollOnly =
+                      isBelowSscClass(group.studentClass) && group.hasPaid;
                     const isVerifiedForProgram =
                       verifiedStudent !== null &&
-                      (group.programKey === 'all' ||
-                        verifiedStudent.programKey === group.programKey);
+                      (!requiresRollOnly || verifiedStudent.verifiedViaRoll) &&
+                      doesStudentMatchCourse({
+                        studentProgramId: verifiedStudent.programId,
+                        studentSubClass: verifiedStudent.subClass,
+                        courseClass: group.studentClass,
+                        viaRoll: verifiedStudent.verifiedViaRoll,
+                      });
                     const paidCat = group.category?.isPaid ? group.category : undefined;
                     const isCatUnlocked = !paidCat || unlockedExamCatIds.has(paidCat.id);
                     const isCatPending = paidCat ? pendingExamCatIds.has(paidCat.id) : false;
@@ -1311,25 +1376,40 @@ export function ExamHubPage({
               </button>
             </div>
             <div className="p-6 space-y-4">
-              <div>
-                <label className="mb-1 block font-bn text-xs font-medium text-[#0B1220]">
-                  রেজিস্ট্রেশন নম্বর অথবা অ্যাডমিশন রোল নম্বর *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={courseGateInput}
-                  onChange={(e) => {
-                    setCourseGateInput(e.target.value.toUpperCase());
-                    if (courseGateError) setCourseGateError(null);
-                  }}
-                  placeholder="REG-2034567 অথবা SSP-63245"
-                  className="w-full rounded-md border border-[#CBD5E1] px-3.5 py-2.5 font-mono-num text-sm uppercase focus:border-[#0B1220] focus:outline-none"
-                />
-                <p className="mt-1.5 font-bn text-[11px] text-[#64748B]">
-                  দুটির যেকোনো একটি দিলেই যাচাই করে এই কোর্সের পরীক্ষাসমূহ দেখতে পারবেন।
-                </p>
-              </div>
+              {(() => {
+                const requiresRollOnly =
+                  isBelowSscClass(courseGateGroup.studentClass) &&
+                  courseGateGroup.hasPaid;
+                return (
+                  <div>
+                    <label className="mb-1 block font-bn text-xs font-medium text-[#0B1220]">
+                      {requiresRollOnly
+                        ? 'অ্যাডমিশন রোল নম্বর (বাধ্যতামূলক) *'
+                        : 'রেজিস্ট্রেশন নম্বর অথবা অ্যাডমিশন রোল নম্বর *'}
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={courseGateInput}
+                      onChange={(e) => {
+                        setCourseGateInput(e.target.value.toUpperCase());
+                        if (courseGateError) setCourseGateError(null);
+                      }}
+                      placeholder={
+                        requiresRollOnly
+                          ? 'SSP-63245'
+                          : 'REG-2034567 অথবা SSP-63245'
+                      }
+                      className="w-full rounded-md border border-[#CBD5E1] px-3.5 py-2.5 font-mono-num text-sm uppercase focus:border-[#0B1220] focus:outline-none"
+                    />
+                    <p className="mt-1.5 font-bn text-[11px] text-[#64748B]">
+                      {requiresRollOnly
+                        ? 'SSC এর নিচের পেইড পরীক্ষায় কেবল অনুমোদিত অ্যাডমিশন রোল নম্বর দিয়েই প্রবেশ করা যাবে (রেজিস্ট্রেশন নম্বর দিয়ে নয়)।'
+                        : 'দুটির যেকোনো একটি দিলেই যাচাই করে এই কোর্সের পরীক্ষাসমূহ দেখতে পারবেন।'}
+                    </p>
+                  </div>
+                );
+              })()}
 
               {courseGateError && (
                 <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 font-bn text-xs text-red-900 flex items-start gap-2">
