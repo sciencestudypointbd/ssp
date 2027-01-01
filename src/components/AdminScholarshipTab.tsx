@@ -871,6 +871,12 @@ export function AdminScholarshipTab({
                                 ? s.institutionName
                                 : 'Personal'}
                             </p>
+                            {s.presentAddress && (
+                              <p className="mt-0.5 flex items-start gap-1 text-[10px] font-bn text-[#334155]">
+                                <MapPin className="h-3 w-3 shrink-0 mt-0.5 text-[#A66E12]" />
+                                <span>ঠিকানা: {s.presentAddress}</span>
+                              </p>
+                            )}
                             {s.paymentTxId && (
                               <p className="text-[10px] font-mono-num text-emerald-800">
                                 {s.paymentMethod || 'Pay'}: ৳{s.feeAmount || 0} · {s.paymentTxId}
@@ -1597,6 +1603,12 @@ export function AdminScholarshipTab({
                                         {st.institutionName || 'Individual'} ·{' '}
                                         <span className="font-mono-num">{st.phone}</span>
                                       </p>
+                                      {st.presentAddress && (
+                                        <p className="mt-0.5 flex items-start gap-1 text-[10px] font-bn text-[#334155]">
+                                          <MapPin className="h-3 w-3 shrink-0 mt-0.5 text-[#A66E12]" />
+                                          <span>{st.presentAddress}</span>
+                                        </p>
+                                      )}
                                     </td>
                                     <td className="px-3 py-3">
                                       <input
