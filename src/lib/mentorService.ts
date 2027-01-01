@@ -12,11 +12,15 @@ import {
 } from 'firebase/firestore';
 import {
   DEFAULT_MENTORS,
+  INITIAL_NOTES_AND_SUGGESTIONS,
   MentorDeleteRequest,
   MentorProfile,
+  PROGRAMS,
 } from '../data/siteData';
 import { db } from './firebase';
 import {
+  deleteCourseInFirestore,
+  deleteNoteInFirestore,
   fetchSiteConfigFromFirestore,
   updateSiteConfigInFirestore,
 } from './firebaseService';
@@ -27,6 +31,10 @@ import {
 } from './platformService';
 
 const DEFAULT_MENTOR_IDS = new Set(DEFAULT_MENTORS.map((m) => m.id));
+const DEFAULT_COURSE_IDS = new Set(
+  PROGRAMS.flatMap((p) => p.courses.map((c) => c.id))
+);
+const DEFAULT_NOTE_IDS = new Set(INITIAL_NOTES_AND_SUGGESTIONS.map((n) => n.id));
 
 export const MENTOR_COLLECTIONS = {
   mentors: 'mentors',
@@ -269,9 +277,22 @@ export async function loginMentorWithCredentials(
   return mentor;
 }
 
+function getMentorTargetCollection(targetType: MentorDeleteRequest['targetType']): string {
+  switch (targetType) {
+    case 'exam':
+      return PLATFORM_COLLECTIONS.exams;
+    case 'courseNotice':
+      return PLATFORM_COLLECTIONS.courseNotices;
+    case 'course':
+      return 'courses';
+    case 'note':
+      return 'notes';
+  }
+}
+
 export async function requestMentorItemDelete(params: {
   mentor: MentorProfile;
-  targetType: 'exam' | 'courseNotice';
+  targetType: MentorDeleteRequest['targetType'];
   targetId: string;
   targetTitle: string;
 }): Promise<MentorDeleteRequest> {
@@ -292,10 +313,7 @@ export async function requestMentorItemDelete(params: {
   await setDoc(ref, reqDoc);
 
   // Mark item as pendingDelete so Mentor immediately sees Pending Delete badge
-  const targetCol =
-    params.targetType === 'exam'
-      ? PLATFORM_COLLECTIONS.exams
-      : PLATFORM_COLLECTIONS.courseNotices;
+  const targetCol = getMentorTargetCollection(params.targetType);
   await updateDoc(doc(db, targetCol, params.targetId), {
     pendingDelete: true,
     createdByMentorId: params.mentor.id,
@@ -328,14 +346,31 @@ export async function reviewMentorDeleteRequestByAdmin(
   if (decision === 'approved') {
     if (reqItem.targetType === 'exam') {
       await deleteExamByAdmin(reqItem.targetId).catch(() => {});
-    } else {
+    } else if (reqItem.targetType === 'courseNotice') {
       await deleteCourseNoticeByAdmin(reqItem.targetId).catch(() => {});
+    } else if (reqItem.targetType === 'course') {
+      if (DEFAULT_COURSE_IDS.has(reqItem.targetId)) {
+        const siteConfig = await fetchSiteConfigFromFirestore();
+        if (!siteConfig.hiddenCourseIds.includes(reqItem.targetId)) {
+          await updateSiteConfigInFirestore({
+            hiddenCourseIds: [...siteConfig.hiddenCourseIds, reqItem.targetId],
+          });
+        }
+      }
+      await deleteCourseInFirestore(reqItem.targetId).catch(() => {});
+    } else if (reqItem.targetType === 'note') {
+      if (DEFAULT_NOTE_IDS.has(reqItem.targetId)) {
+        const siteConfig = await fetchSiteConfigFromFirestore();
+        if (!siteConfig.hiddenNoteIds.includes(reqItem.targetId)) {
+          await updateSiteConfigInFirestore({
+            hiddenNoteIds: [...siteConfig.hiddenNoteIds, reqItem.targetId],
+          });
+        }
+      }
+      await deleteNoteInFirestore(reqItem.targetId).catch(() => {});
     }
   } else {
-    const targetCol =
-      reqItem.targetType === 'exam'
-        ? PLATFORM_COLLECTIONS.exams
-        : PLATFORM_COLLECTIONS.courseNotices;
+    const targetCol = getMentorTargetCollection(reqItem.targetType);
     await updateDoc(doc(db, targetCol, reqItem.targetId), {
       pendingDelete: false,
     }).catch(() => {});
