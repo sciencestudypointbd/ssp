@@ -2866,6 +2866,8 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
           <AdminCoursesTab
             remoteCourses={courses}
             hiddenCourseIds={hiddenCourseIds}
+            admissions={admissions}
+            signatureUrl={adminSignatureBase64}
             onRefresh={loadAllData}
             onContentChanged={onContentChanged}
             flash={flash}
