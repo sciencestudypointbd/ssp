@@ -157,11 +157,11 @@ function AdmitCardSheet({
                 {student.schoolName || student.institutionName || 'Individual Candidate'}
               </p>
             </div>
-            <div className="sm:col-span-2 print:col-span-2 rounded-md border border-[#C59B27]/50 bg-[#FAF6E8]/70 px-3 py-1.5 flex items-center justify-between gap-2">
+            <div className="sm:col-span-2 print:col-span-2 rounded-md border border-[#C59B27]/50 bg-[#FAF6E8]/70 px-3 py-1.5 flex items-center justify-start gap-2">
               <p className="text-[9px] font-bold uppercase tracking-wider text-[#8C6D1F] shrink-0">
-                Exam Center (পরীক্ষা কেন্দ্র)
+                Exam Center (পরীক্ষা কেন্দ্র):
               </p>
-              <p className="text-xs font-bold text-[#0B192C] text-right">
+              <p className="text-xs font-bold text-[#0B192C] text-left">
                 {student.examCenter || 'To be announced'}
               </p>
             </div>
