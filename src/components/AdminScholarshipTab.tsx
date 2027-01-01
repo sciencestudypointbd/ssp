@@ -72,6 +72,7 @@ import {
   compareRollSerial,
   PrintableScholarshipAttendanceSheet,
 } from './ScholarshipAttendanceSheet';
+import { OfficialNoticeModal } from './OfficialNoticeDocument';
 import { PrintableScholarshipSummarySheet } from './ScholarshipSummarySheet';
 
 function parseRollTemplate(
@@ -95,6 +96,7 @@ function formatSequentialRoll(
 }
 
 interface AdminScholarshipTabProps {
+  officialSignatureUrl?: string;
   controllerSignatureUrl?: string;
   coordinatorSignatureUrl?: string;
   directorSignatureUrl?: string;
@@ -102,6 +104,7 @@ interface AdminScholarshipTabProps {
 }
 
 export function AdminScholarshipTab({
+  officialSignatureUrl,
   controllerSignatureUrl,
   coordinatorSignatureUrl,
   directorSignatureUrl,
@@ -204,6 +207,7 @@ export function AdminScholarshipTab({
   // Notice form
   const [editingNoticeId, setEditingNoticeId] = useState<string | null>(null);
   const [noticeTitle, setNoticeTitle] = useState('');
+  const [selectedNoticeView, setSelectedNoticeView] = useState<ScholarshipNotice | null>(null);
   const [noticeBody, setNoticeBody] = useState('');
   const [noticePinned, setNoticePinned] = useState(false);
   const [noticeFileData, setNoticeFileData] = useState('');
@@ -2698,31 +2702,35 @@ export function AdminScholarshipTab({
                     {notices.map((n) => {
                       const hasAttachment = Boolean(n.fileData || n.fileUrl);
                       return (
-                        <li key={n.id} className="p-4 flex items-start justify-between gap-3">
-                          <div className="space-y-1.5">
-                            <div className="flex items-center gap-2 text-[11px] text-[#64748B]">
+                        <li
+                          key={n.id}
+                          className="p-4 flex items-center justify-between gap-3 hover:bg-[#FAF8F3] transition-colors"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => setSelectedNoticeView(n)}
+                            className="min-w-0 flex-1 text-left space-y-1 group"
+                          >
+                            <div className="flex flex-wrap items-center gap-2 text-[11px] text-[#64748B]">
                               {n.pinned && <Pin className="h-3 w-3 fill-[#C59B27] text-[#A66E12]" />}
                               <span className="font-mono-num">{n.date}</span>
+                              {hasAttachment && (
+                                <span className="inline-flex items-center gap-1 rounded bg-[#FDF6E7] border border-[#C59B27]/50 px-1.5 py-0.5 text-[10px] font-semibold text-[#A66E12]">
+                                  <FileText className="h-2.5 w-2.5" />
+                                  Attachment
+                                </span>
+                              )}
                             </div>
-                            <p className="font-bn text-sm font-semibold text-[#0B192C]">{n.title}</p>
-                            <p className="font-bn text-xs text-[#475569] whitespace-pre-line">
-                              {n.contentBn}
+                            <p className="font-bn text-sm font-semibold text-[#0B192C] group-hover:text-[#A66E12] transition-colors">
+                              {n.title}
                             </p>
-                            {hasAttachment && (
-                              <button
-                                type="button"
-                                onClick={() => downloadScholarshipNoticeAttachment(n)}
-                                className="inline-flex items-center gap-1.5 rounded-md border border-[#C59B27]/60 bg-[#FDF6E7] px-2.5 py-1 text-[11px] font-semibold text-[#0B192C] hover:bg-[#FBEAC6]"
-                              >
-                                <Download className="h-3 w-3 text-[#A66E12]" />
-                                {n.fileName || 'Download / Open Attachment'}
-                              </button>
-                            )}
-                          </div>
+                          </button>
                           <div className="flex items-center gap-1.5 shrink-0">
                             <button
                               type="button"
-                              onClick={() => {
+                              title="Edit Notice"
+                              onClick={(e) => {
+                                e.stopPropagation();
                                 setEditingNoticeId(n.id);
                                 setNoticeTitle(n.title);
                                 setNoticeBody(n.contentBn);
@@ -2732,23 +2740,28 @@ export function AdminScholarshipTab({
                                 setNoticeFileType(n.fileType || '');
                                 setNoticeFileUrl(n.fileUrl || '');
                               }}
-                              className="rounded border border-[#CBD5E1] p-1.5"
+                              className="rounded border border-[#CBD5E1] bg-white p-1.5 hover:bg-[#F1F5F9]"
                             >
                               <Pencil className="h-3.5 w-3.5" />
                             </button>
                             <button
-                            type="button"
-                            onClick={async () => {
-                              await deleteScholarshipNoticeByAdmin(n.id);
-                              await loadAll();
-                              flash('success', 'নোটিশ ডিলিট করা হয়েছে।');
-                            }}
-                            className="rounded border border-red-200 p-1.5 text-red-700"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      </li>
+                              type="button"
+                              title="Delete Notice"
+                              onClick={async (e) => {
+                                e.stopPropagation();
+                                await deleteScholarshipNoticeByAdmin(n.id);
+                                if (selectedNoticeView?.id === n.id) {
+                                  setSelectedNoticeView(null);
+                                }
+                                await loadAll();
+                                flash('success', 'নোটিশ ডিলিট করা হয়েছে।');
+                              }}
+                              className="rounded border border-red-200 bg-white p-1.5 text-red-700 hover:bg-red-50"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </li>
                       );
                     })}
                   </ul>
@@ -2911,6 +2924,29 @@ export function AdminScholarshipTab({
           coordinatorSignatureUrl={coordinatorSignatureUrl}
           directorSignatureUrl={directorSignatureUrl}
           onClose={() => setBulkCertPreview(null)}
+        />
+      )}
+
+      {selectedNoticeView && (
+        <OfficialNoticeModal
+          heading={selectedNoticeView.title}
+          date={selectedNoticeView.date}
+          body={selectedNoticeView.contentBn}
+          pinned={selectedNoticeView.pinned}
+          officialSignatureUrl={officialSignatureUrl}
+          attachment={
+            selectedNoticeView.fileData || selectedNoticeView.fileUrl ? (
+              <button
+                type="button"
+                onClick={() => downloadScholarshipNoticeAttachment(selectedNoticeView)}
+                className="inline-flex items-center gap-1.5 rounded-md border border-[#C59B27]/60 bg-[#FDF6E7] px-3 py-1.5 text-xs font-semibold text-[#0B192C] hover:bg-[#FBEAC6]"
+              >
+                <Download className="h-3.5 w-3.5 text-[#A66E12]" />
+                {selectedNoticeView.fileName || 'Download / Open Attachment'}
+              </button>
+            ) : undefined
+          }
+          onClose={() => setSelectedNoticeView(null)}
         />
       )}
     </div>
