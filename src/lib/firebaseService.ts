@@ -182,6 +182,102 @@ export async function compressImageToMax60KB(file: File): Promise<{
   );
 }
 
+/**
+ * Compresses signature images while preserving full alpha transparency (PNG/WEBP).
+ * Never fills the canvas with white.
+ */
+export async function compressSignatureToMax60KB(file: File): Promise<{
+  dataUrl: string;
+  sizeBytes: number;
+  originalBytes: number;
+  wasResized: boolean;
+}> {
+  const allowed = ['image/jpeg', 'image/png', 'image/webp'];
+  if (!allowed.includes(file.type)) {
+    throw new Error('শুধুমাত্র JPG, PNG অথবা WEBP স্বাক্ষর আপলোড করা যাবে।');
+  }
+
+  const originalBytes = file.size;
+  const originalDataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error('স্বাক্ষর ফাইল পড়া যায়নি। আবার চেষ্টা করুন।'));
+    reader.readAsDataURL(file);
+  });
+
+  if (originalBytes <= MAX_PHOTO_BYTES) {
+    const actualBytes = getBase64ByteSize(originalDataUrl);
+    if (actualBytes <= MAX_PHOTO_BYTES) {
+      return {
+        dataUrl: originalDataUrl,
+        sizeBytes: actualBytes,
+        originalBytes,
+        wasResized: false,
+      };
+    }
+  }
+
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const element = new Image();
+    element.onload = () => resolve(element);
+    element.onerror = () => reject(new Error('সঠিক স্বাক্ষর ইমেজ নির্বাচন করুন।'));
+    element.src = originalDataUrl;
+  });
+
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('ব্রাউজার ইমেজ রিসাইজ সমর্থন করছে না।');
+  }
+
+  const maxDims = [600, 480, 380, 300, 240];
+  const qualities = [0.9, 0.8, 0.68, 0.56, 0.44];
+
+  for (const maxDim of maxDims) {
+    const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+    const width = Math.max(1, Math.round(img.width * scale));
+    const height = Math.max(1, Math.round(img.height * scale));
+    canvas.width = width;
+    canvas.height = height;
+
+    // Keep transparent background (never paint white)
+    ctx.clearRect(0, 0, width, height);
+    ctx.drawImage(img, 0, 0, width, height);
+
+    // Prefer lossless PNG first if it fits
+    const pngCandidate = canvas.toDataURL('image/png');
+    const pngBytes = getBase64ByteSize(pngCandidate);
+    if (pngBytes <= MAX_PHOTO_BYTES) {
+      return {
+        dataUrl: pngCandidate,
+        sizeBytes: pngBytes,
+        originalBytes,
+        wasResized: true,
+      };
+    }
+
+    // Fallback to transparent WEBP compression
+    for (const q of qualities) {
+      const webpCandidate = canvas.toDataURL('image/webp', q);
+      if (webpCandidate.startsWith('data:image/webp')) {
+        const bytes = getBase64ByteSize(webpCandidate);
+        if (bytes <= MAX_PHOTO_BYTES) {
+          return {
+            dataUrl: webpCandidate,
+            sizeBytes: bytes,
+            originalBytes,
+            wasResized: true,
+          };
+        }
+      }
+    }
+  }
+
+  throw new Error(
+    'স্বাক্ষরটি ৬০ কেবির নিচে আনা সম্ভব হয়নি। অনুগ্রহ করে আরও ছোট একটি স্বচ্ছ PNG স্বাক্ষর নির্বাচন করুন।'
+  );
+}
+
 /* ==================== PDF HELPERS (Upload Base64 <= 700KB & Safe Links) ==================== */
 
 export function isSafePdfDataUrl(dataUrl?: string): boolean {
