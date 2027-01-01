@@ -46,6 +46,9 @@ export interface SiteConfig {
   hiddenMentorIds: string[];
   hiddenExamCategoryIds?: string[];
   adminSignatureBase64?: string;
+  controllerSignatureBase64?: string;
+  coordinatorSignatureBase64?: string;
+  directorSignatureBase64?: string;
 }
 
 export function cleanBdPhone(raw: string): string {
@@ -298,6 +301,9 @@ export async function fetchSiteConfigFromFirestore(): Promise<SiteConfig> {
         hiddenMentorIds: [],
         hiddenExamCategoryIds: [],
         adminSignatureBase64: '',
+        controllerSignatureBase64: '',
+        coordinatorSignatureBase64: '',
+        directorSignatureBase64: '',
       };
     }
     const data = snap.data();
@@ -321,6 +327,18 @@ export async function fetchSiteConfigFromFirestore(): Promise<SiteConfig> {
         typeof data.adminSignatureBase64 === 'string'
           ? data.adminSignatureBase64
           : '',
+      controllerSignatureBase64:
+        typeof data.controllerSignatureBase64 === 'string'
+          ? data.controllerSignatureBase64
+          : '',
+      coordinatorSignatureBase64:
+        typeof data.coordinatorSignatureBase64 === 'string'
+          ? data.coordinatorSignatureBase64
+          : '',
+      directorSignatureBase64:
+        typeof data.directorSignatureBase64 === 'string'
+          ? data.directorSignatureBase64
+          : '',
     };
   } catch {
     return {
@@ -330,6 +348,9 @@ export async function fetchSiteConfigFromFirestore(): Promise<SiteConfig> {
       hiddenMentorIds: [],
       hiddenExamCategoryIds: [],
       adminSignatureBase64: '',
+      controllerSignatureBase64: '',
+      coordinatorSignatureBase64: '',
+      directorSignatureBase64: '',
     };
   }
 }
