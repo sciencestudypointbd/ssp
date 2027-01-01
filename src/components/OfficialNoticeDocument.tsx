@@ -1,5 +1,5 @@
 import { Pin, Printer, X } from 'lucide-react';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { SITE_INFO } from '../data/siteData';
 
@@ -162,6 +162,110 @@ export function PrintableOfficialNotice({
             body={body}
             officialSignatureUrl={officialSignatureUrl}
           />
+        </div>
+      </div>
+    </div>
+  );
+
+  return typeof document !== 'undefined' ? createPortal(modal, document.body) : modal;
+}
+
+interface OfficialNoticeModalProps {
+  heading: string;
+  date: string;
+  body?: string;
+  pinned?: boolean;
+  officialSignatureUrl?: string;
+  attachment?: React.ReactNode;
+  allowPrint?: boolean;
+  onClose: () => void;
+}
+
+export function OfficialNoticeModal({
+  heading,
+  date,
+  body,
+  pinned,
+  officialSignatureUrl,
+  attachment,
+  allowPrint = true,
+  onClose,
+}: OfficialNoticeModalProps) {
+  const [printing, setPrinting] = useState(false);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !printing) onClose();
+    };
+    document.body.style.overflow = 'hidden';
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = '';
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [onClose, printing]);
+
+  if (printing) {
+    return (
+      <PrintableOfficialNotice
+        heading={heading}
+        date={date}
+        body={body}
+        officialSignatureUrl={officialSignatureUrl}
+        onClose={() => setPrinting(false)}
+      />
+    );
+  }
+
+  const modal = (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B1220]/60 p-4 backdrop-blur-xs"
+      role="dialog"
+      aria-modal="true"
+      aria-label={heading}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="relative w-full max-w-2xl max-h-[90vh] flex flex-col rounded-xl bg-white shadow-2xl border border-[#E2E6EC] overflow-hidden">
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close modal"
+          className="absolute right-4 top-4 z-10 flex h-8 w-8 items-center justify-center rounded-md text-[#475569] hover:bg-[#F1F5F9] hover:text-[#0B1220] transition-colors"
+        >
+          <X className="h-4.5 w-4.5" />
+        </button>
+
+        <div className="overflow-y-auto ssp-thin-scroll px-6 py-6 sm:px-8 sm:py-7">
+          <OfficialNoticeDocument
+            heading={heading}
+            date={date}
+            body={body}
+            pinned={pinned}
+            officialSignatureUrl={officialSignatureUrl}
+            attachment={attachment}
+          />
+        </div>
+
+        <div className="border-t border-[#E2E6EC] bg-[#F8F9FB]/70 px-6 py-3 flex items-center justify-end gap-2 shrink-0">
+          {allowPrint && (
+            <button
+              type="button"
+              onClick={() => setPrinting(true)}
+              className="inline-flex items-center gap-1.5 rounded-md border border-[#CBD5E1] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#0B1220] hover:bg-[#F1F5F9]"
+            >
+              <Printer className="h-3.5 w-3.5 text-[#A66E12]" />
+              Print Notice
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-md bg-[#0B1220] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#1E293B]"
+          >
+            Close
+          </button>
         </div>
       </div>
     </div>
