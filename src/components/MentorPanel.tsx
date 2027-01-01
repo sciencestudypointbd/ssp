@@ -2,6 +2,7 @@ import {
   AlertCircle,
   ArrowLeft,
   Bell,
+  BookOpen,
   CheckCircle2,
   Clock,
   Eye,
@@ -10,6 +11,7 @@ import {
   GraduationCap,
   Loader2,
   LogOut,
+  NotebookPen,
   Pencil,
   Pin,
   Plus,
@@ -25,13 +27,26 @@ import {
   ExamCategory,
   ExamItem,
   ExamType,
+  INITIAL_NOTES_AND_SUGGESTIONS,
   McqQuestion,
   CqQuestion,
+  MentorDeleteRequest,
   MentorProfile,
+  NoteOrSuggestionItem,
   ProgramGroup,
   SITE_INFO,
 } from '../data/siteData';
 import {
+  mergeCoursesWithDefaults,
+  mergeNotesWithDefaults,
+} from '../lib/contentStore';
+import {
+  fetchCoursesFromFirestore,
+  fetchNotesFromFirestore,
+  fetchSiteConfigFromFirestore,
+} from '../lib/firebaseService';
+import {
+  fetchMentorDeleteRequests,
   getSavedMentorSession,
   loginMentorWithCredentials,
   requestMentorItemDelete,
@@ -44,13 +59,20 @@ import {
   saveCourseNoticeByAdmin,
   saveExamByAdmin,
 } from '../lib/platformService';
+import { MentorCoursesTab } from './MentorCoursesTab';
+import { MentorNotesTab } from './MentorNotesTab';
 
 interface MentorPanelProps {
   programs: ProgramGroup[];
   onBackHome: () => void;
+  onContentChanged?: () => void;
 }
 
-export function MentorPanel({ programs, onBackHome }: MentorPanelProps) {
+export function MentorPanel({
+  programs,
+  onBackHome,
+  onContentChanged,
+}: MentorPanelProps) {
   const [mentor, setMentor] = useState<MentorProfile | null>(() =>
     getSavedMentorSession()
   );
@@ -63,11 +85,14 @@ export function MentorPanel({ programs, onBackHome }: MentorPanelProps) {
   const [loginError, setLoginError] = useState('');
 
   // Dashboard states
-  const [tab, setTab] = useState<'exams' | 'notices'>('exams');
+  const [tab, setTab] = useState<'exams' | 'notices' | 'batches' | 'notes'>('exams');
   const [examListTab, setExamListTab] = useState<'published' | 'saved'>('published');
   const [categories, setCategories] = useState<ExamCategory[]>([]);
   const [exams, setExams] = useState<ExamItem[]>([]);
   const [notices, setNotices] = useState<CourseNoticeItem[]>([]);
+  const [subjectManagedCourses, setSubjectManagedCourses] = useState<CourseItem[]>([]);
+  const [subjectNotes, setSubjectNotes] = useState<NoteOrSuggestionItem[]>([]);
+  const [pendingDeleteIds, setPendingDeleteIds] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(false);
   const [toast, setToast] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
 
@@ -84,23 +109,30 @@ export function MentorPanel({ programs, onBackHome }: MentorPanelProps) {
   const subjectCourses = useMemo(() => {
     if (!mentor) return [];
     const subjLower = mentor.subject.trim().toLowerCase();
-    const matched = allCourses.filter(
+    const baseList = subjectManagedCourses.length > 0 ? subjectManagedCourses : allCourses;
+    const matched = baseList.filter(
       (c) =>
         (c.subject || '').toLowerCase().includes(subjLower) ||
-        c.title.toLowerCase().includes(subjLower)
+        c.title.toLowerCase().includes(subjLower) ||
+        c.createdByMentorId === mentor.id
     );
-    return matched.length > 0 ? matched : allCourses;
-  }, [allCourses, mentor]);
+    return matched.length > 0 ? matched : baseList;
+  }, [allCourses, mentor, subjectManagedCourses]);
 
   const loadMentorData = useCallback(async () => {
     if (!mentor) return;
     setLoading(true);
     try {
-      const [cats, allEx, allNot] = await Promise.all([
-        fetchExamCategoriesWithDefaults(),
-        fetchExamsWithDemo(),
-        fetchCourseNotices(),
-      ]);
+      const [cats, allEx, allNot, remoteCourses, remoteNotes, siteConfig, delReqs] =
+        await Promise.all([
+          fetchExamCategoriesWithDefaults(),
+          fetchExamsWithDemo(),
+          fetchCourseNotices(),
+          fetchCoursesFromFirestore(),
+          fetchNotesFromFirestore(),
+          fetchSiteConfigFromFirestore(),
+          fetchMentorDeleteRequests(),
+        ]);
       setCategories(cats);
       const subjLower = mentor.subject.trim().toLowerCase();
       setExams(
@@ -115,6 +147,45 @@ export function MentorPanel({ programs, onBackHome }: MentorPanelProps) {
           (n) =>
             n.createdByMentorId === mentor.id ||
             (n.subject || '').trim().toLowerCase() === subjLower
+        )
+      );
+      const mergedPrograms = mergeCoursesWithDefaults(
+        remoteCourses,
+        siteConfig.hiddenCourseIds || []
+      );
+      const flatCourses = mergedPrograms.flatMap((p) => p.courses);
+      setSubjectManagedCourses(
+        flatCourses.filter((c) => {
+          const cSubj = (c.subject || '').trim().toLowerCase();
+          return (
+            c.createdByMentorId === mentor.id ||
+            cSubj === subjLower ||
+            cSubj.includes(subjLower) ||
+            c.title.toLowerCase().includes(subjLower)
+          );
+        })
+      );
+      const mergedNotes = mergeNotesWithDefaults(
+        remoteNotes,
+        INITIAL_NOTES_AND_SUGGESTIONS,
+        siteConfig.hiddenNoteIds || []
+      );
+      setSubjectNotes(
+        mergedNotes.filter((n) => {
+          const nCat = (n.category || '').trim().toLowerCase();
+          return (
+            n.createdByMentorId === mentor.id ||
+            nCat === subjLower ||
+            nCat.includes(subjLower) ||
+            (subjLower.includes('math') && nCat.includes('math'))
+          );
+        })
+      );
+      setPendingDeleteIds(
+        new Set(
+          delReqs
+            .filter((r) => r.status === 'pending' && r.mentorId === mentor.id)
+            .map((r) => r.targetId)
         )
       );
     } finally {
@@ -396,7 +467,7 @@ export function MentorPanel({ programs, onBackHome }: MentorPanelProps) {
   };
 
   const handleRequestDelete = async (
-    targetType: 'exam' | 'courseNotice',
+    targetType: MentorDeleteRequest['targetType'],
     targetId: string,
     targetTitle: string
   ) => {
@@ -606,6 +677,30 @@ export function MentorPanel({ programs, onBackHome }: MentorPanelProps) {
           >
             <Bell className="h-4 w-4" />
             Batch &amp; Class Notices ({notices.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('batches')}
+            className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs sm:text-sm font-medium ${
+              tab === 'batches'
+                ? 'bg-[#0B1220] text-white'
+                : 'text-[#475569] hover:bg-[#F1F5F9]'
+            }`}
+          >
+            <BookOpen className="h-4 w-4" />
+            Batches &amp; Recordings ({subjectManagedCourses.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('notes')}
+            className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs sm:text-sm font-medium ${
+              tab === 'notes'
+                ? 'bg-[#0B1220] text-white'
+                : 'text-[#475569] hover:bg-[#F1F5F9]'
+            }`}
+          >
+            <NotebookPen className="h-4 w-4" />
+            Notes &amp; Suggestion ({subjectNotes.length})
           </button>
         </div>
 
@@ -1117,8 +1212,30 @@ export function MentorPanel({ programs, onBackHome }: MentorPanelProps) {
               );
             })()}
           </div>
+        ) : tab === 'batches' ? (
+          <MentorCoursesTab
+            mentor={mentor}
+            courses={subjectManagedCourses}
+            pendingDeleteIds={pendingDeleteIds}
+            onRefresh={async () => {
+              await loadMentorData();
+              onContentChanged?.();
+            }}
+            flash={flash}
+          />
+        ) : tab === 'notes' ? (
+          <MentorNotesTab
+            mentor={mentor}
+            notes={subjectNotes}
+            pendingDeleteIds={pendingDeleteIds}
+            onRefresh={async () => {
+              await loadMentorData();
+              onContentChanged?.();
+            }}
+            flash={flash}
+          />
         ) : (
-          /* BATCH / CLASS NOTICES */
+          /* BATCH NOTICES */
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
             <form
               onSubmit={handleNoticeSubmit}
@@ -1127,7 +1244,7 @@ export function MentorPanel({ programs, onBackHome }: MentorPanelProps) {
               <div className="flex items-center justify-between border-b border-[#E2E6EC] pb-3">
                 <div>
                   <h2 className="font-display text-xl font-semibold text-[#0B1220]">
-                    {editingNoticeId ? 'Edit Batch Notice' : 'Post Class / Batch Notice'}
+                    {editingNoticeId ? 'Edit Batch Notice' : 'Batch Notice'}
                   </h2>
                   <p className="font-bn text-[11px] text-[#64748B]">
                     শুধুমাত্র {mentor.subject} সম্পর্কিত ব্যাচগুলোর জন্য নোটিশ প্রকাশ করুন।
