@@ -263,11 +263,16 @@ export default function App() {
           remoteNotes,
           initialContent.notesAndSuggestions,
           siteConfig.hiddenNoteIds
-        )
+        ).filter((n) => n.published !== false)
       );
 
       setPrograms(
-        mergeCoursesWithDefaults(remoteCourses, siteConfig.hiddenCourseIds || [])
+        mergeCoursesWithDefaults(remoteCourses, siteConfig.hiddenCourseIds || []).map(
+          (prog) => ({
+            ...prog,
+            courses: prog.courses.filter((c) => c.published !== false),
+          })
+        )
       );
     } finally {
       setScholarshipsLoading(false);
@@ -427,6 +432,7 @@ export default function App() {
       <MentorPanel
         programs={programs}
         onBackHome={() => handleNavigate('home')}
+        onContentChanged={syncPublicContent}
       />
     );
   }
