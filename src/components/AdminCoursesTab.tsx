@@ -1,6 +1,7 @@
 import {
   ArrowDown,
   ArrowUp,
+  Award,
   Bell,
   BookOpen,
   ExternalLink,
@@ -16,11 +17,14 @@ import {
 } from 'lucide-react';
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import {
+  AdmissionRecord,
   CourseItem,
   CourseNoticeItem,
+  CourseScholarshipWinner,
   ProgramId,
   PROGRAMS,
   RecordedClassItem,
+  SCHOLARSHIP_TYPES,
 } from '../data/siteData';
 import { mergeCoursesWithDefaults } from '../lib/contentStore';
 import {
@@ -35,10 +39,21 @@ import {
   saveCourseNoticeByAdmin,
   saveProtectedCourseAssetByAdmin,
 } from '../lib/platformService';
+import {
+  deleteCourseScholarshipByAdmin,
+  fetchCourseScholarships,
+  saveCourseScholarshipByAdmin,
+} from '../lib/scholarshipService';
+import {
+  PrintableScholarshipCertificate,
+  UnifiedScholarshipCertificateData,
+} from './AdminPrintViews';
 
 interface AdminCoursesTabProps {
   remoteCourses: CourseItem[];
   hiddenCourseIds: string[];
+  admissions: AdmissionRecord[];
+  signatureUrl?: string;
   onRefresh: () => Promise<void>;
   onContentChanged?: () => void;
   flash: (kind: 'success' | 'error', text: string) => void;
@@ -60,11 +75,13 @@ function todayShort(): string {
 export function AdminCoursesTab({
   remoteCourses,
   hiddenCourseIds,
+  admissions,
+  signatureUrl,
   onRefresh,
   onContentChanged,
   flash,
 }: AdminCoursesTabProps) {
-  const [subTab, setSubTab] = useState<'courses' | 'notices'>('courses');
+  const [subTab, setSubTab] = useState<'courses' | 'notices' | 'scholarship'>('courses');
 
   // Courses CRUD state
   const [filterProgram, setFilterProgram] = useState<'all' | ProgramId>('all');
@@ -143,9 +160,42 @@ export function AdminCoursesTab({
     }
   };
 
+  // Course / Batch Scholarship state
+  const [courseScholarships, setCourseScholarships] = useState<CourseScholarshipWinner[]>(
+    []
+  );
+  const [loadingSchAwards, setLoadingSchAwards] = useState(false);
+  const [schEditingId, setSchEditingId] = useState<string | null>(null);
+  const [schCourseId, setSchCourseId] = useState<string>('');
+  const [schRoll, setSchRoll] = useState('');
+  const [schStudentName, setSchStudentName] = useState('');
+  const [schInstitution, setSchInstitution] = useState('');
+  const [schPhone, setSchPhone] = useState('');
+  const [schYear, setSchYear] = useState(String(new Date().getFullYear()));
+  const [schType, setSchType] = useState<string>(SCHOLARSHIP_TYPES[0]);
+  const [schCustomType, setSchCustomType] = useState('');
+  const [schNote, setSchNote] = useState('');
+  const [savingSchAward, setSavingSchAward] = useState(false);
+  const [schFilterCourseId, setSchFilterCourseId] = useState<string>('all');
+  const [certPreview, setCertPreview] = useState<UnifiedScholarshipCertificateData | null>(
+    null
+  );
+
+  const loadCourseScholarships = async () => {
+    setLoadingSchAwards(true);
+    try {
+      const list = await fetchCourseScholarships();
+      setCourseScholarships(list);
+    } finally {
+      setLoadingSchAwards(false);
+    }
+  };
+
   useEffect(() => {
     if (subTab === 'notices') {
       loadBatchNotices();
+    } else if (subTab === 'scholarship') {
+      loadCourseScholarships();
     }
   }, [subTab]);
 
@@ -153,7 +203,99 @@ export function AdminCoursesTab({
     if (!noticeCourseId && allCoursesFlat.length > 0) {
       setNoticeCourseId(allCoursesFlat[0].id);
     }
-  }, [allCoursesFlat, noticeCourseId]);
+    if (!schCourseId && allCoursesFlat.length > 0) {
+      setSchCourseId(allCoursesFlat[0].id);
+    }
+  }, [allCoursesFlat, noticeCourseId, schCourseId]);
+
+  const selectedSchCourse = useMemo(
+    () => allCoursesFlat.find((c) => c.id === schCourseId) || null,
+    [allCoursesFlat, schCourseId]
+  );
+
+  const matchedAdmissionStudent = useMemo(() => {
+    const clean = schRoll.trim().toUpperCase();
+    if (!clean) return null;
+    return (
+      admissions.find((a) => a.rollNo && a.rollNo.trim().toUpperCase() === clean) || null
+    );
+  }, [admissions, schRoll]);
+
+  const handleSchRollChange = (raw: string) => {
+    const upper = raw.toUpperCase();
+    setSchRoll(upper);
+    const clean = upper.trim();
+    if (!clean) return;
+    const found = admissions.find(
+      (a) => a.rollNo && a.rollNo.trim().toUpperCase() === clean
+    );
+    if (found) {
+      setSchStudentName(found.studentName);
+      setSchInstitution(found.institution || '');
+      setSchPhone(found.phone || '');
+    }
+  };
+
+  const resetSchAwardForm = () => {
+    setSchEditingId(null);
+    setSchRoll('');
+    setSchStudentName('');
+    setSchInstitution('');
+    setSchPhone('');
+    setSchYear(String(new Date().getFullYear()));
+    setSchType(SCHOLARSHIP_TYPES[0]);
+    setSchCustomType('');
+    setSchNote('');
+  };
+
+  const effectiveSchType =
+    schType === '__custom__' ? schCustomType.trim() : schType.trim();
+
+  const handleSchAwardSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!selectedSchCourse) {
+      flash('error', 'একটি ব্যাচ / কোর্স নির্বাচন করুন।');
+      return;
+    }
+    if (!effectiveSchType) {
+      flash('error', 'বৃত্তির ধরন নির্বাচন বা লিখুন।');
+      return;
+    }
+    setSavingSchAward(true);
+    try {
+      await saveCourseScholarshipByAdmin(
+        {
+          courseId: selectedSchCourse.id,
+          courseTitle: selectedSchCourse.title,
+          batchName: selectedSchCourse.batchName || 'Batch 01',
+          rollNo: schRoll,
+          studentName: schStudentName,
+          institution: schInstitution,
+          phone: schPhone,
+          year: schYear,
+          scholarshipType: effectiveSchType,
+          note: schNote,
+          issuedAt: todayShort(),
+        },
+        schEditingId || undefined
+      );
+      resetSchAwardForm();
+      await loadCourseScholarships();
+      flash('success', 'কোর্স স্কলারশিপ রেকর্ড সংরক্ষিত হয়েছে।');
+    } catch (err) {
+      flash('error', err instanceof Error ? err.message : 'সংরক্ষণ করা যায়নি।');
+    } finally {
+      setSavingSchAward(false);
+    }
+  };
+
+  const filteredCourseScholarships = useMemo(
+    () =>
+      schFilterCourseId === 'all'
+        ? courseScholarships
+        : courseScholarships.filter((x) => x.courseId === schFilterCourseId),
+    [courseScholarships, schFilterCourseId]
+  );
 
   const resetForm = () => {
     setEditingId(null);
@@ -474,6 +616,18 @@ export function AdminCoursesTab({
         >
           <Bell className="h-4 w-4 text-[#C59B27]" />
           Batch Notices ({batchNotices.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setSubTab('scholarship')}
+          className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs sm:text-sm font-semibold transition-colors ${
+            subTab === 'scholarship'
+              ? 'bg-[#0B192C] text-white'
+              : 'text-[#475569] hover:bg-[#F1F5F9]'
+          }`}
+        >
+          <Award className="h-4 w-4 text-[#C59B27]" />
+          Scholarship ({courseScholarships.length})
         </button>
       </div>
 
@@ -1083,6 +1237,395 @@ export function AdminCoursesTab({
         </div>
       )}
 
+      {/* ==================== SUB-TAB 3: COURSE / BATCH SCHOLARSHIP ==================== */}
+      {subTab === 'scholarship' && (
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
+          <form
+            onSubmit={handleSchAwardSubmit}
+            className="lg:col-span-5 rounded-xl border border-[#E2E6EC] bg-white p-6 space-y-3.5"
+          >
+            <div className="flex items-center justify-between border-b border-[#E2E6EC] pb-3">
+              <div>
+                <h2 className="font-display text-xl font-semibold text-[#0B192C]">
+                  {schEditingId ? 'Edit Batch Scholarship' : 'Assign Course Scholarship'}
+                </h2>
+                <p className="font-bn text-xs text-[#64748B]">
+                  Batch সিলেক্ট করে শিক্ষার্থীর রোল লিখলেই তথ্য অটো-ফিল হবে এবং সার্টিফিকেট তৈরি করা যাবে।
+                </p>
+              </div>
+              {schEditingId && (
+                <button
+                  type="button"
+                  onClick={resetSchAwardForm}
+                  className="text-xs text-[#64748B]"
+                >
+                  Cancel
+                </button>
+              )}
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[#0B192C]">
+                Select Batch / Course *
+              </label>
+              <select
+                required
+                value={schCourseId}
+                onChange={(e) => setSchCourseId(e.target.value)}
+                className="w-full rounded-md border border-[#CBD5E1] bg-white px-3 py-2 text-xs font-medium"
+              >
+                {allCoursesFlat.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.title} — {c.batchName || 'Batch 01'}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-[#0B192C]">
+                  Admission Roll No *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={schRoll}
+                  onChange={(e) => handleSchRollChange(e.target.value)}
+                  placeholder="e.g. SSP-101"
+                  className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 font-mono-num text-sm uppercase"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-[#0B192C]">
+                  Session / Year *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={schYear}
+                  onChange={(e) => setSchYear(e.target.value)}
+                  placeholder="e.g. 2026"
+                  className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 font-mono-num text-sm"
+                />
+              </div>
+            </div>
+
+            {/* Auto-lookup match banner + instant unified Certificate button */}
+            {matchedAdmissionStudent && (
+              <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                <div className="text-[11px] font-bn text-emerald-950">
+                  <p className="font-bold">
+                    ✓ পাওয়া গেছে: {matchedAdmissionStudent.studentName}
+                  </p>
+                  <p className="text-emerald-800">
+                    {matchedAdmissionStudent.programTitle}
+                    {matchedAdmissionStudent.institution
+                      ? ` · ${matchedAdmissionStudent.institution}`
+                      : ''}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setCertPreview({
+                      rollNo: schRoll.trim().toUpperCase(),
+                      studentName:
+                        schStudentName.trim() || matchedAdmissionStudent.studentName,
+                      classOrBatchLabel: selectedSchCourse
+                        ? `${selectedSchCourse.title} (${selectedSchCourse.batchName || 'Batch 01'})`
+                        : matchedAdmissionStudent.programTitle,
+                      institution:
+                        schInstitution.trim() ||
+                        matchedAdmissionStudent.institution ||
+                        undefined,
+                      scholarshipType: effectiveSchType || SCHOLARSHIP_TYPES[0],
+                      year: schYear.trim() || String(new Date().getFullYear()),
+                      note: schNote.trim() || undefined,
+                      sourceLabel: 'Course Scholarship Program',
+                    })
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-md bg-[#0B192C] px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-[#132947]"
+                >
+                  <Award className="h-3.5 w-3.5 text-[#C59B27]" />
+                  Certificate তৈরি করুন
+                </button>
+              </div>
+            )}
+
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[#0B192C]">
+                Student Name *
+              </label>
+              <input
+                type="text"
+                required
+                value={schStudentName}
+                onChange={(e) => setSchStudentName(e.target.value)}
+                placeholder="Auto-filled from Roll or enter manually"
+                className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[#0B192C]">
+                Scholarship Type *
+              </label>
+              <select
+                value={schType}
+                onChange={(e) => setSchType(e.target.value)}
+                className="w-full rounded-md border border-[#CBD5E1] bg-white px-3 py-2 text-xs font-medium"
+              >
+                {SCHOLARSHIP_TYPES.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+                <option value="__custom__">Custom / Other...</option>
+              </select>
+            </div>
+
+            {schType === '__custom__' && (
+              <div>
+                <label className="mb-1 block text-xs font-medium text-[#0B192C]">
+                  Custom Scholarship Type *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={schCustomType}
+                  onChange={(e) => setSchCustomType(e.target.value)}
+                  placeholder="e.g. Full Free Batch Stipend"
+                  className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 text-sm"
+                />
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-[#0B192C]">
+                  Institution (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={schInstitution}
+                  onChange={(e) => setSchInstitution(e.target.value)}
+                  placeholder="School / College"
+                  className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 text-xs"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-[#0B192C]">
+                  Phone (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={schPhone}
+                  onChange={(e) => setSchPhone(e.target.value)}
+                  placeholder="01XXXXXXXXX"
+                  className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 font-mono-num text-xs"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-medium text-[#0B192C]">
+                Certificate Note / Waiver Info (Optional)
+              </label>
+              <input
+                type="text"
+                value={schNote}
+                onChange={(e) => setSchNote(e.target.value)}
+                placeholder="e.g. 100% Tuition Waiver · Batch Topper"
+                className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 text-xs"
+              />
+            </div>
+
+            <div className="flex flex-wrap gap-2 pt-1">
+              <button
+                type="submit"
+                disabled={savingSchAward}
+                className="flex-1 rounded-md bg-[#0B192C] px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
+              >
+                {savingSchAward
+                  ? 'Saving...'
+                  : schEditingId
+                  ? 'Update Award'
+                  : 'Save Scholarship'}
+              </button>
+              {schRoll.trim() && schStudentName.trim() && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setCertPreview({
+                      rollNo: schRoll.trim().toUpperCase(),
+                      studentName: schStudentName.trim(),
+                      classOrBatchLabel: selectedSchCourse
+                        ? `${selectedSchCourse.title} (${selectedSchCourse.batchName || 'Batch 01'})`
+                        : 'Academic Batch',
+                      institution: schInstitution.trim() || undefined,
+                      scholarshipType: effectiveSchType || SCHOLARSHIP_TYPES[0],
+                      year: schYear.trim() || String(new Date().getFullYear()),
+                      note: schNote.trim() || undefined,
+                      sourceLabel: 'Course Scholarship Program',
+                    })
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-md border border-[#C59B27] bg-[#FDF6E7] px-3.5 py-2.5 text-xs font-bold text-[#0B192C] hover:bg-[#F9ECCB]"
+                >
+                  <Award className="h-4 w-4 text-[#A66E12]" />
+                  Certificate
+                </button>
+              )}
+            </div>
+          </form>
+
+          <div className="lg:col-span-7 rounded-xl border border-[#E2E6EC] bg-white overflow-hidden">
+            <div className="border-b border-[#E2E6EC] px-5 py-4 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="font-display text-xl font-semibold text-[#0B192C]">
+                  Course Scholarship Recipients ({filteredCourseScholarships.length})
+                </h2>
+                <p className="font-bn text-xs text-[#64748B]">
+                  Scholarship ট্যাবের মতো একই ইউনিফাইড সার্টিফিকেট এখান থেকেও তৈরি ও প্রিন্ট করা যাবে।
+                </p>
+              </div>
+              <select
+                value={schFilterCourseId}
+                onChange={(e) => setSchFilterCourseId(e.target.value)}
+                className="rounded-md border border-[#CBD5E1] bg-white px-2.5 py-1.5 text-xs"
+              >
+                <option value="all">All Batches</option>
+                {allCoursesFlat.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.title} ({c.batchName || 'Batch 01'})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {loadingSchAwards ? (
+              <div className="p-10 text-center text-sm text-[#64748B]">
+                <Loader2 className="mx-auto mb-2 h-5 w-5 animate-spin text-[#C59B27]" />
+                Loading...
+              </div>
+            ) : filteredCourseScholarships.length === 0 ? (
+              <div className="p-10 text-center font-bn text-sm text-[#64748B]">
+                এখনো কোনো ব্যাচ স্কলারশিপ রেকর্ড যোগ করা হয়নি।
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-[#E2E6EC] bg-[#F8F9FB] text-[10px] uppercase tracking-wider text-[#64748B]">
+                    <tr>
+                      <th className="px-4 py-3">Roll</th>
+                      <th className="px-3 py-3">Student</th>
+                      <th className="px-3 py-3">Batch</th>
+                      <th className="px-3 py-3">Scholarship Type</th>
+                      <th className="px-4 py-3 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#E2E6EC]">
+                    {filteredCourseScholarships.map((item) => (
+                      <tr key={item.id}>
+                        <td className="px-4 py-3 font-mono-num font-bold text-[#0B192C]">
+                          {item.rollNo}
+                        </td>
+                        <td className="px-3 py-3">
+                          <p className="font-semibold text-[#0B192C]">
+                            {item.studentName}
+                          </p>
+                          {(item.institution || item.phone) && (
+                            <p className="text-[10px] text-[#64748B]">
+                              {item.institution}
+                              {item.institution && item.phone ? ' · ' : ''}
+                              {item.phone}
+                            </p>
+                          )}
+                        </td>
+                        <td className="px-3 py-3">
+                          <p className="font-medium text-[#0B192C]">{item.courseTitle}</p>
+                          <p className="text-[10px] text-[#64748B]">
+                            {item.batchName} ·{' '}
+                            <span className="font-mono-num">{item.year}</span>
+                          </p>
+                        </td>
+                        <td className="px-3 py-3">
+                          <span className="inline-block rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                            {item.scholarshipType}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              title="Generate Scholarship Certificate"
+                              onClick={() =>
+                                setCertPreview({
+                                  rollNo: item.rollNo,
+                                  studentName: item.studentName,
+                                  classOrBatchLabel: `${item.courseTitle} (${item.batchName})`,
+                                  institution: item.institution || undefined,
+                                  scholarshipType: item.scholarshipType,
+                                  year: item.year,
+                                  issueDate: item.issuedAt || undefined,
+                                  note: item.note || undefined,
+                                  sourceLabel: 'Course Scholarship Program',
+                                })
+                              }
+                              className="rounded border border-[#C59B27] bg-[#FDF6E7] p-1 text-[#A66E12] hover:bg-[#F9ECCB]"
+                            >
+                              <Award className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSchEditingId(item.id);
+                                setSchCourseId(item.courseId);
+                                setSchRoll(item.rollNo);
+                                setSchStudentName(item.studentName);
+                                setSchInstitution(item.institution || '');
+                                setSchPhone(item.phone || '');
+                                setSchYear(item.year);
+                                if (
+                                  (SCHOLARSHIP_TYPES as readonly string[]).includes(
+                                    item.scholarshipType
+                                  )
+                                ) {
+                                  setSchType(item.scholarshipType);
+                                  setSchCustomType('');
+                                } else {
+                                  setSchType('__custom__');
+                                  setSchCustomType(item.scholarshipType);
+                                }
+                                setSchNote(item.note || '');
+                              }}
+                              className="rounded border border-[#CBD5E1] p-1"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await deleteCourseScholarshipByAdmin(item.id);
+                                await loadCourseScholarships();
+                                flash('success', 'রেকর্ড মুছে ফেলা হয়েছে।');
+                              }}
+                              className="rounded border border-red-200 p-1 text-red-700"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* ==================== RECORDED CLASSES MODAL ==================== */}
       {recordingCourse && (
         <div
@@ -1232,6 +1775,14 @@ export function AdminCoursesTab({
             </div>
           </div>
         </div>
+      )}
+
+      {certPreview && (
+        <PrintableScholarshipCertificate
+          data={certPreview}
+          signatureUrl={signatureUrl}
+          onClose={() => setCertPreview(null)}
+        />
       )}
     </div>
   );
