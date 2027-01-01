@@ -58,11 +58,13 @@ import {
   setLocalSessionId,
   verifySessionMatchesDevice,
 } from '../lib/platformService';
+import { OfficialNoticeModal } from './OfficialNoticeDocument';
 import { PaymentModal } from './PaymentModal';
 import { PdfViewerBlock } from './PdfViewerBlock';
 
 interface UserPanelProps {
   notes: NoteOrSuggestionItem[];
+  officialSignatureUrl?: string;
   onNavigate: (page: PageView) => void;
   onOpenRegister: () => void;
   onAuthChanged?: () => void;
@@ -70,6 +72,7 @@ interface UserPanelProps {
 
 export function UserPanel({
   notes,
+  officialSignatureUrl,
   onNavigate,
   onOpenRegister,
   onAuthChanged,
@@ -100,13 +103,14 @@ export function UserPanel({
 
   // Dashboard data
   const [activeTab, setActiveTab] = useState<
-    'unlocked' | 'courses' | 'notices' | 'payments' | 'results'
+    'unlocked' | 'courses' | 'payments' | 'results'
   >('unlocked');
   const [loadingDash, setLoadingDash] = useState(false);
   const [payments, setPayments] = useState<PaymentRequest[]>([]);
   const [entitlements, setEntitlements] = useState<UserEntitlement[]>([]);
   const [submissions, setSubmissions] = useState<ExamSubmission[]>([]);
   const [batchNotices, setBatchNotices] = useState<CourseNoticeItem[]>([]);
+  const [selectedBatchNotice, setSelectedBatchNotice] = useState<CourseNoticeItem | null>(null);
   const [selectedCourseId, setSelectedCourseId] = useState<string>('');
   const [courseRecordingsMap, setCourseRecordingsMap] = useState<
     Record<string, RecordedClassItem[]>
@@ -121,13 +125,17 @@ export function UserPanel({
   const [loadingPdfId, setLoadingPdfId] = useState<string | null>(null);
   const [editingPayment, setEditingPayment] = useState<PaymentRequest | null>(null);
 
-  const loadDashboard = useCallback(async (uid: string) => {
+  const loadDashboard = useCallback(async (uid: string, profileOverride?: UserProfile | null) => {
     setLoadingDash(true);
     try {
+      const activeProfile = profileOverride ?? null;
       const [payList, entList, subList] = await Promise.all([
         fetchUserPayments(uid),
         fetchUserEntitlements(uid),
-        fetchUserExamSubmissions(uid),
+        fetchUserExamSubmissions(uid, {
+          regNo: activeProfile?.regNo,
+          admissionRoll: activeProfile?.admissionRoll,
+        }),
       ]);
       setPayments(payList);
       setEntitlements(entList);
@@ -208,7 +216,7 @@ export function UserPanel({
       setProfile(check.profile);
       setAuthReady(true);
       if (currentUser.emailVerified) {
-        loadDashboard(currentUser.uid);
+        loadDashboard(currentUser.uid, check.profile);
       }
     });
     return () => unsub();
@@ -300,7 +308,7 @@ export function UserPanel({
         setIsEmailVerified(Boolean(result.user.emailVerified));
         setProfile(result.profile);
         if (result.user.emailVerified) {
-          await loadDashboard(result.user.uid);
+          await loadDashboard(result.user.uid, result.profile);
         }
       }
       setPassword('');
@@ -337,7 +345,7 @@ export function UserPanel({
       if (ok && auth.currentUser) {
         setUser(auth.currentUser);
         setIsEmailVerified(true);
-        await loadDashboard(auth.currentUser.uid);
+        await loadDashboard(auth.currentUser.uid, profile);
         onAuthChanged?.();
       } else {
         setVerifyMsg('ইমেইল এখনো ভেরিফাই হয়নি। মেইলের লিংকে ক্লিক করে আবার চেষ্টা করুন।');
@@ -737,7 +745,7 @@ export function UserPanel({
             <button
               type="button"
               disabled={loadingDash}
-              onClick={() => loadDashboard(user.uid)}
+              onClick={() => loadDashboard(user.uid, profile)}
               className="inline-flex items-center gap-1.5 rounded-md border border-[#CBD5E1] bg-white px-3.5 py-2 text-xs font-semibold text-[#0B1220] hover:bg-[#F8F9FB]"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loadingDash ? 'animate-spin' : ''}`} />
@@ -798,7 +806,6 @@ export function UserPanel({
           {[
             { id: 'unlocked', label: 'PDFs & Exams', icon: BookOpen },
             { id: 'courses', label: `Courses (${courseEntitlements.length})`, icon: PlayCircle },
-            { id: 'notices', label: `Notices (${batchNotices.length})`, icon: Bell },
             { id: 'payments', label: `Payments (${payments.length})`, icon: ClipboardCheck },
             { id: 'results', label: `Results (${submissions.length})`, icon: GraduationCap },
           ].map((tab) => {
@@ -1044,21 +1051,29 @@ export function UserPanel({
                           এই ব্যাচের জন্য এখনো কোনো নোটিশ নেই।
                         </div>
                       ) : (
-                        <ul className="divide-y divide-[#E2E6EC]">
+                        <ul className="divide-y divide-[#E2E6EC] max-h-[380px] overflow-y-auto ssp-thin-scroll">
                           {selectedBatchNotices.map((n) => (
-                            <li key={n.id} className="p-4 space-y-1">
-                              <div className="flex items-center gap-1.5 text-[11px] text-[#64748B]">
-                                {n.pinned && (
-                                  <Pin className="h-3 w-3 fill-[#C59B27] text-[#A66E12]" />
-                                )}
-                                <span className="font-mono-num">{n.date}</span>
-                              </div>
-                              <p className="font-bn text-sm font-semibold text-[#0B192C]">
-                                {n.title}
-                              </p>
-                              <p className="font-bn text-xs text-[#475569] whitespace-pre-line leading-relaxed">
-                                {n.contentBn}
-                              </p>
+                            <li key={n.id}>
+                              <button
+                                type="button"
+                                onClick={() => setSelectedBatchNotice(n)}
+                                className="w-full p-4 text-left hover:bg-[#FAF8F3] transition-colors flex items-start justify-between gap-3 group"
+                              >
+                                <div className="min-w-0 space-y-1">
+                                  <div className="flex items-center gap-1.5 text-[11px] text-[#64748B]">
+                                    {n.pinned && (
+                                      <Pin className="h-3 w-3 fill-[#C59B27] text-[#A66E12]" />
+                                    )}
+                                    <span className="font-mono-num">{n.date}</span>
+                                  </div>
+                                  <p className="font-bn text-sm font-semibold text-[#0B192C] group-hover:text-[#A66E12] transition-colors">
+                                    {n.title}
+                                  </p>
+                                </div>
+                                <span className="text-[11px] font-semibold text-[#A66E12] shrink-0 pt-1">
+                                  Read
+                                </span>
+                              </button>
                             </li>
                           ))}
                         </ul>
@@ -1067,50 +1082,6 @@ export function UserPanel({
                   </div>
                 )}
               </>
-            )}
-          </div>
-        )}
-
-        {/* TAB: PROFILE NOTICES (Purchased Courses & Exams Only) */}
-        {activeTab === 'notices' && (
-          <div className="rounded-xl border border-[#E2E6EC] bg-white overflow-hidden">
-            <div className="border-b border-[#E2E6EC] px-5 py-4">
-              <h2 className="font-semibold text-[#0B192C] flex items-center gap-2">
-                <Bell className="h-4 w-4 text-[#A66E12]" />
-                My Course &amp; Batch Notices ({batchNotices.length})
-              </h2>
-              <p className="font-bn text-xs text-[#64748B]">
-                শুধু আপনার ক্রয় করা ব্যাচ ও কোর্স সংক্রান্ত নোটিশ এখানে দেখাবে।
-              </p>
-            </div>
-            {batchNotices.length === 0 ? (
-              <div className="p-10 text-center font-bn text-sm text-[#64748B]">
-                আপনার ক্রয় করা ব্যাচ বা কোর্সের কোনো নোটিশ এখনো প্রকাশিত হয়নি।
-              </div>
-            ) : (
-              <ul className="divide-y divide-[#E2E6EC]">
-                {batchNotices.map((n) => (
-                  <li key={n.id} className="p-5 space-y-1.5">
-                    <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                      {n.pinned && (
-                        <span className="rounded bg-[#FDF6E7] border border-[#C59B27]/50 px-1.5 py-0.5 font-bold text-[#A66E12]">
-                          Pinned
-                        </span>
-                      )}
-                      <span className="rounded bg-[#0B192C] px-2 py-0.5 font-semibold text-[#C59B27]">
-                        {n.courseTitle} · {n.batchName}
-                      </span>
-                      <span className="font-mono-num text-[#64748B]">{n.date}</span>
-                    </div>
-                    <h3 className="font-bn text-base font-semibold text-[#0B192C]">
-                      {n.title}
-                    </h3>
-                    <p className="font-bn text-xs sm:text-sm text-[#475569] whitespace-pre-line leading-relaxed">
-                      {n.contentBn}
-                    </p>
-                  </li>
-                ))}
-              </ul>
             )}
           </div>
         )}
@@ -1330,6 +1301,16 @@ export function UserPanel({
             );
             onAuthChanged?.();
           }}
+        />
+      )}
+      {selectedBatchNotice && (
+        <OfficialNoticeModal
+          heading={selectedBatchNotice.title}
+          date={selectedBatchNotice.date}
+          body={selectedBatchNotice.contentBn}
+          pinned={selectedBatchNotice.pinned}
+          officialSignatureUrl={officialSignatureUrl}
+          onClose={() => setSelectedBatchNotice(null)}
         />
       )}
     </div>
