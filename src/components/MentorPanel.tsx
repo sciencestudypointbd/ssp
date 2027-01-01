@@ -13,6 +13,8 @@ import {
   Pencil,
   Pin,
   Plus,
+  Save,
+  Send,
   Trash2,
   X,
 } from 'lucide-react';
@@ -62,6 +64,7 @@ export function MentorPanel({ programs, onBackHome }: MentorPanelProps) {
 
   // Dashboard states
   const [tab, setTab] = useState<'exams' | 'notices'>('exams');
+  const [examListTab, setExamListTab] = useState<'published' | 'saved'>('published');
   const [categories, setCategories] = useState<ExamCategory[]>([]);
   const [exams, setExams] = useState<ExamItem[]>([]);
   const [notices, setNotices] = useState<CourseNoticeItem[]>([]);
@@ -160,7 +163,8 @@ export function MentorPanel({ programs, onBackHome }: MentorPanelProps) {
       marks: 10,
     },
   ]);
-  const [savingExam, setSavingExam] = useState(false);
+  const [savingExam, setSavingExam] = useState<'publish' | 'save' | null>(null);
+  const [togglingExamId, setTogglingExamId] = useState<string | null>(null);
 
   useEffect(() => {
     if (subjectCourses.length > 0 && !noticeCourseId) {
@@ -274,21 +278,57 @@ export function MentorPanel({ programs, onBackHome }: MentorPanelProps) {
     ]);
   };
 
-  const handleExamSubmit = async (e: FormEvent) => {
-    e.preventDefault();
+  const submitMentorExam = async (publishNow: boolean) => {
     if (!mentor) return;
+    if (!examTitle.trim()) {
+      flash('error', 'পরীক্ষার শিরোনাম (Title) লিখুন।');
+      return;
+    }
+    const validMcqs = mcqQuestions.filter((q) => q.question.trim());
+    const validCqs = cqQuestions.filter((q) => q.prompt.trim());
+
+    if (publishNow) {
+      if (examType === 'MCQ' && validMcqs.length === 0) {
+        flash('error', 'পাবলিশ করতে কমপক্ষে ১টি MCQ প্রশ্ন যোগ করুন।');
+        return;
+      }
+      if (examType === 'CQ' && validCqs.length === 0) {
+        flash('error', 'পাবলিশ করতে কমপক্ষে ১টি CQ প্রশ্ন যোগ করুন।');
+        return;
+      }
+    }
+
+    const mcqsToSave =
+      examType === 'MCQ'
+        ? publishNow
+          ? validMcqs
+          : validMcqs.length > 0
+          ? validMcqs
+          : mcqQuestions
+        : [];
+    const cqsToSave =
+      examType === 'CQ'
+        ? publishNow
+          ? validCqs
+          : validCqs.length > 0
+          ? validCqs
+          : cqQuestions
+        : [];
+
     const cat = categories.find((c) => c.id === examCategoryId);
     const totalMarks =
       examType === 'MCQ'
-        ? mcqQuestions.reduce((sum, q) => sum + (Number(q.marks) || 1), 0)
-        : cqQuestions.reduce((sum, q) => sum + (Number(q.marks) || 10), 0);
+        ? Math.max(1, mcqsToSave.reduce((sum, q) => sum + (Number(q.marks) || 1), 0))
+        : Math.max(1, cqsToSave.reduce((sum, q) => sum + (Number(q.marks) || 10), 0));
 
-    setSavingExam(true);
+    const existingExam = editingExamId ? exams.find((item) => item.id === editingExamId) : undefined;
+
+    setSavingExam(publishNow ? 'publish' : 'save');
     try {
       await saveExamByAdmin(
         {
-          title: examTitle,
-          bnTitle: examBnTitle || examTitle,
+          title: examTitle.trim(),
+          bnTitle: examBnTitle.trim() || examTitle.trim(),
           categoryId: examCategoryId || 'general',
           categoryName: cat?.name || mentor.subject,
           studentClass: examClass,
@@ -298,26 +338,60 @@ export function MentorPanel({ programs, onBackHome }: MentorPanelProps) {
           price: examIsPaid ? Number(examPrice) || 0 : 0,
           durationMinutes: Number(examDuration) || 20,
           totalMarks,
-          published: true,
-          mcqQuestions: examType === 'MCQ' ? mcqQuestions : [],
-          cqQuestions: examType === 'CQ' ? cqQuestions : [],
+          published: publishNow,
+          mcqQuestions: mcqsToSave,
+          cqQuestions: cqsToSave,
           createdByMentorId: mentor.id,
           createdByMentorName: mentor.name,
-          pendingDelete: false,
-          createdAtMs: Date.now(),
+          pendingDelete: existingExam?.pendingDelete ?? false,
+          createdAtMs: existingExam?.createdAtMs || Date.now(),
         },
         editingExamId || undefined
       );
+      const wasEdit = Boolean(editingExamId);
       resetExamForm();
+      setExamListTab(publishNow ? 'published' : 'saved');
       await loadMentorData();
       flash(
         'success',
-        editingExamId ? 'পরীক্ষার প্রশ্ন আপডেট হয়েছে।' : 'নতুন পরীক্ষা প্রকাশিত হয়েছে।'
+        publishNow
+          ? wasEdit
+            ? 'পরীক্ষার প্রশ্ন আপডেট ও প্রকাশিত হয়েছে।'
+            : 'নতুন পরীক্ষা প্রকাশিত হয়েছে।'
+          : wasEdit
+          ? 'পরীক্ষা Saved Exam-এ সংরক্ষিত হয়েছে।'
+          : 'পরীক্ষা Saved Exam-এ সংরক্ষিত হয়েছে! পরে Publish করতে পারবেন।'
       );
     } catch (err) {
       flash('error', err instanceof Error ? err.message : 'পরীক্ষা সেভ হয়নি।');
     } finally {
-      setSavingExam(false);
+      setSavingExam(null);
+    }
+  };
+
+  const handleExamSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    await submitMentorExam(true);
+  };
+
+  const handleToggleMentorExamPublish = async (ex: ExamItem, publishNow: boolean) => {
+    if (!mentor || ex.createdByMentorId !== mentor.id) return;
+    setTogglingExamId(ex.id);
+    try {
+      const { id, ...rest } = ex;
+      await saveExamByAdmin({ ...rest, published: publishNow }, id);
+      await loadMentorData();
+      setExamListTab(publishNow ? 'published' : 'saved');
+      flash(
+        'success',
+        publishNow
+          ? `"${ex.title}" এখন Published Exam-এ যুক্ত হয়েছে।`
+          : `"${ex.title}" Saved Exam-এ সরানো হয়েছে।`
+      );
+    } catch (err) {
+      flash('error', err instanceof Error ? err.message : 'স্ট্যাটাস পরিবর্তন হয়নি।');
+    } finally {
+      setTogglingExamId(null);
     }
   };
 
@@ -866,97 +940,182 @@ export function MentorPanel({ programs, onBackHome }: MentorPanelProps) {
                 </div>
               )}
 
-              <button
-                type="submit"
-                disabled={savingExam}
-                className="w-full rounded-md bg-[#0B1220] px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-60"
-              >
-                {savingExam ? 'Saving...' : editingExamId ? 'Update Exam' : 'Publish Exam'}
-              </button>
+              <div className="grid grid-cols-2 gap-3">
+                <button
+                  type="submit"
+                  disabled={savingExam !== null}
+                  className="inline-flex items-center justify-center gap-2 rounded-md bg-[#0B1220] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#1E293B] disabled:opacity-60"
+                >
+                  {savingExam === 'publish' ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Send className="h-4 w-4" />
+                  )}
+                  {savingExam === 'publish' ? 'Publishing...' : 'Publish'}
+                </button>
+                <button
+                  type="button"
+                  disabled={savingExam !== null}
+                  onClick={() => submitMentorExam(false)}
+                  className="inline-flex items-center justify-center gap-2 rounded-md border border-[#CBD5E1] bg-white px-4 py-2.5 text-sm font-semibold text-[#0B1220] hover:bg-[#F8F9FB] disabled:opacity-60"
+                >
+                  {savingExam === 'save' ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Save className="h-4 w-4" />
+                  )}
+                  {savingExam === 'save' ? 'Saving...' : 'Save'}
+                </button>
+              </div>
             </form>
 
-            {/* Exam List */}
-            <div className="lg:col-span-6 rounded-xl border border-[#E2E6EC] bg-white overflow-hidden">
-              <div className="border-b border-[#E2E6EC] px-5 py-4">
-                <h2 className="font-display text-xl font-semibold text-[#0B1220]">
-                  {mentor.subject} Exams ({exams.length})
-                </h2>
-                <p className="font-bn text-xs text-[#64748B]">
-                  নিজের তৈরি পরীক্ষা সরাসরি এডিট করতে পারবেন। ডিলিট করলে Admin অনুমোদনের জন্য Pending থাকবে।
-                </p>
-              </div>
-              {exams.length === 0 ? (
-                <div className="p-10 text-center font-bn text-sm text-[#64748B]">
-                  কোনো পরীক্ষা পাওয়া যায়নি।
+            {/* Saved & Published Exam List */}
+            {(() => {
+              const savedExams = exams.filter((ex) => ex.published === false);
+              const publishedExams = exams.filter((ex) => ex.published !== false);
+              const shownExams = examListTab === 'saved' ? savedExams : publishedExams;
+              return (
+                <div className="lg:col-span-6 rounded-xl border border-[#E2E6EC] bg-white overflow-hidden">
+                  <div className="grid grid-cols-2 border-b border-[#E2E6EC] bg-[#F8F9FB]">
+                    <button
+                      type="button"
+                      onClick={() => setExamListTab('saved')}
+                      className={`flex items-center justify-center gap-1.5 px-4 py-3.5 text-xs sm:text-sm font-semibold transition-colors border-b-2 ${
+                        examListTab === 'saved'
+                          ? 'border-[#D99A26] bg-white text-[#0B1220]'
+                          : 'border-transparent text-[#64748B] hover:text-[#0B1220]'
+                      }`}
+                    >
+                      <Save className="h-3.5 w-3.5" />
+                      Saved Exam ({savedExams.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setExamListTab('published')}
+                      className={`flex items-center justify-center gap-1.5 px-4 py-3.5 text-xs sm:text-sm font-semibold transition-colors border-b-2 ${
+                        examListTab === 'published'
+                          ? 'border-[#0B1220] bg-white text-[#0B1220]'
+                          : 'border-transparent text-[#64748B] hover:text-[#0B1220]'
+                      }`}
+                    >
+                      <Send className="h-3.5 w-3.5" />
+                      Published Exam ({publishedExams.length})
+                    </button>
+                  </div>
+                  <div className="border-b border-[#E2E6EC] px-5 py-2.5">
+                    <p className="font-bn text-[11px] text-[#64748B]">
+                      {examListTab === 'saved'
+                        ? 'সংরক্ষিত পরীক্ষাগুলো Exam Hub-এ দেখা যাবে না। প্রস্তুত হলে Publish বাটনে ক্লিক করুন।'
+                        : 'নিজের তৈরি পরীক্ষা সরাসরি এডিট করতে পারবেন। ডিলিট করলে Admin অনুমোদনের জন্য Pending থাকবে।'}
+                    </p>
+                  </div>
+                  {shownExams.length === 0 ? (
+                    <div className="p-10 text-center font-bn text-sm text-[#64748B]">
+                      {examListTab === 'saved'
+                        ? 'কোনো সংরক্ষিত (Saved) পরীক্ষা নেই।'
+                        : 'কোনো প্রকাশিত (Published) পরীক্ষা নেই।'}
+                    </div>
+                  ) : (
+                    <ul className="divide-y divide-[#E2E6EC]">
+                      {shownExams.map((ex) => {
+                        const isMine = ex.createdByMentorId === mentor.id;
+                        return (
+                          <li key={ex.id} className="p-4 flex items-start justify-between gap-3">
+                            <div className="space-y-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="text-sm font-semibold text-[#0B1220]">
+                                  {ex.title}
+                                </span>
+                                {ex.published === false && (
+                                  <span className="rounded bg-slate-100 border border-slate-200 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
+                                    Saved
+                                  </span>
+                                )}
+                                <span className="rounded bg-[#F1F5F9] px-1.5 py-0.5 text-[10px] font-bold">
+                                  {ex.studentClass} · {ex.type}
+                                </span>
+                                {ex.pendingDelete && (
+                                  <span className="inline-flex items-center gap-1 rounded bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                                    <Clock className="h-3 w-3" />
+                                    Delete Pending
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-xs text-[#64748B]">
+                                {ex.totalMarks} marks · {ex.durationMinutes} min ·{' '}
+                                {ex.isPaid ? `Paid ৳${ex.price}` : 'Free'}
+                              </p>
+                            </div>
+                            {isMine && (
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                {ex.published === false ? (
+                                  <button
+                                    type="button"
+                                    disabled={togglingExamId === ex.id}
+                                    onClick={() => handleToggleMentorExamPublish(ex, true)}
+                                    className="inline-flex items-center gap-1 rounded bg-[#0B1220] px-2 py-1 text-[11px] font-semibold text-white hover:bg-[#1E293B] disabled:opacity-60"
+                                    title="Publish Exam"
+                                  >
+                                    {togglingExamId === ex.id ? (
+                                      <Loader2 className="h-3 w-3 animate-spin" />
+                                    ) : (
+                                      <Send className="h-3 w-3" />
+                                    )}
+                                    Publish
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    disabled={togglingExamId === ex.id}
+                                    onClick={() => handleToggleMentorExamPublish(ex, false)}
+                                    className="rounded border border-[#CBD5E1] p-1.5 text-[#64748B] hover:bg-[#F1F5F9] hover:text-[#0B1220] disabled:opacity-60"
+                                    title="Move to Saved Exam"
+                                  >
+                                    <Save className="h-3.5 w-3.5" />
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingExamId(ex.id);
+                                    setExamTitle(ex.title);
+                                    setExamBnTitle(ex.bnTitle || '');
+                                    setExamClass(ex.studentClass);
+                                    setExamType(ex.type);
+                                    setExamCategoryId(ex.categoryId);
+                                    setExamDuration(ex.durationMinutes);
+                                    setExamIsPaid(ex.isPaid);
+                                    setExamPrice(ex.price);
+                                    if (ex.mcqQuestions?.length) setMcqQuestions(ex.mcqQuestions);
+                                    if (ex.cqQuestions?.length) setCqQuestions(ex.cqQuestions);
+                                  }}
+                                  className="rounded border border-[#CBD5E1] p-1.5 hover:bg-[#F1F5F9]"
+                                  title="Edit Exam"
+                                >
+                                  <Pencil className="h-3.5 w-3.5" />
+                                </button>
+                                {!ex.pendingDelete && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleRequestDelete('exam', ex.id, ex.title)
+                                    }
+                                    className="rounded border border-red-200 p-1.5 text-red-700 hover:bg-red-50"
+                                    title="Request Delete"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
                 </div>
-              ) : (
-                <ul className="divide-y divide-[#E2E6EC]">
-                  {exams.map((ex) => {
-                    const isMine = ex.createdByMentorId === mentor.id;
-                    return (
-                      <li key={ex.id} className="p-4 flex items-start justify-between gap-3">
-                        <div className="space-y-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-sm font-semibold text-[#0B1220]">
-                              {ex.title}
-                            </span>
-                            <span className="rounded bg-[#F1F5F9] px-1.5 py-0.5 text-[10px] font-bold">
-                              {ex.studentClass} · {ex.type}
-                            </span>
-                            {ex.pendingDelete && (
-                              <span className="inline-flex items-center gap-1 rounded bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
-                                <Clock className="h-3 w-3" />
-                                Delete Pending
-                              </span>
-                            )}
-                          </div>
-                          <p className="text-xs text-[#64748B]">
-                            {ex.totalMarks} marks · {ex.durationMinutes} min ·{' '}
-                            {ex.isPaid ? `Paid ৳${ex.price}` : 'Free'}
-                          </p>
-                        </div>
-                        {isMine && (
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEditingExamId(ex.id);
-                                setExamTitle(ex.title);
-                                setExamBnTitle(ex.bnTitle || '');
-                                setExamClass(ex.studentClass);
-                                setExamType(ex.type);
-                                setExamCategoryId(ex.categoryId);
-                                setExamDuration(ex.durationMinutes);
-                                setExamIsPaid(ex.isPaid);
-                                setExamPrice(ex.price);
-                                if (ex.mcqQuestions?.length) setMcqQuestions(ex.mcqQuestions);
-                                if (ex.cqQuestions?.length) setCqQuestions(ex.cqQuestions);
-                              }}
-                              className="rounded border border-[#CBD5E1] p-1.5 hover:bg-[#F1F5F9]"
-                              title="Edit Exam"
-                            >
-                              <Pencil className="h-3.5 w-3.5" />
-                            </button>
-                            {!ex.pendingDelete && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  handleRequestDelete('exam', ex.id, ex.title)
-                                }
-                                className="rounded border border-red-200 p-1.5 text-red-700 hover:bg-red-50"
-                                title="Request Delete"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
-                            )}
-                          </div>
-                        )}
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </div>
+              );
+            })()}
           </div>
         ) : (
           /* BATCH / CLASS NOTICES */
