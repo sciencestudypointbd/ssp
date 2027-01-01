@@ -50,12 +50,14 @@ import {
   PrintableScholarshipCertificate,
   UnifiedScholarshipCertificateData,
 } from './AdminPrintViews';
+import { OfficialNoticeModal } from './OfficialNoticeDocument';
 
 interface AdminCoursesTabProps {
   remoteCourses: CourseItem[];
   hiddenCourseIds: string[];
   admissions: AdmissionRecord[];
   signatureUrl?: string;
+  officialSignatureUrl?: string;
   coordinatorSignatureUrl?: string;
   directorSignatureUrl?: string;
   onRefresh: () => Promise<void>;
@@ -81,6 +83,7 @@ export function AdminCoursesTab({
   hiddenCourseIds,
   admissions,
   signatureUrl,
+  officialSignatureUrl,
   coordinatorSignatureUrl,
   directorSignatureUrl,
   onRefresh,
@@ -128,6 +131,7 @@ export function AdminCoursesTab({
   const [noticePinned, setNoticePinned] = useState(false);
   const [savingNotice, setSavingNotice] = useState(false);
   const [confirmDeleteNoticeId, setConfirmDeleteNoticeId] = useState<string | null>(null);
+  const [selectedNoticeView, setSelectedNoticeView] = useState<CourseNoticeItem | null>(null);
 
   const defaultCourseIds = useMemo(() => {
     const ids = new Set<string>();
@@ -1223,8 +1227,15 @@ export function AdminCoursesTab({
             ) : (
               <ul className="divide-y divide-[#E2E6EC]">
                 {batchNotices.map((n) => (
-                  <li key={n.id} className="p-4 sm:p-5 flex items-start justify-between gap-3">
-                    <div className="min-w-0 space-y-1">
+                  <li
+                    key={n.id}
+                    className="p-4 flex items-center justify-between gap-3 hover:bg-[#FAF8F3] transition-colors"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setSelectedNoticeView(n)}
+                      className="min-w-0 flex-1 text-left space-y-1 group"
+                    >
                       <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
                         {n.pinned && (
                           <span className="rounded bg-[#FDF6E7] border border-[#C59B27]/50 px-1.5 py-0.5 text-[10px] font-bold text-[#A66E12]">
@@ -1236,31 +1247,33 @@ export function AdminCoursesTab({
                         </span>
                         <span className="text-[#64748B] font-mono-num">{n.date}</span>
                       </div>
-                      <h3 className="font-bn text-sm sm:text-base font-semibold text-[#0B192C]">
+                      <h3 className="font-bn text-sm sm:text-base font-semibold text-[#0B192C] group-hover:text-[#A66E12] transition-colors">
                         {n.title}
                       </h3>
-                      <p className="font-bn text-xs text-[#475569] whitespace-pre-line leading-relaxed">
-                        {n.contentBn}
-                      </p>
-                    </div>
+                    </button>
                     <div className="flex items-center gap-1.5 shrink-0">
                       <button
                         type="button"
-                        onClick={() => {
+                        title="Edit Batch Notice"
+                        onClick={(e) => {
+                          e.stopPropagation();
                           setNoticeEditingId(n.id);
                           setNoticeCourseId(n.courseId);
                           setNoticeTitle(n.title);
                           setNoticeBody(n.contentBn);
                           setNoticePinned(Boolean(n.pinned));
                         }}
-                        className="rounded-md border border-[#CBD5E1] p-1.5 hover:bg-[#F1F5F9]"
+                        className="rounded-md border border-[#CBD5E1] bg-white p-1.5 hover:bg-[#F1F5F9]"
                       >
                         <Pencil className="h-3.5 w-3.5" />
                       </button>
                       {confirmDeleteNoticeId === n.id ? (
                         <button
                           type="button"
-                          onClick={() => handleDeleteNotice(n.id)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleDeleteNotice(n.id);
+                          }}
                           className="rounded-md bg-red-700 px-2.5 py-1 text-xs font-medium text-white"
                         >
                           Confirm
@@ -1268,8 +1281,12 @@ export function AdminCoursesTab({
                       ) : (
                         <button
                           type="button"
-                          onClick={() => setConfirmDeleteNoticeId(n.id)}
-                          className="rounded-md border border-[#E2E6EC] p-1.5 text-[#64748B] hover:bg-red-50 hover:text-red-700"
+                          title="Delete Batch Notice"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setConfirmDeleteNoticeId(n.id);
+                          }}
+                          className="rounded-md border border-[#E2E6EC] bg-white p-1.5 text-[#64748B] hover:bg-red-50 hover:text-red-700"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
@@ -1867,6 +1884,17 @@ export function AdminCoursesTab({
           coordinatorSignatureUrl={coordinatorSignatureUrl}
           directorSignatureUrl={directorSignatureUrl}
           onClose={() => setCertPreview(null)}
+        />
+      )}
+
+      {selectedNoticeView && (
+        <OfficialNoticeModal
+          heading={selectedNoticeView.title}
+          date={selectedNoticeView.date}
+          body={selectedNoticeView.contentBn}
+          pinned={selectedNoticeView.pinned}
+          officialSignatureUrl={officialSignatureUrl}
+          onClose={() => setSelectedNoticeView(null)}
         />
       )}
     </div>
