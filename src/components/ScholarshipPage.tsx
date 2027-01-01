@@ -195,7 +195,7 @@ export function ScholarshipPage() {
     ]);
     setFeeConfig(cfg);
     setNotices(nList);
-    setSignatureUrl(siteCfg.adminSignatureBase64 || '');
+    setSignatureUrl(siteCfg.controllerSignatureBase64 || '');
     setSettings(setCfg);
     setWinners(winList);
   }, []);
@@ -1518,6 +1518,14 @@ export function ScholarshipPage() {
                     {winnerDetail.scholarshipType}
                   </strong>
                 </div>
+                {winnerDetail.certificateId && (
+                  <div className="flex justify-between">
+                    <span className="text-[#64748B]">Certificate ID</span>
+                    <strong className="font-mono-num text-[#0B192C]">
+                      {winnerDetail.certificateId}
+                    </strong>
+                  </div>
+                )}
               </div>
               <button
                 type="button"
@@ -1636,6 +1644,12 @@ export function ScholarshipPage() {
                         </p>
                         <p className="pt-1 text-xs text-emerald-800">
                           Roll: <strong className="font-mono-num">{resultWinner.rollNo}</strong> · Class {resultWinner.studentClass}
+                          {resultWinner.certificateId ? (
+                            <>
+                              {' '}· Certificate ID:{' '}
+                              <strong className="font-mono-num">{resultWinner.certificateId}</strong>
+                            </>
+                          ) : null}
                         </p>
                       </div>
                     ) : (
