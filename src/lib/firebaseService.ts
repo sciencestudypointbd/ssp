@@ -709,6 +709,10 @@ export async function saveNoteInFirestore(
     hasPdf,
     isPaid,
     price,
+    published: item.published !== false,
+    ...(item.createdByMentorId ? { createdByMentorId: item.createdByMentorId } : {}),
+    ...(item.createdByMentorName ? { createdByMentorName: item.createdByMentorName } : {}),
+    ...(item.pendingDelete !== undefined ? { pendingDelete: item.pendingDelete } : {}),
     createdAtMs: item.createdAtMs || Date.now(),
     updatedAt: serverTimestamp(),
   };
@@ -733,6 +737,7 @@ export async function saveNoteInFirestore(
         pdfUrl: cleanPdfData ? '' : cleanPdfUrl,
         pdfData: cleanPdfData,
         pdfName: cleanPdfName,
+        ...(item.createdByMentorId ? { updatedByMentorId: item.createdByMentorId } : {}),
         updatedAtMs: Date.now(),
       });
     } else if (!isPaid) {
@@ -792,6 +797,8 @@ export async function saveCourseInFirestore(
   const payload: Omit<CourseItem, 'id'> & { updatedAt: ReturnType<typeof serverTimestamp> } = {
     programId: item.programId,
     programTitle: item.programTitle.trim(),
+    ...(item.subject !== undefined ? { subject: item.subject.trim() } : {}),
+    ...(item.batchName !== undefined ? { batchName: item.batchName.trim() } : {}),
     title: item.title.trim(),
     bnTitle: (item.bnTitle || item.title).trim(),
     code: item.code.trim(),
@@ -802,6 +809,13 @@ export async function saveCourseInFirestore(
       : [],
     focus: item.focus.trim(),
     medium: item.medium.trim() || 'Bangla & English',
+    isPaid: Boolean(item.isPaid),
+    price: item.isPaid ? Math.max(0, Number(item.price || 0)) : 0,
+    pinned: Boolean(item.pinned),
+    published: item.published !== false,
+    ...(item.createdByMentorId ? { createdByMentorId: item.createdByMentorId } : {}),
+    ...(item.createdByMentorName ? { createdByMentorName: item.createdByMentorName } : {}),
+    ...(item.pendingDelete !== undefined ? { pendingDelete: item.pendingDelete } : {}),
     updatedAt: serverTimestamp(),
   };
 
