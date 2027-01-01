@@ -44,9 +44,11 @@ import {
 import { auth, db, formatFirestoreError, OperationType } from './firebase';
 import {
   exportRowsToCsv,
+  fetchSiteConfigFromFirestore,
   isSafeHttpUrl,
   isSafePdfDataUrl,
   normalizePhone,
+  updateSiteConfigInFirestore,
   verifyRegistrationFromFirestore,
 } from './firebaseService';
 
@@ -942,14 +944,20 @@ export async function fetchExamCategoriesWithDefaults(): Promise<ExamCategory[]>
       orderBy('createdAtMs', 'asc'),
       limit(100)
     );
-    const snap = await getDocs(q);
+    const [snap, siteCfg] = await Promise.all([
+      getDocs(q),
+      fetchSiteConfigFromFirestore(),
+    ]);
     const remote = snap.docs.map((d) => ({
       ...(d.data() as Omit<ExamCategory, 'id'>),
       id: d.id,
     }));
     const remoteIds = new Set(remote.map((c) => c.id));
+    const hiddenIds = new Set(siteCfg.hiddenExamCategoryIds || []);
     return [
-      ...DEFAULT_EXAM_CATEGORIES.filter((d) => !remoteIds.has(d.id)),
+      ...DEFAULT_EXAM_CATEGORIES.filter(
+        (d) => !remoteIds.has(d.id) && !hiddenIds.has(d.id)
+      ),
       ...remote,
     ];
   } catch {
@@ -995,6 +1003,19 @@ export async function saveExamCategory(
 
 export async function deleteExamCategory(catId: string): Promise<void> {
   try {
+    const isDefault = DEFAULT_EXAM_CATEGORIES.some((d) => d.id === catId);
+    if (isDefault) {
+      const siteCfg = await fetchSiteConfigFromFirestore();
+      const hidden = new Set(siteCfg.hiddenExamCategoryIds || []);
+      hidden.add(catId);
+      await updateSiteConfigInFirestore({
+        hiddenExamCategoryIds: Array.from(hidden),
+      });
+      await deleteDoc(doc(db, PLATFORM_COLLECTIONS.examCategories, catId)).catch(
+        () => {}
+      );
+      return;
+    }
     await deleteDoc(doc(db, PLATFORM_COLLECTIONS.examCategories, catId));
   } catch (err) {
     throw new Error(
