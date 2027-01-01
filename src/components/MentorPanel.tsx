@@ -23,10 +23,8 @@ import {
 } from 'lucide-react';
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  AcademicClass,
   CourseItem,
   CourseNoticeItem,
-  EXAM_CLASSES,
   ExamCategory,
   ExamItem,
   ExamType,
@@ -39,6 +37,7 @@ import {
   ProgramGroup,
   SITE_INFO,
 } from '../data/siteData';
+import { DEFAULT_DEMO_EXAM } from '../data/examDefaults';
 import {
   mergeCoursesWithDefaults,
   mergeNotesWithDefaults,
@@ -215,12 +214,11 @@ export function MentorPanel({
   const [editingExamId, setEditingExamId] = useState<string | null>(null);
   const [examTitle, setExamTitle] = useState('');
   const [examBnTitle, setExamBnTitle] = useState('');
-  const [examClass, setExamClass] = useState<AcademicClass>('HSC');
   const [examType, setExamType] = useState<ExamType>('MCQ');
   const [examCategoryId, setExamCategoryId] = useState('');
-  const [examDuration, setExamDuration] = useState(20);
+  const [examDuration, setExamDuration] = useState('20');
   const [examIsPaid, setExamIsPaid] = useState(false);
-  const [examPrice, setExamPrice] = useState(0);
+  const [examPrice, setExamPrice] = useState('0');
   const [mcqQuestions, setMcqQuestions] = useState<McqQuestion[]>([
     {
       id: `q-${Date.now()}`,
@@ -228,6 +226,7 @@ export function MentorPanel({
       options: ['', '', '', ''],
       correctIndex: 0,
       marks: 1,
+      explanation: '',
     },
   ]);
   const [cqQuestions, setCqQuestions] = useState<CqQuestion[]>([
@@ -330,11 +329,11 @@ export function MentorPanel({
     setEditingExamId(null);
     setExamTitle('');
     setExamBnTitle('');
-    setExamClass('HSC');
+    setExamCategoryId(categories[0]?.id || 'cat-demo-free');
     setExamType('MCQ');
-    setExamDuration(20);
+    setExamDuration('20');
     setExamIsPaid(false);
-    setExamPrice(0);
+    setExamPrice('0');
     setMcqQuestions([
       {
         id: `q-${Date.now()}`,
@@ -342,6 +341,7 @@ export function MentorPanel({
         options: ['', '', '', ''],
         correctIndex: 0,
         marks: 1,
+        explanation: '',
       },
     ]);
     setCqQuestions([
@@ -350,8 +350,30 @@ export function MentorPanel({
         prompt: '',
         subQuestions: '',
         marks: 10,
+        answerMode: 'both',
       },
     ]);
+  };
+
+  const handleLoadDemoIntoForm = () => {
+    setEditingExamId(null);
+    setExamTitle(DEFAULT_DEMO_EXAM.title);
+    setExamBnTitle(DEFAULT_DEMO_EXAM.bnTitle);
+    const matchingCat = categories.find((c) => c.id === DEFAULT_DEMO_EXAM.categoryId);
+    setExamCategoryId(matchingCat?.id || categories[0]?.id || DEFAULT_DEMO_EXAM.categoryId);
+    setExamType('MCQ');
+    setExamDuration(String(DEFAULT_DEMO_EXAM.durationMinutes));
+    setExamIsPaid(false);
+    setExamPrice('0');
+    if (DEFAULT_DEMO_EXAM.mcqQuestions?.length) {
+      setMcqQuestions(
+        DEFAULT_DEMO_EXAM.mcqQuestions.map((q, idx) => ({
+          ...q,
+          id: `q-demo-${Date.now()}-${idx}`,
+        }))
+      );
+    }
+    flash('success', '২০ মার্কের ২০টি MCQ ডেমো প্রশ্ন ফর্মে লোড করা হয়েছে।');
   };
 
   const submitMentorExam = async (publishNow: boolean) => {
@@ -391,13 +413,17 @@ export function MentorPanel({
           : cqQuestions
         : [];
 
-    const cat = categories.find((c) => c.id === examCategoryId);
+    const selectedCat =
+      categories.find((c) => c.id === examCategoryId) || categories[0];
     const totalMarks =
       examType === 'MCQ'
-        ? Math.max(1, mcqsToSave.reduce((sum, q) => sum + (Number(q.marks) || 1), 0))
-        : Math.max(1, cqsToSave.reduce((sum, q) => sum + (Number(q.marks) || 10), 0));
+        ? Math.max(1, mcqsToSave.reduce((sum, q) => sum + Number(q.marks || 1), 0))
+        : Math.max(1, cqsToSave.reduce((sum, q) => sum + Number(q.marks || 10), 0));
 
     const existingExam = editingExamId ? exams.find((item) => item.id === editingExamId) : undefined;
+    const effectivePaidPrice = examIsPaid
+      ? Math.max(0, Number(examPrice || selectedCat?.price || 0))
+      : 0;
 
     setSavingExam(publishNow ? 'publish' : 'save');
     try {
@@ -405,14 +431,14 @@ export function MentorPanel({
         {
           title: examTitle.trim(),
           bnTitle: examBnTitle.trim() || examTitle.trim(),
-          categoryId: examCategoryId || 'general',
-          categoryName: cat?.name || mentor.subject,
-          studentClass: examClass,
-          subject: mentor.subject,
+          categoryId: selectedCat?.id || examCategoryId,
+          categoryName: selectedCat?.name || 'General',
+          studentClass: selectedCat?.studentClass || 'All',
+          subject: selectedCat?.subject || mentor.subject,
           type: examType,
           isPaid: examIsPaid,
-          price: examIsPaid ? Number(examPrice) || 0 : 0,
-          durationMinutes: Number(examDuration) || 20,
+          price: examIsPaid ? (effectivePaidPrice > 0 ? effectivePaidPrice : 150) : 0,
+          durationMinutes: Number(examDuration || 20),
           totalMarks,
           published: publishNow,
           mcqQuestions: mcqsToSave,
@@ -715,115 +741,150 @@ export function MentorPanel({
             Loading your {mentor.subject} items...
           </div>
         ) : tab === 'exams' ? (
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
-            {/* Exam Creator */}
+          <div className="grid grid-cols-1 gap-6 xl:grid-cols-12 items-start">
+            {/* Exam Creator (matches Admin Panel layout & controls) */}
             <form
               onSubmit={handleExamSubmit}
-              className="lg:col-span-6 rounded-xl border border-[#E2E6EC] bg-white p-6 space-y-4"
+              className="xl:col-span-7 rounded-xl border border-[#E2E6EC] bg-white p-6 space-y-4"
             >
-              <div className="flex items-center justify-between border-b border-[#E2E6EC] pb-3">
-                <div>
-                  <h2 className="font-display text-xl font-semibold text-[#0B1220]">
-                    {editingExamId ? 'Edit Exam' : `Create ${mentor.subject} Exam`}
-                  </h2>
-                  <p className="font-bn text-[11px] text-[#64748B]">
-                    আপনার নির্ধারিত বিষয়: <strong>{mentor.subject}</strong> · যেকোনো ক্লাসের প্রশ্ন তৈরি ও এডিট করতে পারবেন।
-                  </p>
-                </div>
-                {editingExamId && (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="font-display text-xl font-semibold text-[#0B1220]">
+                  {editingExamId ? 'Edit Exam' : 'Create New Exam (MCQ / CQ)'}
+                </h2>
+                <div className="flex gap-2">
+                  {editingExamId && (
+                    <button
+                      type="button"
+                      onClick={resetExamForm}
+                      className="text-xs text-[#64748B] hover:text-[#0B1220]"
+                    >
+                      Cancel Edit
+                    </button>
+                  )}
                   <button
                     type="button"
-                    onClick={resetExamForm}
-                    className="text-xs text-[#64748B] hover:text-[#0B1220]"
+                    onClick={handleLoadDemoIntoForm}
+                    className="rounded border border-[#D99A26]/60 bg-[#FDF6E7] px-2.5 py-1 text-[11px] font-semibold text-[#92600A] hover:bg-[#FBEAC6]"
                   >
-                    Cancel
+                    Sync 20-MCQ Demo
                   </button>
-                )}
+                </div>
               </div>
 
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <input
-                  type="text"
-                  required
-                  value={examTitle}
-                  onChange={(e) => setExamTitle(e.target.value)}
-                  placeholder="Exam Title (e.g. Vector Model Test)"
-                  className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 text-sm"
-                />
-                <input
-                  type="text"
-                  value={examBnTitle}
-                  onChange={(e) => setExamBnTitle(e.target.value)}
-                  placeholder="বাংলা শিরোনাম (ঐচ্ছিক)"
-                  className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 font-bn text-sm"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[#0B1220]">
+                    Exam Title *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={examTitle}
+                    onChange={(e) => setExamTitle(e.target.value)}
+                    placeholder="e.g. SSC Physics Chapter 2 Test"
+                    className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[#0B1220]">
+                    Bangla Subtitle
+                  </label>
+                  <input
+                    type="text"
+                    value={examBnTitle}
+                    onChange={(e) => setExamBnTitle(e.target.value)}
+                    placeholder="গতি অধ্যায় মডেল টেস্ট"
+                    className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 font-bn text-sm"
+                  />
+                </div>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                <select
-                  value={examClass}
-                  onChange={(e) => setExamClass(e.target.value as AcademicClass)}
-                  className="rounded-md border border-[#CBD5E1] bg-white px-2.5 py-2 text-xs font-medium"
-                >
-                  {EXAM_CLASSES.map((cls) => (
-                    <option key={cls} value={cls}>
-                      {cls === 'All' ? 'All Classes' : cls}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  value={examType}
-                  onChange={(e) => setExamType(e.target.value as ExamType)}
-                  className="rounded-md border border-[#CBD5E1] bg-white px-2.5 py-2 text-xs font-medium"
-                >
-                  <option value="MCQ">MCQ</option>
-                  <option value="CQ">CQ</option>
-                </select>
-                <input
-                  type="number"
-                  min={1}
-                  value={examDuration}
-                  onChange={(e) => setExamDuration(Number(e.target.value) || 20)}
-                  placeholder="Mins"
-                  className="rounded-md border border-[#CBD5E1] px-2.5 py-2 text-xs"
-                />
-                <select
-                  value={examCategoryId}
-                  onChange={(e) => setExamCategoryId(e.target.value)}
-                  className="rounded-md border border-[#CBD5E1] bg-white px-2.5 py-2 text-xs"
-                >
-                  {categories.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="col-span-2">
+                  <label className="mb-1 block text-xs font-medium text-[#0B1220]">
+                    Category (Class &amp; Subject)
+                  </label>
+                  <select
+                    value={examCategoryId}
+                    onChange={(e) => {
+                      const id = e.target.value;
+                      setExamCategoryId(id);
+                      const cat = categories.find((c) => c.id === id);
+                      if (cat) {
+                        setExamIsPaid(cat.isPaid);
+                        setExamPrice(String(cat.price || 0));
+                      }
+                    }}
+                    className="w-full rounded-md border border-[#CBD5E1] bg-white px-3 py-2 text-sm"
+                  >
+                    {categories.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name} ({c.studentClass} · {c.isPaid ? `Paid ৳${c.price}` : 'Free'})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[#0B1220]">
+                    Type
+                  </label>
+                  <select
+                    value={examType}
+                    onChange={(e) => setExamType(e.target.value as ExamType)}
+                    className="w-full rounded-md border border-[#CBD5E1] bg-white px-3 py-2 text-sm"
+                  >
+                    <option value="MCQ">MCQ</option>
+                    <option value="CQ">CQ (Written)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[#0B1220]">
+                    Time (min)
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={examDuration}
+                    onChange={(e) => setExamDuration(e.target.value)}
+                    className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 font-mono-num text-sm"
+                  />
+                </div>
               </div>
 
               <div className="flex flex-wrap items-center gap-4 text-xs">
-                <label className="inline-flex items-center gap-1.5 font-medium">
+                <label className="inline-flex items-center gap-2 font-medium">
                   <input
                     type="checkbox"
                     checked={examIsPaid}
-                    onChange={(e) => setExamIsPaid(e.target.checked)}
-                    className="h-4 w-4 accent-[#0B1220]"
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setExamIsPaid(checked);
+                      if (checked && Number(examPrice || 0) <= 0) {
+                        const selectedCat = categories.find((c) => c.id === examCategoryId);
+                        setExamPrice(String(selectedCat?.price || 150));
+                      }
+                    }}
                   />
-                  Paid Exam
+                  Paid Exam (requires Subject purchase + Admission Roll)
                 </label>
                 {examIsPaid && (
-                  <input
-                    type="number"
-                    min={0}
-                    value={examPrice}
-                    onChange={(e) => setExamPrice(Number(e.target.value) || 0)}
-                    placeholder="Price ৳"
-                    className="w-28 rounded-md border border-[#CBD5E1] px-2.5 py-1 text-xs"
-                  />
+                  <label className="inline-flex items-center gap-1.5 font-medium text-[#475569]">
+                    Price (৳):
+                    <input
+                      type="number"
+                      min={1}
+                      value={examPrice}
+                      onChange={(e) => setExamPrice(e.target.value)}
+                      placeholder="150"
+                      className="w-24 rounded border border-[#CBD5E1] px-2.5 py-1 font-mono-num text-xs text-[#0B1220]"
+                    />
+                  </label>
                 )}
               </div>
 
+              {/* Dynamic Question Builder */}
               {examType === 'MCQ' ? (
-                <div className="space-y-3 border-t border-[#E2E6EC] pt-3">
+                <div className="space-y-3 border-t border-[#E2E6EC] pt-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="text-xs font-semibold uppercase tracking-wide text-[#475569]">
                       MCQ Questions ({mcqQuestions.length})
@@ -857,23 +918,24 @@ export function MentorPanel({
                       </button>
                     </div>
                   </div>
+
                   <div className="space-y-3 max-h-[460px] overflow-y-auto pr-1">
                     {mcqQuestions.map((q, idx) => (
                       <div
                         key={q.id}
-                        className="rounded-lg border border-[#E2E6EC] bg-[#F8F9FB] p-3 space-y-2"
+                        className="rounded-lg border border-[#E2E6EC] bg-[#F8F9FB] p-3.5 space-y-2.5"
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className="font-mono-num text-[11px] font-bold text-[#A66E12]">
+                          <span className="font-mono-num text-xs font-bold text-[#A66E12]">
                             Q{idx + 1}
                           </span>
                           {mcqQuestions.length > 1 && (
                             <button
                               type="button"
                               onClick={() =>
-                                setMcqQuestions((prev) => prev.filter((_, i) => i !== idx))
+                                setMcqQuestions((prev) => prev.filter((item) => item.id !== q.id))
                               }
-                              className="text-red-600 text-[11px] hover:underline"
+                              className="text-red-700 hover:underline text-[11px]"
                             >
                               Remove
                             </button>
@@ -881,28 +943,27 @@ export function MentorPanel({
                         </div>
                         <input
                           type="text"
-                          required
                           value={q.question}
                           onChange={(e) =>
                             setMcqQuestions((prev) =>
-                              prev.map((item, i) =>
-                                i === idx ? { ...item, question: e.target.value } : item
+                              prev.map((item) =>
+                                item.id === q.id ? { ...item, question: e.target.value } : item
                               )
                             )
                           }
                           placeholder="প্রশ্ন লিখুন..."
-                          className="w-full rounded border border-[#CBD5E1] bg-white px-2.5 py-1.5 font-bn text-xs"
+                          className="w-full rounded-md border border-[#CBD5E1] bg-white px-3 py-1.5 font-bn text-sm"
                         />
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                           {q.options.map((opt, oi) => {
                             const isCorrect = q.correctIndex === oi;
                             return (
                               <div
-                                key={oi}
-                                className={`flex items-center gap-1.5 rounded-md border px-2 py-1.5 text-xs transition-colors ${
+                                key={`${q.id}-opt-${oi}`}
+                                className={`flex items-center gap-2 rounded-md border px-2.5 py-2 text-xs transition-colors ${
                                   isCorrect
                                     ? 'border-emerald-500 bg-emerald-50/80 ring-1 ring-emerald-500/30'
-                                    : 'border-[#CBD5E1] bg-white'
+                                    : 'bg-white border-[#CBD5E1]'
                                 }`}
                               >
                                 <input
@@ -912,24 +973,25 @@ export function MentorPanel({
                                   aria-label={`Set Option ${oi + 1} as correct answer`}
                                   onChange={() =>
                                     setMcqQuestions((prev) =>
-                                      prev.map((item, i) =>
-                                        i === idx ? { ...item, correctIndex: oi } : item
+                                      prev.map((item) =>
+                                        item.id === q.id
+                                          ? { ...item, correctIndex: oi }
+                                          : item
                                       )
                                     )
                                   }
-                                  className="accent-emerald-600 h-3.5 w-3.5 shrink-0 cursor-pointer"
+                                  className="accent-emerald-600 h-4 w-4 shrink-0 cursor-pointer"
                                 />
                                 <span className="font-mono-num text-[10px] font-bold text-[#64748B] shrink-0">
                                   {String.fromCharCode(65 + oi)}.
                                 </span>
                                 <input
                                   type="text"
-                                  required
                                   value={opt}
                                   onChange={(e) =>
                                     setMcqQuestions((prev) =>
-                                      prev.map((item, i) => {
-                                        if (i !== idx) return item;
+                                      prev.map((item) => {
+                                        if (item.id !== q.id) return item;
                                         const nextOpts = [...item.options] as [
                                           string,
                                           string,
@@ -942,10 +1004,10 @@ export function MentorPanel({
                                     )
                                   }
                                   placeholder={`Option ${oi + 1}`}
-                                  className="w-full bg-transparent font-bn text-xs focus:outline-none"
+                                  className="w-full bg-transparent font-bn focus:outline-none"
                                 />
                                 {isCorrect && (
-                                  <span className="shrink-0 rounded bg-emerald-600 px-1.5 py-0.5 text-[9.5px] font-semibold text-white">
+                                  <span className="shrink-0 rounded bg-emerald-600 px-1.5 py-0.5 text-[10px] font-semibold text-white">
                                     সঠিক
                                   </span>
                                 )}
@@ -959,8 +1021,10 @@ export function MentorPanel({
                             value={q.explanation || ''}
                             onChange={(e) =>
                               setMcqQuestions((prev) =>
-                                prev.map((item, i) =>
-                                  i === idx ? { ...item, explanation: e.target.value } : item
+                                prev.map((item) =>
+                                  item.id === q.id
+                                    ? { ...item, explanation: e.target.value }
+                                    : item
                                 )
                               )
                             }
@@ -973,8 +1037,8 @@ export function MentorPanel({
                             value={q.marks}
                             onChange={(e) =>
                               setMcqQuestions((prev) =>
-                                prev.map((item, i) =>
-                                  i === idx
+                                prev.map((item) =>
+                                  item.id === q.id
                                     ? { ...item, marks: Number(e.target.value || 1) }
                                     : item
                                 )
@@ -989,23 +1053,46 @@ export function MentorPanel({
                   </div>
                 </div>
               ) : (
-                <div className="space-y-3">
-                  {cqQuestions.map((q, idx) => (
-                    <div
-                      key={q.id}
-                      className="rounded-lg border border-[#E2E6EC] bg-[#F8F9FB] p-3 space-y-2"
+                <div className="space-y-3 border-t border-[#E2E6EC] pt-4">
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-[#475569]">
+                      CQ Questions ({cqQuestions.length})
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCqQuestions((prev) => [
+                          ...prev,
+                          {
+                            id: `cq-${Date.now()}-${prev.length}`,
+                            prompt: '',
+                            subQuestions: '',
+                            marks: 10,
+                            answerMode: 'both',
+                          },
+                        ])
+                      }
+                      className="inline-flex items-center gap-1 rounded border border-[#CBD5E1] bg-[#F8F9FB] px-2.5 py-1 text-xs font-semibold hover:bg-[#F1F5F9]"
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[11px] font-bold text-[#0B1220]">
-                          CQ {idx + 1}
+                      <Plus className="h-3.5 w-3.5" /> Add CQ
+                    </button>
+                  </div>
+                  {cqQuestions.map((cq, ci) => (
+                    <div
+                      key={cq.id}
+                      className="rounded-lg border border-[#E2E6EC] bg-[#F8F9FB] p-3.5 space-y-2"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="font-mono-num text-xs font-bold text-[#A66E12]">
+                          CQ #{ci + 1}
                         </span>
                         {cqQuestions.length > 1 && (
                           <button
                             type="button"
                             onClick={() =>
-                              setCqQuestions((prev) => prev.filter((_, i) => i !== idx))
+                              setCqQuestions((prev) => prev.filter((item) => item.id !== cq.id))
                             }
-                            className="text-red-600 text-[11px]"
+                            className="text-red-700 text-[11px]"
                           >
                             Remove
                           </button>
@@ -1013,62 +1100,63 @@ export function MentorPanel({
                       </div>
                       <textarea
                         rows={2}
-                        required
-                        value={q.prompt}
+                        value={cq.prompt}
                         onChange={(e) =>
                           setCqQuestions((prev) =>
-                            prev.map((item, i) =>
-                              i === idx ? { ...item, prompt: e.target.value } : item
+                            prev.map((item) =>
+                              item.id === cq.id ? { ...item, prompt: e.target.value } : item
                             )
                           )
                         }
                         placeholder="উদ্দীপক / মূল প্রশ্ন লিখুন..."
-                        className="w-full rounded border border-[#CBD5E1] bg-white px-2.5 py-1.5 font-bn text-xs"
+                        className="w-full rounded border border-[#CBD5E1] bg-white px-3 py-1.5 font-bn text-sm"
                       />
                       <textarea
                         rows={2}
-                        value={q.subQuestions || ''}
+                        value={cq.subQuestions || ''}
                         onChange={(e) =>
                           setCqQuestions((prev) =>
-                            prev.map((item, i) =>
-                              i === idx ? { ...item, subQuestions: e.target.value } : item
+                            prev.map((item) =>
+                              item.id === cq.id
+                                ? { ...item, subQuestions: e.target.value }
+                                : item
                             )
                           )
                         }
                         placeholder="ক) ... খ) ... গ) ... ঘ) ..."
-                        className="w-full rounded border border-[#CBD5E1] bg-white px-2.5 py-1.5 font-bn text-xs"
+                        className="w-full rounded border border-[#CBD5E1] bg-white px-3 py-1.5 font-bn text-xs"
                       />
-                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end pt-0.5">
-                        <div className="sm:col-span-4 space-y-0.5">
+                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end pt-1">
+                        <div className="sm:col-span-4 space-y-1">
                           <label className="block text-[10px] font-semibold uppercase tracking-wide text-[#64748B]">
                             Marks
                           </label>
                           <input
                             type="number"
                             min={1}
-                            value={q.marks}
+                            value={cq.marks}
                             onChange={(e) =>
                               setCqQuestions((prev) =>
-                                prev.map((item, i) =>
-                                  i === idx
+                                prev.map((item) =>
+                                  item.id === cq.id
                                     ? { ...item, marks: Number(e.target.value || 10) }
                                     : item
                                 )
                               )
                             }
-                            className="w-full rounded border border-[#CBD5E1] bg-white px-2.5 py-1 font-mono-num text-xs"
+                            className="w-full rounded border border-[#CBD5E1] bg-white px-2.5 py-1.5 font-mono-num text-xs"
                           />
                         </div>
-                        <div className="sm:col-span-8 space-y-0.5">
-                          <label className="block text-[10px] font-semibold text-[#64748B] font-bn">
+                        <div className="sm:col-span-8 space-y-1">
+                          <label className="block text-[10px] font-semibold uppercase tracking-wide text-[#64748B] font-bn">
                             উত্তর দেওয়ার ধরন (Answer Mode)
                           </label>
                           <select
-                            value={q.answerMode || 'both'}
+                            value={cq.answerMode || 'both'}
                             onChange={(e) =>
                               setCqQuestions((prev) =>
-                                prev.map((item, i) =>
-                                  i === idx
+                                prev.map((item) =>
+                                  item.id === cq.id
                                     ? {
                                         ...item,
                                         answerMode: e.target.value as 'both' | 'text' | 'photo',
@@ -1077,7 +1165,7 @@ export function MentorPanel({
                                 )
                               )
                             }
-                            className="w-full rounded border border-[#CBD5E1] bg-white px-2.5 py-1 font-bn text-xs text-[#0B1220]"
+                            className="w-full rounded border border-[#CBD5E1] bg-white px-2.5 py-1.5 font-bn text-xs text-[#0B1220]"
                           >
                             <option value="both">উভয় (লিখে অথবা ছবি আপলোড)</option>
                             <option value="photo">শুধু খাতায় লিখে ছবি আপলোড</option>
@@ -1087,25 +1175,6 @@ export function MentorPanel({
                       </div>
                     </div>
                   ))}
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setCqQuestions((prev) => [
-                        ...prev,
-                        {
-                          id: `cq-${Date.now()}-${prev.length}`,
-                          prompt: '',
-                          subQuestions: '',
-                          marks: 10,
-                          answerMode: 'both',
-                        },
-                      ])
-                    }
-                    className="inline-flex items-center gap-1 rounded-md border border-[#CBD5E1] px-3 py-1.5 text-xs font-semibold"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    Add CQ Question
-                  </button>
                 </div>
               )}
 
@@ -1144,7 +1213,7 @@ export function MentorPanel({
               const publishedExams = exams.filter((ex) => ex.published !== false);
               const shownExams = examListTab === 'saved' ? savedExams : publishedExams;
               return (
-                <div className="lg:col-span-6 rounded-xl border border-[#E2E6EC] bg-white overflow-hidden">
+                <div className="xl:col-span-5 rounded-xl border border-[#E2E6EC] bg-white overflow-hidden">
                   <div className="grid grid-cols-2 border-b border-[#E2E6EC] bg-[#F8F9FB]">
                     <button
                       type="button"
@@ -1249,14 +1318,14 @@ export function MentorPanel({
                                     setEditingExamId(ex.id);
                                     setExamTitle(ex.title);
                                     setExamBnTitle(ex.bnTitle || '');
-                                    setExamClass(ex.studentClass);
-                                    setExamType(ex.type);
                                     setExamCategoryId(ex.categoryId);
-                                    setExamDuration(ex.durationMinutes);
+                                    setExamType(ex.type);
+                                    setExamDuration(String(ex.durationMinutes));
                                     setExamIsPaid(ex.isPaid);
-                                    setExamPrice(ex.price);
+                                    setExamPrice(String(ex.price || 0));
                                     if (ex.mcqQuestions?.length) setMcqQuestions(ex.mcqQuestions);
                                     if (ex.cqQuestions?.length) setCqQuestions(ex.cqQuestions);
+                                    window.scrollTo({ top: 0, behavior: 'smooth' });
                                   }}
                                   className="rounded border border-[#CBD5E1] p-1.5 hover:bg-[#F1F5F9]"
                                   title="Edit Exam"
