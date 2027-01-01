@@ -235,10 +235,17 @@ export function CourseDetailModal({
           ) : (
             <button
               type="button"
-              onClick={() => onEnroll(course.programId, course.title)}
-              className="inline-flex items-center gap-2 rounded-md bg-[#0B1220] px-5 py-2 text-sm font-medium text-white hover:bg-[#1E293B] transition-colors"
+              onClick={() => {
+                onClose();
+                if (onOpenPortal) {
+                  onOpenPortal();
+                } else {
+                  onEnroll(course.programId, course.title);
+                }
+              }}
+              className="font-bn inline-flex items-center gap-2 rounded-md bg-[#0B1220] px-5 py-2 text-sm font-medium text-white hover:bg-[#1E293B] transition-colors"
             >
-              Register for {course.title}
+              কিনতে লগইন করুন
               <ArrowRight className="h-4 w-4" />
             </button>
           )}
