@@ -24,13 +24,17 @@ import { FormEvent, useMemo, useState } from 'react';
 import { DEFAULT_DEMO_EXAM } from '../data/examDefaults';
 import { McqHtmlImportModal } from './McqHtmlImportModal';
 import {
+  AcademicClass,
   CqQuestion,
+  EXAM_CLASSES,
   ExamCategory,
   ExamItem,
   ExamSubmission,
   ExamType,
   McqQuestion,
   PaymentRequest,
+  SUBJECT_LABEL_BN,
+  SUBJECTS_BY_EXAM_CLASS,
   UserProfile,
 } from '../data/siteData';
 import {
@@ -395,6 +399,7 @@ export function AdminExamsTab({
   const [subTab, setSubTab] = useState<'exams' | 'categories' | 'results'>('exams');
   const [examListTab, setExamListTab] = useState<'published' | 'saved'>('published');
   const [resultFilter, setResultFilter] = useState<'free' | 'paid'>('free');
+  const [resultClassFilter, setResultClassFilter] = useState<string>('All');
   const [resultSubjectFilter, setResultSubjectFilter] = useState<string>('All');
 
   // Category Form State
@@ -402,12 +407,17 @@ export function AdminExamsTab({
   const [confirmDeleteCatId, setConfirmDeleteCatId] = useState<string | null>(null);
   const [catName, setCatName] = useState('');
   const [catBnName, setCatBnName] = useState('');
-  const [catClass, setCatClass] = useState<'SSC' | 'HSC' | 'All'>('SSC');
+  const [catClass, setCatClass] = useState<AcademicClass>('SSC');
   const [catSubject, setCatSubject] = useState('Physics');
+  const [catCustomSubject, setCatCustomSubject] = useState(false);
   const [catIsPaid, setCatIsPaid] = useState(true);
   const [catPrice, setCatPrice] = useState('150');
   const [catDesc, setCatDesc] = useState('');
   const [savingCat, setSavingCat] = useState(false);
+
+  // Category List Filters
+  const [catFilterClass, setCatFilterClass] = useState<string>('All');
+  const [catFilterSubject, setCatFilterSubject] = useState<string>('All');
 
   // Exam Form State
   const [editingExamId, setEditingExamId] = useState<string | null>(null);
@@ -487,17 +497,20 @@ export function AdminExamsTab({
     setCatBnName('');
     setCatClass('SSC');
     setCatSubject('Physics');
+    setCatCustomSubject(false);
     setCatIsPaid(true);
     setCatPrice('150');
     setCatDesc('');
   };
 
   const handleEditCategory = (cat: ExamCategory) => {
+    const classSubjects = SUBJECTS_BY_EXAM_CLASS[cat.studentClass] || SUBJECTS_BY_EXAM_CLASS.All;
     setEditingCatId(cat.id);
     setCatName(cat.name);
     setCatBnName(cat.bnName || '');
     setCatClass(cat.studentClass);
     setCatSubject(cat.subject);
+    setCatCustomSubject(!classSubjects.includes(cat.subject));
     setCatIsPaid(Boolean(cat.isPaid));
     setCatPrice(String(cat.price ?? 0));
     setCatDesc(cat.description || '');
@@ -569,8 +582,28 @@ export function AdminExamsTab({
 
     const existingExam = editingExamId ? exams.find((item) => item.id === editingExamId) : undefined;
 
+    const effectivePaidPrice = examIsPaid
+      ? Math.max(0, Number(examPrice || selectedCat?.price || 0))
+      : 0;
+
     setSavingExam(publishNow ? 'publish' : 'save');
     try {
+      // Automatically activate Paid payment option on the category when a Paid exam is created for it
+      if (examIsPaid && selectedCat && (!selectedCat.isPaid || (selectedCat.price <= 0 && effectivePaidPrice > 0))) {
+        await saveExamCategory(
+          {
+            name: selectedCat.name,
+            bnName: selectedCat.bnName || selectedCat.name,
+            studentClass: selectedCat.studentClass,
+            subject: selectedCat.subject,
+            isPaid: true,
+            price: effectivePaidPrice > 0 ? effectivePaidPrice : 150,
+            description: selectedCat.description || '',
+          },
+          selectedCat.id
+        );
+      }
+
       await saveExamByAdmin(
         {
           title: examTitle.trim(),
@@ -581,7 +614,7 @@ export function AdminExamsTab({
           subject: selectedCat?.subject || 'Physics',
           type: examType,
           isPaid: examIsPaid,
-          price: examIsPaid ? Number(examPrice || selectedCat?.price || 0) : 0,
+          price: examIsPaid ? (effectivePaidPrice > 0 ? effectivePaidPrice : 150) : 0,
           durationMinutes: Number(examDuration || 20),
           totalMarks,
           published: publishNow,
@@ -693,25 +726,60 @@ export function AdminExamsTab({
   const paidResults = submissions.filter((s) => s.isPaid);
   const tierResults = resultFilter === 'free' ? freeResults : paidResults;
 
-  // Dynamic subject list for the currently selected Free/Paid tier
+  // Dynamic class list for Results Sheet (includes all configured classes + any in submissions)
+  const availableResultClasses = useMemo(() => {
+    const set = new Set<string>([
+      'Class 6',
+      'Class 7',
+      'Class 8',
+      'SSC',
+      'HSC',
+      'Undergraduate',
+    ]);
+    categories.forEach((c) => {
+      if (c.studentClass && c.studentClass !== 'All') set.add(c.studentClass);
+    });
+    exams.forEach((e) => {
+      if (e.studentClass && e.studentClass !== 'All') set.add(e.studentClass);
+    });
+    tierResults.forEach((r) => {
+      if (r.studentClass && r.studentClass !== 'All') set.add(r.studentClass);
+    });
+    return Array.from(set);
+  }, [categories, exams, tierResults]);
+
+  const classFilteredResults =
+    resultClassFilter === 'All'
+      ? tierResults
+      : tierResults.filter((r) => r.studentClass === resultClassFilter);
+
+  // Dynamic subject list for the currently selected Free/Paid tier & Class filter
   const availableSubjects = Array.from(
     new Set([
       ...categories
-        .filter((c) => (resultFilter === 'paid' ? c.isPaid : !c.isPaid))
+        .filter(
+          (c) =>
+            (resultFilter === 'paid' ? c.isPaid : !c.isPaid) &&
+            (resultClassFilter === 'All' || c.studentClass === resultClassFilter)
+        )
         .map((c) => c.subject.trim())
         .filter(Boolean),
       ...exams
-        .filter((e) => (resultFilter === 'paid' ? e.isPaid : !e.isPaid))
+        .filter(
+          (e) =>
+            (resultFilter === 'paid' ? e.isPaid : !e.isPaid) &&
+            (resultClassFilter === 'All' || e.studentClass === resultClassFilter)
+        )
         .map((e) => e.subject.trim())
         .filter(Boolean),
-      ...tierResults.map((r) => (r.subject || 'General').trim()),
+      ...classFilteredResults.map((r) => (r.subject || 'General').trim()),
     ])
   ).sort((a, b) => a.localeCompare(b));
 
   const displayedResults =
     resultSubjectFilter === 'All'
-      ? tierResults
-      : tierResults.filter(
+      ? classFilteredResults
+      : classFilteredResults.filter(
           (r) => (r.subject || 'General').trim().toLowerCase() === resultSubjectFilter.toLowerCase()
         );
 
@@ -857,10 +925,30 @@ export function AdminExamsTab({
                 <input
                   type="checkbox"
                   checked={examIsPaid}
-                  onChange={(e) => setExamIsPaid(e.target.checked)}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setExamIsPaid(checked);
+                    if (checked && Number(examPrice || 0) <= 0) {
+                      const selectedCat = categories.find((c) => c.id === examCategoryId);
+                      setExamPrice(String(selectedCat?.price || 150));
+                    }
+                  }}
                 />
                 Paid Exam (requires Subject purchase + Admission Roll)
               </label>
+              {examIsPaid && (
+                <label className="inline-flex items-center gap-1.5 font-medium text-[#475569]">
+                  Price (৳):
+                  <input
+                    type="number"
+                    min={1}
+                    value={examPrice}
+                    onChange={(e) => setExamPrice(e.target.value)}
+                    placeholder="150"
+                    className="w-24 rounded border border-[#CBD5E1] px-2.5 py-1 font-mono-num text-xs text-[#0B1220]"
+                  />
+                </label>
+              )}
             </div>
 
             {/* Dynamic Question Builder */}
@@ -1382,24 +1470,87 @@ export function AdminExamsTab({
               placeholder="বাংলা নাম (ঐচ্ছিক)"
               className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 font-bn text-sm"
             />
-            <div className="grid grid-cols-2 gap-3">
-              <select
-                value={catClass}
-                onChange={(e) => setCatClass(e.target.value as 'SSC' | 'HSC' | 'All')}
-                className="rounded-md border border-[#CBD5E1] bg-white px-3 py-2 text-sm"
-              >
-                <option value="SSC">SSC</option>
-                <option value="HSC">HSC</option>
-                <option value="All">All</option>
-              </select>
-              <input
-                type="text"
-                required
-                value={catSubject}
-                onChange={(e) => setCatSubject(e.target.value)}
-                placeholder="Subject (e.g. Chemistry)"
-                className="rounded-md border border-[#CBD5E1] px-3 py-2 text-sm"
-              />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="mb-1 block text-[11px] font-medium text-[#64748B]">
+                  Class
+                </label>
+                <select
+                  value={catClass}
+                  onChange={(e) => {
+                    const nextClass = e.target.value as AcademicClass;
+                    setCatClass(nextClass);
+                    const nextSubjects = SUBJECTS_BY_EXAM_CLASS[nextClass] || [];
+                    if (nextSubjects.length > 0 && !nextSubjects.includes(catSubject)) {
+                      setCatSubject(nextSubjects[0]);
+                      setCatCustomSubject(false);
+                    }
+                  }}
+                  className="w-full rounded-md border border-[#CBD5E1] bg-white px-3 py-2 text-sm"
+                >
+                  {EXAM_CLASSES.map((cls) => (
+                    <option key={cls} value={cls}>
+                      {cls}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-medium text-[#64748B]">
+                  Subject
+                </label>
+                {!catCustomSubject ? (
+                  <select
+                    value={
+                      (SUBJECTS_BY_EXAM_CLASS[catClass] || []).includes(catSubject)
+                        ? catSubject
+                        : '__custom__'
+                    }
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (val === '__custom__') {
+                        setCatCustomSubject(true);
+                        setCatSubject('');
+                      } else {
+                        setCatSubject(val);
+                      }
+                    }}
+                    className="w-full rounded-md border border-[#CBD5E1] bg-white px-3 py-2 text-sm"
+                  >
+                    {(SUBJECTS_BY_EXAM_CLASS[catClass] || []).map((subj) => {
+                      const bn = SUBJECT_LABEL_BN[subj];
+                      return (
+                        <option key={subj} value={subj}>
+                          {bn ? `${subj} (${bn})` : subj}
+                        </option>
+                      );
+                    })}
+                    <option value="__custom__">+ Other / Custom Subject</option>
+                  </select>
+                ) : (
+                  <div className="flex gap-1.5">
+                    <input
+                      type="text"
+                      required
+                      value={catSubject}
+                      onChange={(e) => setCatSubject(e.target.value)}
+                      placeholder="Custom subject..."
+                      className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 text-sm"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCatCustomSubject(false);
+                        setCatSubject((SUBJECTS_BY_EXAM_CLASS[catClass] || ['Physics'])[0]);
+                      }}
+                      className="shrink-0 rounded-md border border-[#CBD5E1] px-2 text-xs text-[#475569] hover:bg-[#F1F5F9]"
+                      title="Back to list"
+                    >
+                      List
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
             <div className="flex items-center gap-4 text-xs">
               <label className="inline-flex items-center gap-2 font-medium">
@@ -1441,81 +1592,140 @@ export function AdminExamsTab({
             </button>
           </form>
 
-          <div className="lg:col-span-7 rounded-xl border border-[#E2E6EC] bg-white overflow-hidden">
-            <div className="border-b border-[#E2E6EC] px-5 py-4">
-              <h3 className="font-semibold text-[#0B1220]">
-                Exam Categories ({categories.length})
-              </h3>
-            </div>
-            <ul className="divide-y divide-[#E2E6EC]">
-              {categories.map((cat) => (
-                <li key={cat.id} className="p-4 flex items-center justify-between gap-3">
-                  <div>
-                    <p className="text-sm font-semibold text-[#0B1220]">
-                      {cat.name}{' '}
-                      <span className="font-bn text-xs font-normal text-[#64748B]">
-                        · {cat.bnName}
-                      </span>
-                    </p>
-                    <p className="text-[11px] text-[#64748B]">
-                      {cat.studentClass} · {cat.subject} ·{' '}
-                      {cat.isPaid ? `Paid ৳${cat.price}` : 'Free'}
-                    </p>
+          {(() => {
+            const catSubjectsForFilter = Array.from(
+              new Set(
+                categories
+                  .filter((c) => catFilterClass === 'All' || c.studentClass === catFilterClass)
+                  .map((c) => c.subject.trim())
+                  .filter(Boolean)
+              )
+            ).sort((a, b) => a.localeCompare(b));
+            const filteredCategories = categories.filter((c) => {
+              if (catFilterClass !== 'All' && c.studentClass !== catFilterClass) return false;
+              if (
+                catFilterSubject !== 'All' &&
+                c.subject.trim().toLowerCase() !== catFilterSubject.toLowerCase()
+              ) {
+                return false;
+              }
+              return true;
+            });
+            return (
+              <div className="lg:col-span-7 rounded-xl border border-[#E2E6EC] bg-white overflow-hidden">
+                <div className="border-b border-[#E2E6EC] px-5 py-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="font-semibold text-[#0B1220]">
+                      Exam Categories ({filteredCategories.length}/{categories.length})
+                    </h3>
                   </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => handleEditCategory(cat)}
-                      className="rounded border border-[#E2E6EC] p-1.5 text-[#475569] hover:border-[#C59B27] hover:bg-[#FDF6E7] hover:text-[#0B1220]"
-                      title="Edit Category"
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <select
+                      value={catFilterClass}
+                      onChange={(e) => {
+                        setCatFilterClass(e.target.value);
+                        setCatFilterSubject('All');
+                      }}
+                      className="rounded-md border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs font-medium text-[#0B1220]"
                     >
-                      <Pencil className="h-3.5 w-3.5" />
-                    </button>
-                    {confirmDeleteCatId === cat.id ? (
-                      <div className="inline-flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            try {
-                              await deleteExamCategory(cat.id);
-                              setConfirmDeleteCatId(null);
-                              if (editingCatId === cat.id) resetCategoryForm();
-                              await onRefresh();
-                              flash('success', 'ক্যাটাগরি ডিলিট করা হয়েছে।');
-                            } catch (err) {
-                              flash(
-                                'error',
-                                err instanceof Error ? err.message : 'ডিলিট ব্যর্থ।'
-                              );
-                            }
-                          }}
-                          className="rounded bg-red-600 px-2 py-1 text-[10px] font-semibold text-white hover:bg-red-700"
-                        >
-                          Confirm
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteCatId(null)}
-                          className="rounded border border-[#CBD5E1] px-2 py-1 text-[10px] font-medium text-[#475569]"
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDeleteCatId(cat.id)}
-                        className="rounded border border-[#E2E6EC] p-1.5 text-[#64748B] hover:border-red-200 hover:bg-red-50 hover:text-red-700"
-                        title="Delete Category"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    )}
+                      <option value="All">All Classes</option>
+                      {EXAM_CLASSES.filter((c) => c !== 'All').map((cls) => (
+                        <option key={cls} value={cls}>
+                          {cls}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      value={catFilterSubject}
+                      onChange={(e) => setCatFilterSubject(e.target.value)}
+                      className="rounded-md border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs font-medium text-[#0B1220]"
+                    >
+                      <option value="All">All Subjects</option>
+                      {catSubjectsForFilter.map((subj) => (
+                        <option key={subj} value={subj}>
+                          {subj}
+                        </option>
+                      ))}
+                    </select>
                   </div>
-                </li>
-              ))}
-            </ul>
-          </div>
+                </div>
+                {filteredCategories.length === 0 ? (
+                  <p className="p-6 font-bn text-xs text-[#64748B]">
+                    নির্বাচিত ক্লাস ও বিষয়ের জন্য কোনো ক্যাটাগরি পাওয়া যায়নি।
+                  </p>
+                ) : (
+                  <ul className="divide-y divide-[#E2E6EC]">
+                    {filteredCategories.map((cat) => (
+                      <li key={cat.id} className="p-4 flex items-center justify-between gap-3">
+                        <div>
+                          <p className="text-sm font-semibold text-[#0B1220]">
+                            {cat.name}{' '}
+                            <span className="font-bn text-xs font-normal text-[#64748B]">
+                              · {cat.bnName}
+                            </span>
+                          </p>
+                          <p className="text-[11px] text-[#64748B]">
+                            {cat.studentClass} · {cat.subject} ·{' '}
+                            {cat.isPaid ? `Paid ৳${cat.price}` : 'Free'}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleEditCategory(cat)}
+                            className="rounded border border-[#E2E6EC] p-1.5 text-[#475569] hover:border-[#C59B27] hover:bg-[#FDF6E7] hover:text-[#0B1220]"
+                            title="Edit Category"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
+                          {confirmDeleteCatId === cat.id ? (
+                            <div className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  try {
+                                    await deleteExamCategory(cat.id);
+                                    setConfirmDeleteCatId(null);
+                                    if (editingCatId === cat.id) resetCategoryForm();
+                                    await onRefresh();
+                                    flash('success', 'ক্যাটাগরি ডিলিট করা হয়েছে।');
+                                  } catch (err) {
+                                    flash(
+                                      'error',
+                                      err instanceof Error ? err.message : 'ডিলিট ব্যর্থ।'
+                                    );
+                                  }
+                                }}
+                                className="rounded bg-red-600 px-2 py-1 text-[10px] font-semibold text-white hover:bg-red-700"
+                              >
+                                Confirm
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteCatId(null)}
+                                className="rounded border border-[#CBD5E1] px-2 py-1 text-[10px] font-medium text-[#475569]"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteCatId(cat.id)}
+                              className="rounded border border-[#E2E6EC] p-1.5 text-[#64748B] hover:border-red-200 hover:bg-red-50 hover:text-red-700"
+                              title="Delete Category"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            );
+          })()}
         </div>
       )}
 
@@ -1632,9 +1842,32 @@ export function AdminExamsTab({
               </div>
             )}
 
-            {/* Subject-wise filter tabs */}
+            {/* Class & Subject-wise filter bar */}
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-bn text-xs font-semibold text-[#64748B] mr-1">
+                ক্লাস:
+              </span>
+              <select
+                value={resultClassFilter}
+                onChange={(e) => {
+                  setResultClassFilter(e.target.value);
+                  setResultSubjectFilter('All');
+                  setConfirmClearResults(false);
+                }}
+                className="rounded-md border border-[#CBD5E1] bg-white px-2.5 py-1 text-xs font-medium text-[#0B1220]"
+              >
+                <option value="All">All Classes ({tierResults.length})</option>
+                {availableResultClasses.map((cls) => {
+                  const count = tierResults.filter((r) => r.studentClass === cls).length;
+                  return (
+                    <option key={cls} value={cls}>
+                      {cls} ({count})
+                    </option>
+                  );
+                })}
+              </select>
+
+              <span className="font-bn text-xs font-semibold text-[#64748B] ml-2 mr-1">
                 বিষয়ভিত্তিক শিট:
               </span>
               <button
@@ -1649,10 +1882,10 @@ export function AdminExamsTab({
                     : 'border-[#CBD5E1] bg-white text-[#475569] hover:border-[#0B1220]'
                 }`}
               >
-                All Subjects ({tierResults.length})
+                All Subjects ({classFilteredResults.length})
               </button>
               {availableSubjects.map((subj) => {
-                const count = tierResults.filter(
+                const count = classFilteredResults.filter(
                   (r) => (r.subject || 'General').trim().toLowerCase() === subj.toLowerCase()
                 ).length;
                 const active = resultSubjectFilter === subj;
