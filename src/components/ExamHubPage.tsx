@@ -57,6 +57,7 @@ interface ExamCourseGroup {
   cqCount: number;
   hasFree: boolean;
   hasPaid: boolean;
+  category?: ExamCategory;
 }
 
 interface ExamHubPageProps {
@@ -421,9 +422,29 @@ export function ExamHubPage({
     }
   };
 
-  const visibleCategories = categories.filter(
-    (c) => selectedClass === 'All' || c.studentClass === selectedClass || c.studentClass === 'All'
-  );
+  // Build interactive Class cards for Exam Categories section
+  const classSummaries = useMemo(() => {
+    const classOrder: Array<'SSC' | 'HSC'> = ['SSC', 'HSC'];
+    const descriptions: Record<'SSC' | 'HSC', string> = {
+      SSC: 'এসএসসি পর্যায়ের বিষয়ভিত্তিক MCQ ও CQ পরীক্ষা',
+      HSC: 'এইচএসসি পর্যায়ের বিষয়ভিত্তিক MCQ ও CQ পরীক্ষা',
+    };
+    return classOrder.map((cls) => {
+      const clsExams = exams.filter(
+        (ex) => ex.studentClass === cls || ex.studentClass === 'All'
+      );
+      const subjectSet = new Set(
+        clsExams.map((ex) => (ex.subject || 'General').trim().toLowerCase())
+      );
+      return {
+        studentClass: cls,
+        label: `${cls} Program`,
+        description: descriptions[cls],
+        subjectCount: subjectSet.size,
+        examCount: clsExams.length,
+      };
+    });
+  }, [exams]);
 
   const visibleExams = useMemo(
     () =>
@@ -480,6 +501,7 @@ export function ExamHubPage({
           cqCount: ex.type === 'CQ' ? 1 : 0,
           hasFree: !ex.isPaid,
           hasPaid: ex.isPaid,
+          category: matchedCat,
         });
       }
     }
@@ -876,125 +898,81 @@ export function ExamHubPage({
       </section>
 
       <section className="mx-auto max-w-[1440px] px-4 pt-10 sm:px-6 lg:px-8 space-y-10">
-        {/* Class filter */}
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="inline-flex rounded-lg bg-[#E2E6EC]/60 p-1">
-            {(['All', 'SSC', 'HSC'] as const).map((cls) => (
-              <button
-                key={cls}
-                type="button"
-                onClick={() => {
-                  setSelectedClass(cls);
-                  setSelectedCategoryId('all');
-                  setActiveCourseKey(null);
-                }}
-                className={`rounded-md px-4 py-1.5 text-sm font-medium transition-colors ${
-                  selectedClass === cls
-                    ? 'bg-white text-[#0B1220] shadow-xs'
-                    : 'text-[#475569] hover:text-[#0B1220]'
-                }`}
-              >
-                {cls}
-              </button>
-            ))}
-          </div>
-
-          {!user && (
-            <button
-              type="button"
-              onClick={() => onNavigate('portal')}
-              className="rounded-md border border-[#D99A26]/60 bg-[#FDF6E7] px-4 py-2 text-xs font-semibold text-[#92600A] hover:bg-[#FBEAC6]"
-            >
-              Login to Student&apos;s Profile (পেইড পরীক্ষার জন্য)
-            </button>
-          )}
-        </div>
-
-        {/* Category Cards (Buy Subject-wise Access) */}
+        {/* Exam Categories — Class Selection Cards */}
         <div className="space-y-4">
-          <h2 className="font-display text-2xl font-semibold text-[#0B1220]">
-            Exam Categories
-          </h2>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="font-display text-2xl font-semibold text-[#0B1220]">
+              Exam Categories
+            </h2>
+            {!user && (
+              <button
+                type="button"
+                onClick={() => onNavigate('portal')}
+                className="rounded-md border border-[#D99A26]/60 bg-[#FDF6E7] px-4 py-2 text-xs font-semibold text-[#92600A] hover:bg-[#FBEAC6]"
+              >
+                Login to Student&apos;s Profile (পেইড পরীক্ষার জন্য)
+              </button>
+            )}
+          </div>
           {loading ? (
             <div className="py-8 text-sm text-[#64748B] flex items-center gap-2">
-              <Loader2 className="h-4 w-4 animate-spin" /> Loading categories...
+              <Loader2 className="h-4 w-4 animate-spin" /> Loading classes...
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
-              {visibleCategories.map((cat) => {
-                const isUnlocked = !cat.isPaid || unlockedExamCatIds.has(cat.id);
-                const isPending = pendingExamCatIds.has(cat.id);
-                const selected = selectedCategoryId === cat.id;
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {classSummaries.map((clsItem) => {
+                const selected = selectedClass === clsItem.studentClass;
                 return (
-                  <div
-                    key={cat.id}
-                    className={`rounded-xl border bg-white p-5 flex flex-col justify-between gap-4 transition-all ${
-                      selected ? 'border-[#0B1220] ring-1 ring-[#0B1220]' : 'border-[#E2E6EC]'
+                  <button
+                    key={clsItem.studentClass}
+                    type="button"
+                    onClick={() => {
+                      setSelectedClass((prev) =>
+                        prev === clsItem.studentClass ? 'All' : clsItem.studentClass
+                      );
+                      setSelectedCategoryId('all');
+                      setActiveCourseKey(null);
+                    }}
+                    className={`text-left rounded-xl border bg-white p-6 flex flex-col justify-between gap-4 transition-all hover:border-[#0B1220]/40 ${
+                      selected
+                        ? 'border-[#0B1220] ring-1 ring-[#0B1220]'
+                        : 'border-[#E2E6EC]'
                     }`}
                   >
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-[11px] font-semibold text-[#64748B]">
-                          {cat.studentClass} · {cat.subject}
+                        <span className="text-[11px] font-semibold text-[#A66E12]">
+                          {clsItem.label}
                         </span>
-                        {cat.isPaid ? (
-                          isUnlocked ? (
-                            <span className="inline-flex items-center gap-1 rounded bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-semibold text-emerald-800">
-                              <Unlock className="h-3 w-3" /> Unlocked
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 rounded bg-[#FDF6E7] border border-[#D99A26]/50 px-2 py-0.5 font-mono-num text-[10px] font-semibold text-[#A66E12]">
-                              <Lock className="h-3 w-3" /> ৳{cat.price}
-                            </span>
-                          )
-                        ) : (
-                          <span className="rounded bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-semibold text-emerald-800">
-                            Free
+                        {selected && (
+                          <span className="rounded bg-[#0B1220] px-2 py-0.5 text-[10px] font-semibold text-[#D99A26]">
+                            Selected
                           </span>
                         )}
                       </div>
-                      <h3 className="font-display text-lg font-semibold text-[#0B1220]">
-                        {cat.name}
+                      <h3 className="font-display text-2xl font-semibold text-[#0B1220]">
+                        {clsItem.studentClass}
                       </h3>
                       <p className="font-bn text-xs text-[#64748B] leading-relaxed">
-                        {cat.description}
+                        {clsItem.description}
                       </p>
                     </div>
-
-                    <div className="flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedCategoryId((prev) => (prev === cat.id ? 'all' : cat.id));
-                          setActiveCourseKey(null);
-                        }}
-                        className="flex-1 rounded-md border border-[#CBD5E1] px-3 py-1.5 text-xs font-semibold text-[#0B1220] hover:bg-[#F8F9FB]"
-                      >
-                        {selected ? 'Show All' : 'View Exams'}
-                      </button>
-                      {cat.isPaid && !isUnlocked && (
-                        isPending ? (
-                          <span className="rounded-md bg-amber-50 border border-amber-200 px-3 py-1.5 text-xs font-medium text-amber-800">
-                            Pending
-                          </span>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (!user || !user.emailVerified || !profile) {
-                                onNavigate('portal');
-                                return;
-                              }
-                              setPayCategory(cat);
-                            }}
-                            className="rounded-md bg-[#0B1220] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#1E293B]"
-                          >
-                            Buy ৳{cat.price}
-                          </button>
-                        )
-                      )}
+                    <div className="flex items-center justify-between border-t border-[#E2E6EC] pt-3">
+                      <span className="font-bn text-xs text-[#475569]">
+                        <strong className="font-mono-num text-[#0B1220]">
+                          {clsItem.subjectCount}
+                        </strong>
+                        টি বিষয় ·{' '}
+                        <strong className="font-mono-num text-[#0B1220]">
+                          {clsItem.examCount}
+                        </strong>
+                        টি পরীক্ষা
+                      </span>
+                      <span className="text-xs font-semibold text-[#0B1220]">
+                        {selected ? 'Show All' : 'Select →'}
+                      </span>
                     </div>
-                  </div>
+                  </button>
                 );
               })}
             </div>
@@ -1006,10 +984,26 @@ export function ExamHubPage({
           {!activeCourseGroup ? (
             <>
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2E6EC] pb-3">
-                <h2 className="font-display text-2xl font-semibold text-[#0B1220] flex items-center gap-2">
-                  <GraduationCap className="h-5 w-5 text-[#A66E12]" />
-                  Available Exams ({courseGroups.length})
-                </h2>
+                <div className="flex flex-wrap items-center gap-3">
+                  <h2 className="font-display text-2xl font-semibold text-[#0B1220] flex items-center gap-2">
+                    <GraduationCap className="h-5 w-5 text-[#A66E12]" />
+                    Available Exams
+                    {selectedClass !== 'All' ? ` — ${selectedClass}` : ''} ({courseGroups.length})
+                  </h2>
+                  {selectedClass !== 'All' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedClass('All');
+                        setSelectedCategoryId('all');
+                        setActiveCourseKey(null);
+                      }}
+                      className="rounded-md border border-[#CBD5E1] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#0B1220] hover:bg-[#F1F5F9]"
+                    >
+                      Show All Classes
+                    </button>
+                  )}
+                </div>
                 {verifiedStudent && (
                   <div className="flex items-center gap-2 text-xs text-[#475569]">
                     <span className="font-bn">
@@ -1050,6 +1044,9 @@ export function ExamHubPage({
                       verifiedStudent !== null &&
                       (group.programKey === 'all' ||
                         verifiedStudent.programKey === group.programKey);
+                    const paidCat = group.category?.isPaid ? group.category : undefined;
+                    const isCatUnlocked = !paidCat || unlockedExamCatIds.has(paidCat.id);
+                    const isCatPending = paidCat ? pendingExamCatIds.has(paidCat.id) : false;
                     return (
                       <div
                         key={group.key}
@@ -1066,12 +1063,18 @@ export function ExamHubPage({
                                   Free
                                 </span>
                               )}
-                              {group.hasPaid && !group.hasFree && (
-                                <span className="inline-flex items-center gap-1 rounded bg-[#FDF6E7] border border-[#D99A26]/50 px-2 py-0.5 text-[11px] font-semibold text-[#A66E12]">
-                                  <Lock className="h-3 w-3" /> Paid
+                              {group.hasPaid && isCatUnlocked && (
+                                <span className="inline-flex items-center gap-1 rounded bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
+                                  <Unlock className="h-3 w-3" /> Unlocked
                                 </span>
                               )}
-                              {group.hasFree && group.hasPaid && (
+                              {group.hasPaid && !isCatUnlocked && !group.hasFree && (
+                                <span className="inline-flex items-center gap-1 rounded bg-[#FDF6E7] border border-[#D99A26]/50 px-2 py-0.5 font-mono-num text-[11px] font-semibold text-[#A66E12]">
+                                  <Lock className="h-3 w-3" /> Paid
+                                  {paidCat ? ` · ৳${paidCat.price}` : ''}
+                                </span>
+                              )}
+                              {group.hasFree && group.hasPaid && !isCatUnlocked && (
                                 <span className="rounded bg-[#FDF6E7] border border-[#D99A26]/50 px-2 py-0.5 text-[11px] font-semibold text-[#A66E12]">
                                   Free &amp; Paid
                                 </span>
@@ -1092,23 +1095,46 @@ export function ExamHubPage({
                           </p>
                         </div>
 
-                        <button
-                          type="button"
-                          onClick={() => handleOpenCourse(group)}
-                          className="w-full inline-flex items-center justify-center gap-2 rounded-md bg-[#0B1220] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#1E293B] transition-colors"
-                        >
-                          {isVerifiedForProgram ? (
-                            <>
-                              <PlayCircle className="h-4 w-4 text-[#D99A26]" />
-                              View Exams
-                            </>
-                          ) : (
-                            <>
-                              <PlayCircle className="h-4 w-4 text-[#D99A26]" />
-                              Enter Course
-                            </>
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenCourse(group)}
+                            className="flex-1 inline-flex items-center justify-center gap-2 rounded-md bg-[#0B1220] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#1E293B] transition-colors"
+                          >
+                            {isVerifiedForProgram ? (
+                              <>
+                                <PlayCircle className="h-4 w-4 text-[#D99A26]" />
+                                View Exams
+                              </>
+                            ) : (
+                              <>
+                                <PlayCircle className="h-4 w-4 text-[#D99A26]" />
+                                Enter Course
+                              </>
+                            )}
+                          </button>
+                          {paidCat && !isCatUnlocked && (
+                            isCatPending ? (
+                              <span className="inline-flex items-center rounded-md bg-amber-50 border border-amber-200 px-3 py-2.5 text-xs font-medium text-amber-800">
+                                Pending
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (!user || !user.emailVerified || !profile) {
+                                    onNavigate('portal');
+                                    return;
+                                  }
+                                  setPayCategory(paidCat);
+                                }}
+                                className="rounded-md border border-[#D99A26]/60 bg-[#FDF6E7] px-3.5 py-2.5 font-mono-num text-xs font-semibold text-[#92600A] hover:bg-[#FBEAC6]"
+                              >
+                                Buy ৳{paidCat.price}
+                              </button>
+                            )
                           )}
-                        </button>
+                        </div>
                       </div>
                     );
                   })}
