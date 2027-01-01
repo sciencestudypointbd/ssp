@@ -2789,6 +2789,7 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
             hiddenCourseIds={hiddenCourseIds}
             admissions={admissions}
             signatureUrl=""
+            officialSignatureUrl={adminSignatureBase64}
             coordinatorSignatureUrl={coordinatorSignatureBase64}
             directorSignatureUrl={directorSignatureBase64}
             onRefresh={loadAllData}
@@ -2800,6 +2801,7 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
         {/* ==================== TAB: SCHOLARSHIP (STANDALONE) ==================== */}
         {activeTab === 'scholarship' && (
           <AdminScholarshipTab
+            officialSignatureUrl={adminSignatureBase64}
             controllerSignatureUrl={controllerSignatureBase64}
             coordinatorSignatureUrl={coordinatorSignatureBase64}
             directorSignatureUrl={directorSignatureBase64}
