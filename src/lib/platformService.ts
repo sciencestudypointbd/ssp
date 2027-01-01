@@ -1566,20 +1566,123 @@ export async function submitExamAttempt(
   }
 }
 
-export async function fetchUserExamSubmissions(uid: string): Promise<ExamSubmission[]> {
-  try {
-    const q = query(
-      collection(db, PLATFORM_COLLECTIONS.examSubmissions),
-      where('userId', '==', uid),
-      limit(150)
-    );
-    const snap = await getDocs(q);
-    return snap.docs
-      .map((d) => ({ ...(d.data() as ExamSubmission), id: d.id }))
-      .sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
-  } catch {
-    return [];
+export async function fetchUserExamSubmissions(
+  uid: string,
+  options?: {
+    regNo?: string;
+    admissionRoll?: string;
+    examsCatalog?: ExamItem[];
   }
+): Promise<ExamSubmission[]> {
+  let cleanReg = (options?.regNo || '').trim().toUpperCase();
+  let cleanRoll = (options?.admissionRoll || '').trim().toUpperCase();
+
+  // Cross-resolve Reg No <-> Admission Roll if one is missing
+  if (cleanReg && !cleanRoll) {
+    try {
+      const admSnap = await getDoc(doc(db, 'admissions', cleanReg));
+      if (admSnap.exists()) {
+        const adm = admSnap.data();
+        const r = String(adm.rollNo || '').trim().toUpperCase();
+        if (adm.status === 'Confirmed' && r && r !== 'PENDING') {
+          cleanRoll = r;
+        }
+      }
+    } catch {
+      // ignore
+    }
+  } else if (cleanRoll && !cleanReg) {
+    try {
+      const rollSnap = await getDoc(doc(db, 'rollIndex', cleanRoll));
+      if (rollSnap.exists()) {
+        cleanReg = String(rollSnap.data().regNo || '').trim().toUpperCase();
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  const byId = new Map<string, ExamSubmission>();
+  const seenExamIds = new Set<string>();
+
+  const runSubQuery = async (field: 'userId' | 'regNo' | 'admissionRoll', value: string) => {
+    if (!value) return;
+    try {
+      const q = query(
+        collection(db, PLATFORM_COLLECTIONS.examSubmissions),
+        where(field, '==', value),
+        limit(150)
+      );
+      const snap = await getDocs(q);
+      snap.docs.forEach((d) => {
+        const item = { ...(d.data() as ExamSubmission), id: d.id };
+        byId.set(d.id, item);
+        if (item.examId) seenExamIds.add(item.examId);
+      });
+    } catch {
+      // Ignore permission or missing-index errors on individual fallback queries
+    }
+  };
+
+  await Promise.all([
+    uid ? runSubQuery('userId', uid) : Promise.resolve(),
+    cleanReg ? runSubQuery('regNo', cleanReg) : Promise.resolve(),
+    cleanRoll ? runSubQuery('admissionRoll', cleanRoll) : Promise.resolve(),
+  ]);
+
+  // Fallback via public examAttemptIndex (captures attempts submitted while logged out or before rules deploy)
+  if (cleanReg || cleanRoll) {
+    try {
+      const catalog =
+        options?.examsCatalog && options.examsCatalog.length > 0
+          ? options.examsCatalog
+          : await fetchExamsWithDemo();
+      const missingExams = catalog.filter((ex) => !seenExamIds.has(ex.id));
+      const indexMatches = await Promise.all(
+        missingExams.map(async (ex) => {
+          const attempt = await checkExistingExamAttempt({
+            examId: ex.id,
+            regNo: cleanReg,
+            rollNo: cleanRoll,
+          });
+          return attempt ? { ex, attempt } : null;
+        })
+      );
+      indexMatches.forEach((match) => {
+        if (!match) return;
+        const { ex, attempt } = match;
+        const synthId = `idx__${ex.id}__${attempt.regNo || cleanReg || cleanRoll}`;
+        byId.set(synthId, {
+          id: synthId,
+          examId: ex.id,
+          examTitle: ex.title,
+          examType: attempt.examType || ex.type,
+          categoryId: ex.categoryId,
+          studentClass: ex.studentClass,
+          subject: ex.subject,
+          isPaid: ex.isPaid,
+          userId: uid || '',
+          regNo: attempt.regNo || cleanReg,
+          admissionRoll: attempt.admissionRoll || cleanRoll,
+          studentName: '',
+          obtainedMarks: attempt.obtainedMarks,
+          totalMarks: attempt.totalMarks || ex.totalMarks,
+          correctCount: attempt.correctCount || 0,
+          wrongCount: attempt.wrongCount || 0,
+          status: attempt.status,
+          feedback: '',
+          submittedAt: attempt.submittedAt,
+          createdAtMs: attempt.createdAtMs,
+        });
+      });
+    } catch {
+      // Ignore fallback catalog lookup failures
+    }
+  }
+
+  return Array.from(byId.values()).sort(
+    (a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0)
+  );
 }
 
 export async function fetchAllExamSubmissionsForAdmin(): Promise<ExamSubmission[]> {
