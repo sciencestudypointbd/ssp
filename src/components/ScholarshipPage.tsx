@@ -71,12 +71,18 @@ import {
 import { DobPicker } from './DobPicker';
 import PhotoCropper50KB from './PhotoCropper50KB';
 import { PrintableScholarshipAdmitCards } from './ScholarshipAdmitCard';
+import {
+  OfficialNoticeDocument,
+  PrintableOfficialNotice,
+} from './OfficialNoticeDocument';
+import { PrintableScholarshipRecipientsSheet } from './ScholarshipRecipientsSheet';
 
 export function ScholarshipPage() {
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [school, setSchool] = useState<ScholarshipSchool | null>(null);
   const [signatureUrl, setSignatureUrl] = useState<string>('');
+  const [officialSignatureUrl, setOfficialSignatureUrl] = useState<string>('');
   const [feeConfig, setFeeConfig] = useState<ScholarshipFeeConfig>({
     fees: DEFAULT_SCHOLARSHIP_FEES,
   });
@@ -150,6 +156,16 @@ export function ScholarshipPage() {
   const [payments, setPayments] = useState<ScholarshipPayment[]>([]);
   const [loadingDash, setLoadingDash] = useState(false);
   const [winnerYearFilter, setWinnerYearFilter] = useState('all');
+  const [winnerClassFilter, setWinnerClassFilter] = useState('all');
+  const [winnerTypeFilter, setWinnerTypeFilter] = useState('all');
+  const [printingWinnersSheet, setPrintingWinnersSheet] = useState<{
+    winners: ScholarshipWinner[];
+    yearLabel: string;
+    classLabel: string;
+    typeLabel: string;
+  } | null>(null);
+  const [selectedSchoolNoticeId, setSelectedSchoolNoticeId] = useState<string | null>(null);
+  const [printingNotice, setPrintingNotice] = useState<ScholarshipNotice | null>(null);
   const [winnerDetail, setWinnerDetail] = useState<ScholarshipWinner | null>(null);
   const [sendingDrafts, setSendingDrafts] = useState(false);
 
@@ -196,6 +212,7 @@ export function ScholarshipPage() {
     setFeeConfig(cfg);
     setNotices(nList);
     setSignatureUrl(siteCfg.controllerSignatureBase64 || '');
+    setOfficialSignatureUrl(siteCfg.adminSignatureBase64 || '');
     setSettings(setCfg);
     setWinners(winList);
   }, []);
@@ -1163,10 +1180,45 @@ export function ScholarshipPage() {
                 const availableYears = Array.from(
                   new Set(schoolWinners.map((w) => w.year))
                 ).sort((a, b) => b.localeCompare(a));
-                const filteredWinners =
-                  winnerYearFilter === 'all'
-                    ? schoolWinners
-                    : schoolWinners.filter((w) => w.year === winnerYearFilter);
+                const availableClasses = Array.from(
+                  new Set(
+                    schoolWinners
+                      .filter((w) => winnerYearFilter === 'all' || w.year === winnerYearFilter)
+                      .map((w) => w.studentClass)
+                  )
+                );
+                const availableTypes = Array.from(
+                  new Set(
+                    schoolWinners
+                      .filter(
+                        (w) =>
+                          (winnerYearFilter === 'all' || w.year === winnerYearFilter) &&
+                          (winnerClassFilter === 'all' || w.studentClass === winnerClassFilter)
+                      )
+                      .map((w) => (w.scholarshipType || '').trim())
+                      .filter(Boolean)
+                  )
+                ).sort((a, b) => a.localeCompare(b));
+
+                const filteredWinners = schoolWinners.filter((w) => {
+                  if (winnerYearFilter !== 'all' && w.year !== winnerYearFilter) return false;
+                  if (winnerClassFilter !== 'all' && w.studentClass !== winnerClassFilter) return false;
+                  if (
+                    winnerTypeFilter !== 'all' &&
+                    (w.scholarshipType || '').trim().toLowerCase() !==
+                      winnerTypeFilter.toLowerCase()
+                  ) {
+                    return false;
+                  }
+                  return true;
+                });
+
+                const yearLabel =
+                  winnerYearFilter === 'all' ? 'All Years' : `Year ${winnerYearFilter}`;
+                const classLabel =
+                  winnerClassFilter === 'all' ? 'All Classes' : `Class ${winnerClassFilter}`;
+                const typeLabel =
+                  winnerTypeFilter === 'all' ? 'All Types' : winnerTypeFilter;
 
                 return (
                   <div className="rounded-xl border border-[#E2E6EC] bg-white overflow-hidden">
@@ -1177,26 +1229,78 @@ export function ScholarshipPage() {
                           Scholarship Recipients ({filteredWinners.length})
                         </h2>
                         <p className="font-bn text-xs text-[#64748B]">
-                          পরীক্ষার সাল সিলেক্ট করে আপনার প্রতিষ্ঠানের বৃত্তিপ্রাপ্ত শিক্ষার্থীদের রোল ও বিস্তারিত দেখুন।
+                          পরীক্ষার সাল, শ্রেণি ও বৃত্তির ধরন সিলেক্ট করে আপনার প্রতিষ্ঠানের তালিকা দেখুন ও প্রিন্ট করুন।
                         </p>
                       </div>
-                      <select
-                        value={winnerYearFilter}
-                        onChange={(e) => setWinnerYearFilter(e.target.value)}
-                        className="rounded-md border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs font-medium"
-                      >
-                        <option value="all">All Years</option>
-                        {availableYears.map((yr) => (
-                          <option key={yr} value={yr}>
-                            Year {yr}
-                          </option>
-                        ))}
-                      </select>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <select
+                          aria-label="Filter recipients by year"
+                          value={winnerYearFilter}
+                          onChange={(e) => {
+                            setWinnerYearFilter(e.target.value);
+                            setWinnerClassFilter('all');
+                            setWinnerTypeFilter('all');
+                          }}
+                          className="rounded-md border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs font-medium text-[#0B192C]"
+                        >
+                          <option value="all">All Years</option>
+                          {availableYears.map((yr) => (
+                            <option key={yr} value={yr}>
+                              Year {yr}
+                            </option>
+                          ))}
+                        </select>
+                        <select
+                          aria-label="Filter recipients by class"
+                          value={winnerClassFilter}
+                          onChange={(e) => {
+                            setWinnerClassFilter(e.target.value);
+                            setWinnerTypeFilter('all');
+                          }}
+                          className="rounded-md border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs font-medium text-[#0B192C]"
+                        >
+                          <option value="all">All Class</option>
+                          {availableClasses.map((cls) => (
+                            <option key={cls} value={cls}>
+                              Class {cls}
+                            </option>
+                          ))}
+                        </select>
+                        <select
+                          aria-label="Filter recipients by scholarship type"
+                          value={winnerTypeFilter}
+                          onChange={(e) => setWinnerTypeFilter(e.target.value)}
+                          className="rounded-md border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs font-medium text-[#0B192C]"
+                        >
+                          <option value="all">All Type</option>
+                          {availableTypes.map((tp) => (
+                            <option key={tp} value={tp}>
+                              {tp}
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          disabled={filteredWinners.length === 0}
+                          onClick={() =>
+                            setPrintingWinnersSheet({
+                              winners: filteredWinners,
+                              yearLabel,
+                              classLabel,
+                              typeLabel,
+                            })
+                          }
+                          className="inline-flex items-center gap-1.5 rounded-md bg-[#0B192C] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#132947] disabled:opacity-50"
+                        >
+                          <Printer className="h-3.5 w-3.5 text-[#C59B27]" />
+                          Print Scholarship List
+                        </button>
+                      </div>
                     </div>
 
                     {filteredWinners.length === 0 ? (
                       <div className="p-10 text-center font-bn text-sm text-[#64748B]">
-                        নির্বাচিত বছরে আপনার প্রতিষ্ঠানের কোনো বৃত্তিপ্রাপ্ত শিক্ষার্থীর তথ্য পাওয়া যায়নি।
+                        নির্বাচিত ফিল্টারে আপনার প্রতিষ্ঠানের কোনো বৃত্তিপ্রাপ্ত শিক্ষার্থীর তথ্য পাওয়া যায়নি।
                       </div>
                     ) : (
                       <ul className="divide-y divide-[#E2E6EC]">
@@ -1205,13 +1309,21 @@ export function ScholarshipPage() {
                             key={w.id}
                             className="px-5 py-3.5 flex flex-wrap items-center justify-between gap-3"
                           >
-                            <div className="flex items-center gap-3">
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                               <span className="font-mono-num text-sm font-bold text-[#0B192C]">
                                 Roll: {w.rollNo}
                               </span>
-                              <span className="text-xs text-[#64748B]">
-                                Year {w.year}
+                              <span className="text-sm font-semibold text-[#334155]">
+                                {w.studentName}
                               </span>
+                              <span className="text-xs text-[#64748B]">
+                                Class {w.studentClass} · Year {w.year}
+                              </span>
+                              {w.scholarshipType && (
+                                <span className="rounded bg-[#FDF6E7] border border-[#D99A26]/40 px-2 py-0.5 font-bn text-[11px] font-semibold text-[#92600A]">
+                                  {w.scholarshipType}
+                                </span>
+                              )}
                             </div>
                             <button
                               type="button"
@@ -1410,56 +1522,108 @@ export function ScholarshipPage() {
                 </div>
               )}
 
-              {/* TAB: SCHOLARSHIP NOTICE BOARD */}
-              {dashTab === 'notices' && (
-                <div className="rounded-xl border border-[#E2E6EC] bg-white overflow-hidden">
-                  <div className="border-b border-[#E2E6EC] px-5 py-4">
-                    <h2 className="font-display text-xl font-semibold text-[#0B192C] flex items-center gap-2">
-                      <Bell className="h-4.5 w-4.5 text-[#A66E12]" />
-                      Scholarship Notice Board ({notices.length})
-                    </h2>
-                    <p className="font-bn text-xs text-[#64748B]">
-                      শুধুমাত্র শিক্ষাবৃত্তি সংক্রান্ত প্রকাশিত নোটিশসমূহ।
-                    </p>
-                  </div>
-                  {notices.length === 0 ? (
-                    <div className="p-10 text-center font-bn text-sm text-[#64748B]">
-                      এখনো কোনো শিক্ষাবৃত্তি নোটিশ প্রকাশিত হয়নি।
+              {/* TAB: SCHOLARSHIP NOTICE BOARD (Headings list left + Official Notice viewer right) */}
+              {dashTab === 'notices' && (() => {
+                const activeNotice =
+                  notices.find((n) => n.id === selectedSchoolNoticeId) || notices[0] || null;
+                return (
+                  <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
+                    {/* Left: Clickable Notice Headings Only */}
+                    <div className="lg:col-span-5 rounded-xl border border-[#E2E6EC] bg-white overflow-hidden">
+                      <div className="border-b border-[#E2E6EC] bg-[#F8F9FB] px-5 py-4">
+                        <h2 className="font-display text-xl font-semibold text-[#0B192C] flex items-center gap-2">
+                          <Bell className="h-4.5 w-4.5 text-[#A66E12]" />
+                          Scholarship Notice Board ({notices.length})
+                        </h2>
+                        <p className="font-bn text-xs text-[#64748B]">
+                          বিস্তারিত দেখতে যেকোনো নোটিশের শিরোনামে ক্লিক করুন।
+                        </p>
+                      </div>
+                      {notices.length === 0 ? (
+                        <div className="p-8 text-center font-bn text-sm text-[#64748B]">
+                          এখনো কোনো শিক্ষাবৃত্তি নোটিশ প্রকাশিত হয়নি।
+                        </div>
+                      ) : (
+                        <ul className="divide-y divide-[#E2E6EC] max-h-[600px] overflow-y-auto ssp-thin-scroll">
+                          {notices.map((n) => {
+                            const isSelected = activeNotice?.id === n.id;
+                            return (
+                              <li key={n.id}>
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedSchoolNoticeId(n.id)}
+                                  className={`w-full px-5 py-3.5 text-left transition-colors border-l-3 ${
+                                    isSelected
+                                      ? 'bg-[#FDF6E7]/70 border-[#D99A26]'
+                                      : 'border-transparent hover:bg-[#F8F9FB]'
+                                  }`}
+                                >
+                                  <p
+                                    className={`font-bn text-sm font-semibold leading-snug flex items-start gap-2 ${
+                                      isSelected ? 'text-[#0B192C]' : 'text-[#334155]'
+                                    }`}
+                                  >
+                                    {n.pinned && (
+                                      <Pin className="h-3.5 w-3.5 shrink-0 mt-0.5 fill-[#C59B27] text-[#A66E12]" />
+                                    )}
+                                    <span>{n.title}</span>
+                                  </p>
+                                  <p className="mt-1 font-mono-num text-[11px] text-[#64748B]">
+                                    {n.date}
+                                  </p>
+                                </button>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      )}
                     </div>
-                  ) : (
-                    <ul className="divide-y divide-[#E2E6EC]">
-                      {notices.map((n) => (
-                        <li key={n.id} className="p-5 space-y-1.5">
-                          <div className="flex items-center gap-2 text-[11px] text-[#64748B]">
-                            {n.pinned && (
-                              <Pin className="h-3.5 w-3.5 fill-[#C59B27] text-[#A66E12]" />
-                            )}
-                            <span className="font-mono-num">{n.date}</span>
+
+                    {/* Right: Selected Official Notice Preview + Print Button */}
+                    <div className="lg:col-span-7 rounded-xl border border-[#E2E6EC] bg-white overflow-hidden">
+                      {!activeNotice ? (
+                        <div className="p-12 text-center font-bn text-sm text-[#64748B]">
+                          পাশের বোর্ড থেকে একটি নোটিশ নির্বাচন করুন।
+                        </div>
+                      ) : (
+                        <>
+                          <div className="max-h-[640px] overflow-y-auto ssp-thin-scroll p-6 sm:p-8">
+                            <OfficialNoticeDocument
+                              heading={activeNotice.title}
+                              date={activeNotice.date}
+                              body={activeNotice.contentBn}
+                              pinned={activeNotice.pinned}
+                              officialSignatureUrl={officialSignatureUrl}
+                              attachment={
+                                activeNotice.fileData || activeNotice.fileUrl ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => downloadScholarshipNoticeAttachment(activeNotice)}
+                                    className="inline-flex items-center gap-1.5 rounded-md border border-[#C59B27]/70 bg-[#FDF6E7] px-3 py-1.5 text-xs font-semibold text-[#0B192C] hover:bg-[#FBEAC6]"
+                                  >
+                                    <Download className="h-3.5 w-3.5 text-[#A66E12]" />
+                                    {activeNotice.fileName || 'Download / Open Attachment'}
+                                  </button>
+                                ) : undefined
+                              }
+                            />
                           </div>
-                          <h3 className="font-bn text-base font-semibold text-[#0B192C]">
-                            {n.title}
-                          </h3>
-                          <p className="font-bn text-xs sm:text-sm text-[#475569] whitespace-pre-line leading-relaxed">
-                            {n.contentBn}
-                          </p>
-                          {(n.fileData || n.fileUrl) && (
-                            <div className="pt-1">
-                              <button
-                                type="button"
-                                onClick={() => downloadScholarshipNoticeAttachment(n)}
-                                className="inline-flex items-center gap-1.5 rounded-md border border-[#C59B27]/70 bg-[#FDF6E7] px-3 py-1.5 text-xs font-semibold text-[#0B192C] hover:bg-[#FBEAC6]"
-                              >
-                                <Download className="h-3.5 w-3.5 text-[#A66E12]" />
-                                {n.fileName || 'Download / Open Attachment'}
-                              </button>
-                            </div>
-                          )}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              )}
+                          <div className="border-t border-[#E2E6EC] bg-[#F8F9FB] px-6 py-3.5 flex justify-end">
+                            <button
+                              type="button"
+                              onClick={() => setPrintingNotice(activeNotice)}
+                              className="inline-flex items-center gap-2 rounded-md bg-[#0B192C] px-4 py-2 text-xs font-semibold text-white hover:bg-[#132947]"
+                            >
+                              <Printer className="h-3.5 w-3.5 text-[#C59B27]" />
+                              Print Notice
+                            </button>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
             </>
           )}
         </section>
@@ -1471,6 +1635,29 @@ export function ScholarshipPage() {
             signatureUrl={signatureUrl}
             examDate={settings.examDate}
             onClose={() => setPrintModal(null)}
+          />
+        )}
+
+        {printingWinnersSheet && (
+          <PrintableScholarshipRecipientsSheet
+            winners={printingWinnersSheet.winners}
+            schoolName={school.schoolName}
+            schoolCode={school.schoolCode}
+            yearLabel={printingWinnersSheet.yearLabel}
+            classLabel={printingWinnersSheet.classLabel}
+            typeLabel={printingWinnersSheet.typeLabel}
+            signatureUrl={officialSignatureUrl || signatureUrl}
+            onClose={() => setPrintingWinnersSheet(null)}
+          />
+        )}
+
+        {printingNotice && (
+          <PrintableOfficialNotice
+            heading={printingNotice.title}
+            date={printingNotice.date}
+            body={printingNotice.contentBn}
+            officialSignatureUrl={officialSignatureUrl}
+            onClose={() => setPrintingNotice(null)}
           />
         )}
 
