@@ -10,7 +10,9 @@ import {
   Lock,
   Pencil,
   Plus,
+  Save,
   Search,
+  Send,
   Smartphone,
   Trash2,
   Unlock,
@@ -389,6 +391,7 @@ export function AdminExamsTab({
   flash,
 }: AdminExamsTabProps) {
   const [subTab, setSubTab] = useState<'exams' | 'categories' | 'results'>('exams');
+  const [examListTab, setExamListTab] = useState<'published' | 'saved'>('published');
   const [resultFilter, setResultFilter] = useState<'free' | 'paid'>('free');
   const [resultSubjectFilter, setResultSubjectFilter] = useState<string>('All');
 
@@ -431,7 +434,8 @@ export function AdminExamsTab({
       marks: 10,
     },
   ]);
-  const [savingExam, setSavingExam] = useState(false);
+  const [savingExam, setSavingExam] = useState<'publish' | 'save' | null>(null);
+  const [togglingExamId, setTogglingExamId] = useState<string | null>(null);
 
   // CQ Grading Modal
   const [gradeTarget, setGradeTarget] = useState<ExamSubmission | null>(null);
@@ -530,8 +534,7 @@ export function AdminExamsTab({
     }
   };
 
-  const handleSaveExam = async (e: FormEvent) => {
-    e.preventDefault();
+  const submitExam = async (publishNow: boolean) => {
     if (!examTitle.trim()) {
       flash('error', 'পরীক্ষার শিরোনাম (Title) লিখুন।');
       return;
@@ -542,21 +545,28 @@ export function AdminExamsTab({
     const validMcqs = mcqList.filter((q) => q.question.trim());
     const validCqs = cqList.filter((q) => q.prompt.trim());
 
-    if (examType === 'MCQ' && validMcqs.length === 0) {
-      flash('error', 'কমপক্ষে ১টি MCQ প্রশ্ন যোগ করুন।');
-      return;
+    if (publishNow) {
+      if (examType === 'MCQ' && validMcqs.length === 0) {
+        flash('error', 'পাবলিশ করতে কমপক্ষে ১টি MCQ প্রশ্ন যোগ করুন।');
+        return;
+      }
+      if (examType === 'CQ' && validCqs.length === 0) {
+        flash('error', 'পাবলিশ করতে কমপক্ষে ১টি CQ প্রশ্ন যোগ করুন।');
+        return;
+      }
     }
-    if (examType === 'CQ' && validCqs.length === 0) {
-      flash('error', 'কমপক্ষে ১টি CQ প্রশ্ন যোগ করুন।');
-      return;
-    }
+
+    const mcqsToSave = examType === 'MCQ' ? (publishNow ? validMcqs : validMcqs.length > 0 ? validMcqs : mcqList) : [];
+    const cqsToSave = examType === 'CQ' ? (publishNow ? validCqs : validCqs.length > 0 ? validCqs : cqList) : [];
 
     const totalMarks =
       examType === 'MCQ'
-        ? validMcqs.reduce((sum, q) => sum + Number(q.marks || 1), 0)
-        : validCqs.reduce((sum, q) => sum + Number(q.marks || 10), 0);
+        ? Math.max(1, mcqsToSave.reduce((sum, q) => sum + Number(q.marks || 1), 0))
+        : Math.max(1, cqsToSave.reduce((sum, q) => sum + Number(q.marks || 10), 0));
 
-    setSavingExam(true);
+    const existingExam = editingExamId ? exams.find((item) => item.id === editingExamId) : undefined;
+
+    setSavingExam(publishNow ? 'publish' : 'save');
     try {
       await saveExamByAdmin(
         {
@@ -571,23 +581,60 @@ export function AdminExamsTab({
           price: examIsPaid ? Number(examPrice || selectedCat?.price || 0) : 0,
           durationMinutes: Number(examDuration || 20),
           totalMarks,
-          published: true,
-          mcqQuestions: examType === 'MCQ' ? validMcqs : [],
-          cqQuestions: examType === 'CQ' ? validCqs : [],
-          createdAtMs: Date.now(),
+          published: publishNow,
+          isDemo: existingExam?.isDemo,
+          mcqQuestions: mcqsToSave,
+          cqQuestions: cqsToSave,
+          createdByMentorId: existingExam?.createdByMentorId,
+          createdByMentorName: existingExam?.createdByMentorName,
+          pendingDelete: existingExam?.pendingDelete,
+          createdAtMs: existingExam?.createdAtMs || Date.now(),
         },
         editingExamId || undefined
       );
+      const wasEdit = Boolean(editingExamId);
       resetExamForm();
+      setExamListTab(publishNow ? 'published' : 'saved');
       await onRefresh();
       flash(
         'success',
-        editingExamId ? 'পরীক্ষা আপডেট হয়েছে।' : 'নতুন পরীক্ষা প্রকাশিত হয়েছে!'
+        publishNow
+          ? wasEdit
+            ? 'পরীক্ষা আপডেট ও প্রকাশিত হয়েছে।'
+            : 'নতুন পরীক্ষা প্রকাশিত হয়েছে!'
+          : wasEdit
+          ? 'পরীক্ষা Saved Exam-এ সংরক্ষিত হয়েছে।'
+          : 'পরীক্ষা Saved Exam-এ সংরক্ষিত হয়েছে! পরে Publish করতে পারবেন।'
       );
     } catch (err) {
       flash('error', err instanceof Error ? err.message : 'পরীক্ষা সেভ হয়নি।');
     } finally {
-      setSavingExam(false);
+      setSavingExam(null);
+    }
+  };
+
+  const handleSaveExam = async (e: FormEvent) => {
+    e.preventDefault();
+    await submitExam(true);
+  };
+
+  const handleToggleExamPublish = async (ex: ExamItem, publishNow: boolean) => {
+    setTogglingExamId(ex.id);
+    try {
+      const { id, ...rest } = ex;
+      await saveExamByAdmin({ ...rest, published: publishNow }, id);
+      await onRefresh();
+      setExamListTab(publishNow ? 'published' : 'saved');
+      flash(
+        'success',
+        publishNow
+          ? `"${ex.title}" এখন Published Exam-এ যুক্ত হয়েছে।`
+          : `"${ex.title}" Saved Exam-এ সরানো হয়েছে।`
+      );
+    } catch (err) {
+      flash('error', err instanceof Error ? err.message : 'স্ট্যাটাস পরিবর্তন হয়নি।');
+    } finally {
+      setTogglingExamId(null);
     }
   };
 
@@ -607,7 +654,7 @@ export function AdminExamsTab({
   };
 
   const handleLoadDemoIntoFirestore = async () => {
-    setSavingExam(true);
+    setSavingExam('publish');
     try {
       await saveExamByAdmin(DEFAULT_DEMO_EXAM, DEFAULT_DEMO_EXAM.id);
       await onRefresh();
@@ -615,7 +662,7 @@ export function AdminExamsTab({
     } catch (err) {
       flash('error', err instanceof Error ? err.message : 'ডেমো প্রশ্ন সেভ হয়নি।');
     } finally {
-      setSavingExam(false);
+      setSavingExam(null);
     }
   };
 
@@ -1125,87 +1172,176 @@ export function AdminExamsTab({
               </div>
             )}
 
-            <button
-              type="submit"
-              disabled={savingExam}
-              className="w-full rounded-md bg-[#0B1220] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#1E293B] disabled:opacity-60"
-            >
-              {savingExam
-                ? 'Saving...'
-                : editingExamId
-                ? 'Update Exam'
-                : 'Publish Exam'}
-            </button>
+            <div className="grid grid-cols-2 gap-3">
+              <button
+                type="submit"
+                disabled={savingExam !== null}
+                className="inline-flex items-center justify-center gap-2 rounded-md bg-[#0B1220] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#1E293B] disabled:opacity-60"
+              >
+                {savingExam === 'publish' ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Send className="h-4 w-4" />
+                )}
+                {savingExam === 'publish' ? 'Publishing...' : 'Publish'}
+              </button>
+              <button
+                type="button"
+                disabled={savingExam !== null}
+                onClick={() => submitExam(false)}
+                className="inline-flex items-center justify-center gap-2 rounded-md border border-[#CBD5E1] bg-white px-4 py-2.5 text-sm font-semibold text-[#0B1220] hover:bg-[#F8F9FB] disabled:opacity-60"
+              >
+                {savingExam === 'save' ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Save className="h-4 w-4" />
+                )}
+                {savingExam === 'save' ? 'Saving...' : 'Save'}
+              </button>
+            </div>
           </form>
 
-          {/* Published Exams List */}
-          <div className="xl:col-span-5 rounded-xl border border-[#E2E6EC] bg-white overflow-hidden">
-            <div className="border-b border-[#E2E6EC] px-5 py-4">
-              <h3 className="font-semibold text-[#0B1220]">
-                All Exams ({exams.length})
-              </h3>
-              <p className="font-bn text-[11px] text-[#64748B]">
-                ডিফল্ট ২০ মার্কের ডেমো প্রশ্নসহ সব পরীক্ষা এখানে দেখবেন।
-              </p>
-            </div>
-            <ul className="divide-y divide-[#E2E6EC]">
-              {exams.map((ex) => (
-                <li key={ex.id} className="p-4 flex items-start justify-between gap-3">
-                  <div className="space-y-1 min-w-0">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <p className="text-sm font-semibold text-[#0B1220]">{ex.title}</p>
-                      {ex.isDemo && (
-                        <span className="rounded bg-[#FDF6E7] border border-[#D99A26]/40 px-1.5 py-0.5 text-[10px] font-semibold text-[#92600A]">
-                          Demo
-                        </span>
-                      )}
-                      {ex.isPaid ? (
-                        <span className="inline-flex items-center gap-0.5 rounded bg-amber-50 border border-amber-200 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
-                          <Lock className="h-2.5 w-2.5" /> Paid
-                        </span>
-                      ) : (
-                        <span className="rounded bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800">
-                          Free
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-[11px] text-[#64748B] font-mono-num">
-                      {ex.type} · {ex.studentClass} {ex.subject} · {ex.durationMinutes} min ·{' '}
-                      {ex.totalMarks} marks
-                    </p>
+          {/* Saved & Published Exams List */}
+          {(() => {
+            const savedExams = exams.filter((ex) => ex.published === false);
+            const publishedExams = exams.filter((ex) => ex.published !== false);
+            const shownExams = examListTab === 'saved' ? savedExams : publishedExams;
+            return (
+              <div className="xl:col-span-5 rounded-xl border border-[#E2E6EC] bg-white overflow-hidden">
+                <div className="grid grid-cols-2 border-b border-[#E2E6EC] bg-[#F8F9FB]">
+                  <button
+                    type="button"
+                    onClick={() => setExamListTab('saved')}
+                    className={`flex items-center justify-center gap-1.5 px-4 py-3.5 text-xs sm:text-sm font-semibold transition-colors border-b-2 ${
+                      examListTab === 'saved'
+                        ? 'border-[#D99A26] bg-white text-[#0B1220]'
+                        : 'border-transparent text-[#64748B] hover:text-[#0B1220]'
+                    }`}
+                  >
+                    <Save className="h-3.5 w-3.5" />
+                    Saved Exam ({savedExams.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setExamListTab('published')}
+                    className={`flex items-center justify-center gap-1.5 px-4 py-3.5 text-xs sm:text-sm font-semibold transition-colors border-b-2 ${
+                      examListTab === 'published'
+                        ? 'border-[#0B1220] bg-white text-[#0B1220]'
+                        : 'border-transparent text-[#64748B] hover:text-[#0B1220]'
+                    }`}
+                  >
+                    <Send className="h-3.5 w-3.5" />
+                    Published Exam ({publishedExams.length})
+                  </button>
+                </div>
+                <div className="border-b border-[#E2E6EC] px-5 py-2.5">
+                  <p className="font-bn text-[11px] text-[#64748B]">
+                    {examListTab === 'saved'
+                      ? 'সংরক্ষিত পরীক্ষাগুলো Exam Hub-এ দেখা যাবে না। প্রস্তুত হলে Publish বাটনে ক্লিক করুন।'
+                      : 'ডিফল্ট ২০ মার্কের ডেমো প্রশ্নসহ প্রকাশিত সব পরীক্ষা এখানে দেখবেন।'}
+                  </p>
+                </div>
+                {shownExams.length === 0 ? (
+                  <div className="p-8 text-center font-bn text-xs text-[#64748B]">
+                    {examListTab === 'saved'
+                      ? 'কোনো সংরক্ষিত (Saved) পরীক্ষা নেই।'
+                      : 'কোনো প্রকাশিত (Published) পরীক্ষা নেই।'}
                   </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => handleEditExam(ex)}
-                      className="rounded border border-[#E2E6EC] p-1.5 hover:bg-[#F1F5F9]"
-                      title="Edit"
-                    >
-                      <Pencil className="h-3.5 w-3.5" />
-                    </button>
-                    {!ex.isDemo && (
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          try {
-                            await deleteExamByAdmin(ex.id);
-                            await onRefresh();
-                            flash('success', 'পরীক্ষা ডিলিট করা হয়েছে।');
-                          } catch (err) {
-                            flash('error', err instanceof Error ? err.message : 'ডিলিট ব্যর্থ।');
-                          }
-                        }}
-                        className="rounded border border-[#E2E6EC] p-1.5 text-[#64748B] hover:border-red-200 hover:bg-red-50 hover:text-red-700"
-                        title="Delete"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    )}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </div>
+                ) : (
+                  <ul className="divide-y divide-[#E2E6EC]">
+                    {shownExams.map((ex) => (
+                      <li key={ex.id} className="p-4 flex items-start justify-between gap-3">
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <p className="text-sm font-semibold text-[#0B1220]">{ex.title}</p>
+                            {ex.published === false && (
+                              <span className="rounded bg-slate-100 border border-slate-200 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
+                                Saved
+                              </span>
+                            )}
+                            {ex.isDemo && (
+                              <span className="rounded bg-[#FDF6E7] border border-[#D99A26]/40 px-1.5 py-0.5 text-[10px] font-semibold text-[#92600A]">
+                                Demo
+                              </span>
+                            )}
+                            {ex.isPaid ? (
+                              <span className="inline-flex items-center gap-0.5 rounded bg-amber-50 border border-amber-200 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+                                <Lock className="h-2.5 w-2.5" /> Paid
+                              </span>
+                            ) : (
+                              <span className="rounded bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800">
+                                Free
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[11px] text-[#64748B] font-mono-num">
+                            {ex.type} · {ex.studentClass} {ex.subject} · {ex.durationMinutes} min ·{' '}
+                            {ex.totalMarks} marks
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {ex.published === false ? (
+                            <button
+                              type="button"
+                              disabled={togglingExamId === ex.id}
+                              onClick={() => handleToggleExamPublish(ex, true)}
+                              className="inline-flex items-center gap-1 rounded bg-[#0B1220] px-2 py-1 text-[11px] font-semibold text-white hover:bg-[#1E293B] disabled:opacity-60"
+                              title="Publish Exam"
+                            >
+                              {togglingExamId === ex.id ? (
+                                <Loader2 className="h-3 w-3 animate-spin" />
+                              ) : (
+                                <Send className="h-3 w-3" />
+                              )}
+                              Publish
+                            </button>
+                          ) : (
+                            !ex.isDemo && (
+                              <button
+                                type="button"
+                                disabled={togglingExamId === ex.id}
+                                onClick={() => handleToggleExamPublish(ex, false)}
+                                className="rounded border border-[#E2E6EC] p-1.5 text-[#64748B] hover:bg-[#F1F5F9] hover:text-[#0B1220] disabled:opacity-60"
+                                title="Move to Saved Exam"
+                              >
+                                <Save className="h-3.5 w-3.5" />
+                              </button>
+                            )
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleEditExam(ex)}
+                            className="rounded border border-[#E2E6EC] p-1.5 hover:bg-[#F1F5F9]"
+                            title="Edit"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
+                          {!ex.isDemo && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                try {
+                                  await deleteExamByAdmin(ex.id);
+                                  await onRefresh();
+                                  flash('success', 'পরীক্ষা ডিলিট করা হয়েছে।');
+                                } catch (err) {
+                                  flash('error', err instanceof Error ? err.message : 'ডিলিট ব্যর্থ।');
+                                }
+                              }}
+                              className="rounded border border-[#E2E6EC] p-1.5 text-[#64748B] hover:border-red-200 hover:bg-red-50 hover:text-red-700"
+                              title="Delete"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            );
+          })()}
         </div>
       )}
 
