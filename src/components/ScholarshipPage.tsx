@@ -121,6 +121,7 @@ export function ScholarshipPage() {
   const [indClass, setIndClass] = useState<ScholarshipClass>('Five');
   const [indName, setIndName] = useState('');
   const [indInstitution, setIndInstitution] = useState('');
+  const [indPresentAddress, setIndPresentAddress] = useState('');
   const [indFather, setIndFather] = useState('');
   const [indMother, setIndMother] = useState('');
   const [indDob, setIndDob] = useState('');
@@ -361,12 +362,13 @@ export function ScholarshipPage() {
     if (
       !indName.trim() ||
       !indInstitution.trim() ||
+      !indPresentAddress.trim() ||
       !indFather.trim() ||
       !indMother.trim() ||
       !indDob ||
       !indPhone.trim()
     ) {
-      setIndError('অনুগ্রহ করে অধ্যায়নরত প্রতিষ্ঠানের নামসহ সকল প্রয়োজনীয় তথ্য পূরণ করুন।');
+      setIndError('অনুগ্রহ করে অধ্যায়নরত প্রতিষ্ঠানের নাম ও বর্তমান ঠিকানাসহ সকল প্রয়োজনীয় তথ্য পূরণ করুন।');
       return;
     }
     if (!indPhoto) {
@@ -400,6 +402,7 @@ export function ScholarshipPage() {
             studentClass: indClass,
             studentName: indName,
             institutionName: indInstitution,
+            presentAddress: indPresentAddress,
             fatherName: indFather,
             motherName: indMother,
             dateOfBirth: indDob,
@@ -415,6 +418,7 @@ export function ScholarshipPage() {
             studentClass: indClass,
             studentName: indName,
             institutionName: indInstitution,
+            presentAddress: indPresentAddress,
             fatherName: indFather,
             motherName: indMother,
             dateOfBirth: indDob,
@@ -431,6 +435,7 @@ export function ScholarshipPage() {
       setIndStep('info');
       setIndName('');
       setIndInstitution('');
+      setIndPresentAddress('');
       setIndFather('');
       setIndMother('');
       setIndDob('');
@@ -1956,6 +1961,22 @@ export function ScholarshipPage() {
                     className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 text-sm"
                   />
                 </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[#0B192C]">
+                    বর্তমান ঠিকানা (Present Address) *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={indPresentAddress}
+                    onChange={(e) => setIndPresentAddress(e.target.value)}
+                    placeholder="যেমন: গ্রাম/মহল্লা, ডাকঘর, উপজেলা, জেলা"
+                    className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 text-sm"
+                  />
+                  <p className="mt-1 font-bn text-[11px] text-[#64748B]">
+                    এই ঠিকানার উপর ভিত্তি করে পরীক্ষার কেন্দ্র নির্ধারণ করা হবে।
+                  </p>
+                </div>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
                     <label className="mb-1 block text-xs font-medium text-[#0B192C]">
@@ -2257,6 +2278,7 @@ export function ScholarshipPage() {
                               setIndClass(s.studentClass);
                               setIndName(s.studentName);
                               setIndInstitution(s.institutionName || '');
+                              setIndPresentAddress(s.presentAddress || '');
                               setIndFather(s.fatherName);
                               setIndMother(s.motherName);
                               setIndDob(s.dateOfBirth);
