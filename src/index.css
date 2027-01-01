@@ -82,6 +82,46 @@
   text-wrap: balance;
 }
 
+/* Crisp 8-sided octagonal frame for scholarship recipient cards & photos */
+.ssp-octagon-outer {
+  clip-path: polygon(
+    22px 0%,
+    calc(100% - 22px) 0%,
+    100% 22px,
+    100% calc(100% - 22px),
+    calc(100% - 22px) 100%,
+    22px 100%,
+    0% calc(100% - 22px),
+    0% 22px
+  );
+}
+
+.ssp-octagon-inner {
+  clip-path: polygon(
+    21px 0%,
+    calc(100% - 21px) 0%,
+    100% 21px,
+    100% calc(100% - 21px),
+    calc(100% - 21px) 100%,
+    21px 100%,
+    0% calc(100% - 21px),
+    0% 21px
+  );
+}
+
+.ssp-octagon-photo {
+  clip-path: polygon(
+    28% 0%,
+    72% 0%,
+    100% 28%,
+    100% 72%,
+    72% 100%,
+    28% 100%,
+    0% 72%,
+    0% 28%
+  );
+}
+
 /* Subtle observatory coordinate grid for the hero backdrop */
 .physics-grid {
   background-image:
