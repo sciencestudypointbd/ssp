@@ -59,6 +59,7 @@ import { mergeNotesWithDefaults, sortNoticesPinnedFirst } from '../lib/contentSt
 import { auth } from '../lib/firebase';
 import {
   compressImageToMax60KB,
+  compressSignatureToMax60KB,
   confirmAdmissionWithTransaction,
   deleteAdmissionInFirestore,
   deleteNoteInFirestore,
@@ -2827,7 +2828,7 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
                       <img
                         src={adminSignatureBase64}
                         alt="Official signature preview"
-                        className="max-h-14 max-w-full object-contain"
+                        className="max-h-14 max-w-full object-contain mix-blend-multiply"
                       />
                     ) : (
                       <span className="text-[11px] text-[#94A3B8]">No signature</span>
@@ -2860,7 +2861,7 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
                         if (!file) return;
                         setSavingSignature(true);
                         try {
-                          const result = await compressImageToMax60KB(file);
+                          const result = await compressSignatureToMax60KB(file);
                           await updateSiteConfigInFirestore({
                             adminSignatureBase64: result.dataUrl,
                           });
@@ -2916,7 +2917,7 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
                       <img
                         src={controllerSignatureBase64}
                         alt="Controller of Examinations signature preview"
-                        className="max-h-14 max-w-full object-contain"
+                        className="max-h-14 max-w-full object-contain mix-blend-multiply"
                       />
                     ) : (
                       <span className="text-[11px] text-[#94A3B8]">No signature</span>
@@ -2949,7 +2950,7 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
                         if (!file) return;
                         setSavingControllerSignature(true);
                         try {
-                          const result = await compressImageToMax60KB(file);
+                          const result = await compressSignatureToMax60KB(file);
                           await updateSiteConfigInFirestore({
                             controllerSignatureBase64: result.dataUrl,
                           });
@@ -3011,7 +3012,7 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
                       <img
                         src={coordinatorSignatureBase64}
                         alt="Academic Coordinator signature preview"
-                        className="max-h-14 max-w-full object-contain"
+                        className="max-h-14 max-w-full object-contain mix-blend-multiply"
                       />
                     ) : (
                       <span className="text-[11px] text-[#94A3B8]">No signature</span>
@@ -3044,7 +3045,7 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
                         if (!file) return;
                         setSavingCoordSignature(true);
                         try {
-                          const result = await compressImageToMax60KB(file);
+                          const result = await compressSignatureToMax60KB(file);
                           await updateSiteConfigInFirestore({
                             coordinatorSignatureBase64: result.dataUrl,
                           });
@@ -3103,7 +3104,7 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
                       <img
                         src={directorSignatureBase64}
                         alt="Director signature preview"
-                        className="max-h-14 max-w-full object-contain"
+                        className="max-h-14 max-w-full object-contain mix-blend-multiply"
                       />
                     ) : (
                       <span className="text-[11px] text-[#94A3B8]">No signature</span>
@@ -3136,7 +3137,7 @@ export function AdminPanel({ onBackHome, onContentChanged }: AdminPanelProps) {
                         if (!file) return;
                         setSavingDirSignature(true);
                         try {
-                          const result = await compressImageToMax60KB(file);
+                          const result = await compressSignatureToMax60KB(file);
                           await updateSiteConfigInFirestore({
                             directorSignatureBase64: result.dataUrl,
                           });
