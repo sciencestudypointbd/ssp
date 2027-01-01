@@ -150,7 +150,7 @@ function OctagonAvatar({
 }: OctagonAvatarProps) {
   return (
     <div
-      className={`ssp-octagon-photo shrink-0 p-[2px] bg-gradient-to-br from-[#F4D078] via-[#C59B27] to-[#8E6D15] ${sizeClass}`}
+      className={`ssp-octagon-photo shrink-0 p-[2.5px] bg-gradient-to-br from-[#F4D078] via-[#C59B27] to-[#8E6D15] ${sizeClass}`}
     >
       <div className="ssp-octagon-photo h-full w-full overflow-hidden bg-[#0B1220] flex items-center justify-center">
         {photoBase64 && !failed ? (
@@ -170,6 +170,94 @@ function OctagonAvatar({
         )}
       </div>
     </div>
+  );
+}
+
+interface OctagonScholarshipCardProps {
+  record: UnifiedScholarshipRecord;
+  maxWidthClass?: string;
+  avatarSizeClass?: string;
+  photoFailed: boolean;
+  onPhotoError: () => void;
+  onClick: () => void;
+}
+
+function OctagonScholarshipCard({
+  record,
+  maxWidthClass = 'max-w-[272px]',
+  avatarSizeClass = 'h-[78px] w-[78px]',
+  photoFailed,
+  onPhotoError,
+  onClick,
+}: OctagonScholarshipCardProps) {
+  const footerLine =
+    record.source === 'course'
+      ? record.institution || record.programLabel
+      : [record.programLabel, record.institution].filter(Boolean).join(' · ');
+
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`group relative mx-auto w-full ${maxWidthClass} aspect-square focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D99A26] focus-visible:ring-offset-2 rounded-full transition-transform duration-200 hover:-translate-y-0.5`}
+    >
+      {/* Crisp regular octagon SVG background & uniform 8-edge double border */}
+      <svg
+        viewBox="0 0 200 200"
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 h-full w-full drop-shadow-[0_6px_18px_rgba(11,18,32,0.07)] transition-all duration-200 group-hover:drop-shadow-[0_10px_24px_rgba(197,155,39,0.22)]"
+      >
+        <polygon
+          points="59.4,2.5 140.6,2.5 197.5,59.4 197.5,140.6 140.6,197.5 59.4,197.5 2.5,140.6 2.5,59.4"
+          className="fill-white stroke-[#C59B27]/75 transition-colors duration-200 group-hover:fill-[#FAF8F3] group-hover:stroke-[#A66E12]"
+          strokeWidth="2.5"
+          strokeLinejoin="miter"
+        />
+        <polygon
+          points="61.6,7.5 138.4,7.5 192.5,61.6 192.5,138.4 138.4,192.5 61.6,192.5 7.5,138.4 7.5,61.6"
+          fill="none"
+          className="stroke-[#0B1220]/15 transition-colors duration-200 group-hover:stroke-[#C59B27]/55"
+          strokeWidth="1"
+          strokeLinejoin="miter"
+        />
+      </svg>
+
+      {/* Centered content safely inside the octagon */}
+      <div className="relative z-10 flex h-full w-full flex-col items-center justify-center px-6 py-5 text-center gap-1.5">
+        <OctagonAvatar
+          name={record.studentName}
+          photoBase64={record.photoBase64}
+          sizeClass={avatarSizeClass}
+          textClass="text-lg"
+          failed={photoFailed}
+          onError={onPhotoError}
+        />
+
+        <p className="mt-1 text-[10px] font-medium tracking-wide text-[#64748B]">
+          {record.source === 'course'
+            ? 'Course Scholarship'
+            : 'Scholarship Exam'}
+        </p>
+
+        <h3 className="font-display text-lg sm:text-[19px] font-semibold text-[#0B1220] leading-tight max-w-[196px] line-clamp-1 group-hover:text-[#A66E12] transition-colors">
+          {record.studentName}
+        </h3>
+
+        <p className="text-[11px] font-semibold text-[#8E6D15] leading-snug max-w-[188px] line-clamp-2">
+          {getShortScholarshipLabel(record.scholarshipType)}
+        </p>
+
+        <div className="my-0.5 w-14 border-t border-[#D99A26]/45" aria-hidden="true" />
+
+        <p className="text-[11px] text-[#475569] max-w-[176px] truncate leading-tight">
+          {footerLine}
+        </p>
+
+        <p className="tabular-nums text-[10.5px] font-semibold text-[#0B1220]">
+          {record.year}
+        </p>
+      </div>
+    </button>
   );
 }
 
@@ -383,16 +471,14 @@ export function HomeCourseScholarshipsSection({
           </button>
         </div>
 
-        <div className="p-6">
+        <div className="px-6 py-8">
           {loading ? (
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4 place-items-center">
               {[0, 1, 2, 3].map((idx) => (
                 <div
                   key={idx}
-                  className="ssp-octagon-outer h-36 p-[1.5px] bg-[#E2E6EC]"
-                >
-                  <div className="ssp-octagon-inner h-full w-full bg-[#F8F9FB] animate-pulse" />
-                </div>
+                  className="ssp-regular-octagon w-full max-w-[248px] aspect-square bg-[#F1F5F9] animate-pulse"
+                />
               ))}
             </div>
           ) : featured.length === 0 ? (
@@ -406,65 +492,31 @@ export function HomeCourseScholarshipsSection({
             </div>
           ) : (
             <div
-              className={`grid grid-cols-1 gap-4 sm:grid-cols-2 ${
+              className={`grid grid-cols-1 gap-6 sm:grid-cols-2 place-items-center ${
                 featured.length === 1
-                  ? 'lg:grid-cols-1 max-w-md'
+                  ? 'lg:grid-cols-1'
                   : featured.length === 2
-                  ? 'lg:grid-cols-2'
+                  ? 'lg:grid-cols-2 max-w-2xl mx-auto'
                   : featured.length === 3
-                  ? 'lg:grid-cols-3'
+                  ? 'lg:grid-cols-3 max-w-4xl mx-auto'
                   : 'lg:grid-cols-4'
               }`}
             >
               {featured.map((item) => (
-                <button
+                <OctagonScholarshipCard
                   key={item.uid}
-                  type="button"
+                  record={item}
+                  maxWidthClass="max-w-[252px]"
+                  avatarSizeClass="h-[70px] w-[70px]"
+                  photoFailed={Boolean(brokenPhotos[item.uid])}
+                  onPhotoError={() =>
+                    setBrokenPhotos((prev) => ({
+                      ...prev,
+                      [item.uid]: true,
+                    }))
+                  }
                   onClick={() => setSelectedRecord(item)}
-                  className="group ssp-octagon-outer p-[1.5px] bg-[#D99A26]/45 text-left transition-colors hover:bg-[#C59B27] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D99A26]"
-                >
-                  <div className="ssp-octagon-inner h-full flex flex-col justify-between bg-[#FAF8F3]/85 px-6 py-5 transition-colors group-hover:bg-white">
-                    <div className="space-y-3">
-                      <div className="flex items-center gap-3.5">
-                        <OctagonAvatar
-                          name={item.studentName}
-                          photoBase64={item.photoBase64}
-                          sizeClass="h-14 w-14"
-                          textClass="text-sm"
-                          failed={Boolean(brokenPhotos[item.uid])}
-                          onError={() =>
-                            setBrokenPhotos((prev) => ({
-                              ...prev,
-                              [item.uid]: true,
-                            }))
-                          }
-                        />
-                        <div className="min-w-0">
-                          <h3 className="font-display text-lg font-semibold text-[#0B1220] leading-snug truncate group-hover:text-[#A66E12] transition-colors">
-                            {item.studentName}
-                          </h3>
-                          <p className="text-xs text-[#64748B] truncate">
-                            {item.programLabel}
-                            {item.secondaryLabel ? ` · ${item.secondaryLabel}` : ''}
-                          </p>
-                        </div>
-                      </div>
-
-                      <p className="text-xs font-semibold text-[#8E6D15] leading-snug">
-                        {getShortScholarshipLabel(item.scholarshipType)}
-                      </p>
-                    </div>
-
-                    <div className="mt-3 pt-2.5 border-t border-[#E2E6EC] flex items-center justify-between gap-2 text-[11px] text-[#64748B]">
-                      <span className="truncate">
-                        {item.institution || item.programLabel}
-                      </span>
-                      <span className="tabular-nums shrink-0 font-medium text-[#334155]">
-                        {item.year}
-                      </span>
-                    </div>
-                  </div>
-                </button>
+                />
               ))}
             </div>
           )}
@@ -549,7 +601,7 @@ export function AboutScholarshipSection({
       id="scholarships"
       className="mx-auto max-w-[1440px] px-4 py-14 sm:px-6 lg:px-8 border-b border-[#E2E6EC] scroll-mt-24"
     >
-      <div className="flex flex-wrap items-end justify-between gap-4 mb-8">
+      <div className="flex flex-wrap items-end justify-between gap-4 mb-10">
         <div className="max-w-2xl">
           <p className="text-xs font-semibold uppercase tracking-widest text-[#A66E12]">
             Academic Distinctions
@@ -592,14 +644,12 @@ export function AboutScholarshipSection({
       </div>
 
       {loading ? (
-        <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-8 sm:grid-cols-2 lg:grid-cols-3 place-items-center">
           {[0, 1, 2].map((idx) => (
             <div
               key={idx}
-              className="ssp-octagon-outer h-40 p-[1.5px] bg-[#E2E6EC]"
-            >
-              <div className="ssp-octagon-inner h-full w-full bg-white animate-pulse" />
-            </div>
+              className="ssp-regular-octagon w-full max-w-[272px] aspect-square bg-[#E2E6EC]/60 animate-pulse"
+            />
           ))}
         </div>
       ) : filteredRecords.length === 0 ? (
@@ -614,60 +664,35 @@ export function AboutScholarshipSection({
         </div>
       ) : (
         <>
-          <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
+          <div
+            className={`grid grid-cols-1 gap-8 sm:grid-cols-2 place-items-center ${
+              visibleRecords.length === 1
+                ? 'lg:grid-cols-1 max-w-sm mx-auto'
+                : visibleRecords.length === 2
+                ? 'lg:grid-cols-2 max-w-2xl mx-auto'
+                : 'lg:grid-cols-3 max-w-5xl mx-auto'
+            }`}
+          >
             {visibleRecords.map((record) => (
-              <button
+              <OctagonScholarshipCard
                 key={record.uid}
-                type="button"
+                record={record}
+                maxWidthClass="max-w-[272px]"
+                avatarSizeClass="h-[78px] w-[78px]"
+                photoFailed={Boolean(brokenPhotos[record.uid])}
+                onPhotoError={() =>
+                  setBrokenPhotos((prev) => ({
+                    ...prev,
+                    [record.uid]: true,
+                  }))
+                }
                 onClick={() => setSelectedRecord(record)}
-                className="group ssp-octagon-outer p-[1.5px] bg-[#D99A26]/45 text-left transition-colors hover:bg-[#C59B27] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D99A26]"
-              >
-                <div className="ssp-octagon-inner h-full bg-white px-6 py-5 flex flex-col justify-between gap-4 transition-colors group-hover:bg-[#FAF8F3]/60">
-                  <div className="flex items-center gap-4">
-                    <OctagonAvatar
-                      name={record.studentName}
-                      photoBase64={record.photoBase64}
-                      sizeClass="h-[74px] w-[74px]"
-                      textClass="text-lg"
-                      failed={Boolean(brokenPhotos[record.uid])}
-                      onError={() =>
-                        setBrokenPhotos((prev) => ({
-                          ...prev,
-                          [record.uid]: true,
-                        }))
-                      }
-                    />
-                    <div className="min-w-0 space-y-1">
-                      <p className="text-[11px] text-[#64748B]">
-                        {record.source === 'course'
-                          ? 'Course Scholarship'
-                          : 'Scholarship Exam'}
-                      </p>
-                      <h3 className="font-display text-xl font-semibold text-[#0B1220] leading-snug group-hover:text-[#A66E12] transition-colors truncate">
-                        {record.studentName}
-                      </h3>
-                      <p className="text-xs font-semibold text-[#8E6D15] leading-snug">
-                        {getShortScholarshipLabel(record.scholarshipType)}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="border-t border-[#E2E6EC] pt-3 flex items-center justify-between gap-x-3 text-xs text-[#475569]">
-                    <span className="truncate">
-                      {record.programLabel}
-                      {record.institution ? ` · ${record.institution}` : ''}
-                    </span>
-                    <span className="tabular-nums text-[11px] font-medium text-[#64748B] shrink-0">
-                      {record.year}
-                    </span>
-                  </div>
-                </div>
-              </button>
+              />
             ))}
           </div>
 
           {hasMore && (
-            <div className="mt-8 flex justify-center">
+            <div className="mt-10 flex justify-center">
               <button
                 type="button"
                 onClick={() => setShowAll((prev) => !prev)}
