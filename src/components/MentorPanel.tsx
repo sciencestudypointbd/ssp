@@ -25,6 +25,7 @@ import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   CourseItem,
   CourseNoticeItem,
+  EXAM_CLASSES,
   ExamCategory,
   ExamItem,
   ExamType,
@@ -89,6 +90,8 @@ export function MentorPanel({
   // Dashboard states
   const [tab, setTab] = useState<'exams' | 'notices' | 'batches' | 'notes'>('exams');
   const [examListTab, setExamListTab] = useState<'published' | 'saved'>('published');
+  const [examFilterClass, setExamFilterClass] = useState<string>('All');
+  const [examFilterSubject, setExamFilterSubject] = useState<string>('All');
   const [categories, setCategories] = useState<ExamCategory[]>([]);
   const [exams, setExams] = useState<ExamItem[]>([]);
   const [notices, setNotices] = useState<CourseNoticeItem[]>([]);
@@ -1180,7 +1183,30 @@ export function MentorPanel({
             {(() => {
               const savedExams = exams.filter((ex) => ex.published === false);
               const publishedExams = exams.filter((ex) => ex.published !== false);
-              const shownExams = examListTab === 'saved' ? savedExams : publishedExams;
+              const tabExams = examListTab === 'saved' ? savedExams : publishedExams;
+              const examSubjectsForFilter = Array.from(
+                new Set(
+                  [
+                    ...tabExams
+                      .filter((ex) => examFilterClass === 'All' || ex.studentClass === examFilterClass)
+                      .map((ex) => (ex.subject || '').trim()),
+                    ...categories
+                      .filter((c) => examFilterClass === 'All' || c.studentClass === examFilterClass)
+                      .map((c) => (c.subject || '').trim()),
+                  ].filter(Boolean)
+                )
+              ).sort((a, b) => a.localeCompare(b));
+              const shownExams = tabExams.filter((ex) => {
+                if (examFilterClass !== 'All' && ex.studentClass !== examFilterClass) return false;
+                if (
+                  examFilterSubject !== 'All' &&
+                  (ex.subject || '').trim().toLowerCase() !== examFilterSubject.toLowerCase()
+                ) {
+                  return false;
+                }
+                return true;
+              });
+              const hasExamFilter = examFilterClass !== 'All' || examFilterSubject !== 'All';
               return (
                 <div className="xl:col-span-5 rounded-xl border border-[#E2E6EC] bg-white overflow-hidden">
                   <div className="grid grid-cols-2 border-b border-[#E2E6EC] bg-[#F8F9FB]">
@@ -1209,16 +1235,49 @@ export function MentorPanel({
                       Published Exam ({publishedExams.length})
                     </button>
                   </div>
-                  <div className="border-b border-[#E2E6EC] px-5 py-2.5">
+                  <div className="border-b border-[#E2E6EC] px-5 py-2.5 space-y-2.5">
                     <p className="font-bn text-[11px] text-[#64748B]">
                       {examListTab === 'saved'
                         ? 'সংরক্ষিত পরীক্ষাগুলো Exam Hub-এ দেখা যাবে না। প্রস্তুত হলে Publish বাটনে ক্লিক করুন।'
                         : 'নিজের তৈরি পরীক্ষা সরাসরি এডিট করতে পারবেন। ডিলিট করলে Admin অনুমোদনের জন্য Pending থাকবে।'}
                     </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <select
+                        aria-label="Filter exams by class"
+                        value={examFilterClass}
+                        onChange={(e) => {
+                          setExamFilterClass(e.target.value);
+                          setExamFilterSubject('All');
+                        }}
+                        className="rounded-md border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs font-medium text-[#0B1220]"
+                      >
+                        <option value="All">All Classes</option>
+                        {EXAM_CLASSES.filter((c) => c !== 'All').map((cls) => (
+                          <option key={cls} value={cls}>
+                            {cls}
+                          </option>
+                        ))}
+                      </select>
+                      <select
+                        aria-label="Filter exams by subject"
+                        value={examFilterSubject}
+                        onChange={(e) => setExamFilterSubject(e.target.value)}
+                        className="rounded-md border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs font-medium text-[#0B1220]"
+                      >
+                        <option value="All">All Subjects</option>
+                        {examSubjectsForFilter.map((subj) => (
+                          <option key={subj} value={subj}>
+                            {subj}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
                   </div>
                   {shownExams.length === 0 ? (
                     <div className="p-10 text-center font-bn text-sm text-[#64748B]">
-                      {examListTab === 'saved'
+                      {hasExamFilter
+                        ? 'নির্বাচিত ক্লাস ও বিষয়ের জন্য কোনো পরীক্ষা পাওয়া যায়নি।'
+                        : examListTab === 'saved'
                         ? 'কোনো সংরক্ষিত (Saved) পরীক্ষা নেই।'
                         : 'কোনো প্রকাশিত (Published) পরীক্ষা নেই।'}
                     </div>
