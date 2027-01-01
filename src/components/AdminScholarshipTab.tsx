@@ -171,6 +171,11 @@ export function AdminScholarshipTab({
     classLabel: string;
   } | null>(null);
   const [summaryModalOpen, setSummaryModalOpen] = useState(false);
+  const [sumSchoolFilter, setSumSchoolFilter] = useState<string>('all');
+  const [sumClassFilter, setSumClassFilter] = useState<'all' | ScholarshipClass>('all');
+  const [sumStatusFilter, setSumStatusFilter] = useState<
+    'all' | 'draft' | 'pending' | 'approved' | 'rejected'
+  >('all');
 
   // Winners / Results form
   const [editingWinnerId, setEditingWinnerId] = useState<string | null>(null);
@@ -320,6 +325,42 @@ export function AdminScholarshipTab({
       }),
     [students, stuTypeFilter, stuSchoolFilter, stuClassFilter, stuStatusFilter]
   );
+
+  const summaryFilteredStudents = useMemo(
+    () =>
+      students.filter((s) => {
+        if (sumSchoolFilter === '__individual__') {
+          if (s.type !== 'individual') return false;
+        } else if (sumSchoolFilter !== 'all') {
+          const sKey = s.schoolUid || s.schoolCode || s.schoolName || '';
+          if (s.type !== 'institutional' || sKey !== sumSchoolFilter) return false;
+        }
+        if (sumClassFilter !== 'all' && s.studentClass !== sumClassFilter) return false;
+        if (sumStatusFilter !== 'all' && s.status !== sumStatusFilter) return false;
+        return true;
+      }),
+    [students, sumSchoolFilter, sumClassFilter, sumStatusFilter]
+  );
+
+  const summarySchoolLabel =
+    sumSchoolFilter === 'all'
+      ? 'All Institutions'
+      : sumSchoolFilter === '__individual__'
+      ? 'Individual Applicants'
+      : schoolFilterOptions.find((o) => o.key === sumSchoolFilter)?.label ||
+        sumSchoolFilter;
+  const summaryClassLabel =
+    sumClassFilter === 'all' ? 'All Classes' : `Class ${sumClassFilter}`;
+  const summaryStatusLabel =
+    sumStatusFilter === 'all'
+      ? 'All Status'
+      : sumStatusFilter === 'approved'
+      ? 'Approved'
+      : sumStatusFilter === 'pending'
+      ? 'Pending'
+      : sumStatusFilter === 'draft'
+      ? 'Draft'
+      : 'Rejected';
 
   const handleSaveSettings = async () => {
     setSavingSettings(true);
@@ -947,22 +988,70 @@ export function AdminScholarshipTab({
                   </p>
                 </div>
                 <div className="flex flex-col items-start xl:items-end gap-2 shrink-0">
-                  {/* Institution & Class-wise Applicant Summary Download Bar */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 w-full rounded-lg border border-[#C59B27]/50 bg-[#FDFBF5] px-3 py-1.5">
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <FileText className="h-3.5 w-3.5 text-[#A66E12] shrink-0" />
-                      <span className="font-bn text-[11px] font-medium text-[#334155] truncate">
-                        প্রতিষ্ঠান ও ক্লাস ভিত্তিক আবেদনকারীর সংখ্যা তালিকা
-                      </span>
-                    </div>
+                  {/* Summary List Download Bar: Institution -> Class -> Status -> Download */}
+                  <div className="flex flex-wrap lg:flex-nowrap items-center justify-end gap-2 w-full rounded-lg border border-[#C59B27]/50 bg-[#FDFBF5] px-2.5 py-1.5">
+                    <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[#92600A] shrink-0 pr-1">
+                      <FileText className="h-3.5 w-3.5 text-[#A66E12]" />
+                      Summary
+                    </span>
+                    <select
+                      aria-label="Summary Institution"
+                      value={sumSchoolFilter}
+                      onChange={(e) => setSumSchoolFilter(e.target.value)}
+                      className="max-w-[175px] rounded-md border border-[#CBD5E1] bg-white px-2 py-1 text-xs text-[#0B192C]"
+                    >
+                      <option value="all">All Institutions</option>
+                      <option value="__individual__">Individual Applicants</option>
+                      {schoolFilterOptions.map((opt) => (
+                        <option key={opt.key} value={opt.key}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      aria-label="Summary Class"
+                      value={sumClassFilter}
+                      onChange={(e) =>
+                        setSumClassFilter(e.target.value as 'all' | ScholarshipClass)
+                      }
+                      className="rounded-md border border-[#CBD5E1] bg-white px-2 py-1 text-xs text-[#0B192C] shrink-0"
+                    >
+                      <option value="all">All Classes</option>
+                      {SCHOLARSHIP_CLASSES.map((c) => (
+                        <option key={c} value={c}>
+                          Class {c}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      aria-label="Summary Status"
+                      value={sumStatusFilter}
+                      onChange={(e) =>
+                        setSumStatusFilter(
+                          e.target.value as
+                            | 'all'
+                            | 'draft'
+                            | 'pending'
+                            | 'approved'
+                            | 'rejected'
+                        )
+                      }
+                      className="rounded-md border border-[#CBD5E1] bg-white px-2 py-1 text-xs text-[#0B192C] shrink-0"
+                    >
+                      <option value="all">All Status</option>
+                      <option value="draft">Draft (Saved)</option>
+                      <option value="pending">Pending</option>
+                      <option value="approved">Approved</option>
+                      <option value="rejected">Rejected</option>
+                    </select>
                     <button
                       type="button"
-                      disabled={students.length === 0}
+                      disabled={summaryFilteredStudents.length === 0}
                       onClick={() => setSummaryModalOpen(true)}
                       className="inline-flex items-center gap-1.5 rounded-md bg-[#0B192C] px-3 py-1 text-[11px] font-semibold text-white hover:bg-[#132947] disabled:opacity-45 whitespace-nowrap shrink-0 transition-colors"
                     >
                       <Download className="h-3 w-3 text-[#C59B27]" />
-                      Institution Summary List ({students.length})
+                      Download List ({summaryFilteredStudents.length})
                     </button>
                   </div>
 
@@ -2795,8 +2884,10 @@ export function AdminScholarshipTab({
 
       {summaryModalOpen && (
         <PrintableScholarshipSummarySheet
-          students={students}
-          initialStatus={stuStatusFilter}
+          students={summaryFilteredStudents}
+          institutionLabel={summarySchoolLabel}
+          classLabel={summaryClassLabel}
+          statusLabel={summaryStatusLabel}
           examDate={settings.examDate}
           signatureUrl={controllerSignatureUrl}
           onClose={() => setSummaryModalOpen(false)}
