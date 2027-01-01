@@ -555,7 +555,7 @@ export function ExamHubPage({
                     ? `সঠিক উত্তর: ${finishedResult.correctCount || 0}টি · ভুল উত্তর: ${
                         finishedResult.wrongCount || 0
                       }টি`
-                    : 'আপনার লিখিত উত্তর সফলভাবে জমা হয়েছে। Admin খাতা মূল্যায়ন করলে User Panel-এ আপনার প্রাপ্ত নম্বর ও মন্তব্য দেখতে পাবেন।'}
+                    : "আপনার লিখিত উত্তর সফলভাবে জমা হয়েছে। Admin খাতা মূল্যায়ন করলে Student's Profile-এ আপনার প্রাপ্ত নম্বর ও মন্তব্য দেখতে পাবেন।"}
                 </p>
                 <div className="pt-2 flex flex-wrap justify-center gap-3">
                   <button
@@ -574,7 +574,7 @@ export function ExamHubPage({
                       onClick={() => onNavigate('portal')}
                       className="rounded-md border border-[#CBD5E1] bg-white px-5 py-2 text-sm font-medium text-[#0B1220] hover:bg-[#F8F9FB]"
                     >
-                      View in User Panel
+                      View in Student&apos;s Profile
                     </button>
                   )}
                 </div>
@@ -905,7 +905,7 @@ export function ExamHubPage({
               onClick={() => onNavigate('portal')}
               className="rounded-md border border-[#D99A26]/60 bg-[#FDF6E7] px-4 py-2 text-xs font-semibold text-[#92600A] hover:bg-[#FBEAC6]"
             >
-              Login to User Panel (পেইড পরীক্ষার জন্য)
+              Login to Student&apos;s Profile (পেইড পরীক্ষার জন্য)
             </button>
           )}
         </div>
