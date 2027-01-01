@@ -724,7 +724,7 @@ export function ExamHubPage({
             Online Exam Hub
           </h1>
           <p className="mt-3 font-bn text-base leading-relaxed text-[#475569] max-w-2xl">
-            ফ্রি পরীক্ষায় শুধু Registration No দিয়েই অংশ নেওয়া যাবে। পেইড পরীক্ষার জন্য ক্লাস ও সাবজেক্ট বেছে পেমেন্ট Approve হওয়ার পর Admission Roll দিয়ে পরীক্ষা শুরু করতে হবে।
+            ফ্রি পরীক্ষায় কেবল রেজিস্ট্রেশন নম্বর দিয়েই অংশ নেওয়া যাবে। পেইড পরীক্ষার ক্ষেত্রে শ্রেণি ও বিষয় নির্বাচন করে পেমেন্ট অনুমোদিত হওয়ার পর অ্যাডমিশন রোল দিয়ে পরীক্ষা শুরু করতে হবে।
           </p>
         </div>
       </section>
