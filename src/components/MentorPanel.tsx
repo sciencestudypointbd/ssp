@@ -23,8 +23,10 @@ import {
 } from 'lucide-react';
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  AcademicClass,
   CourseItem,
   CourseNoticeItem,
+  EXAM_CLASSES,
   ExamCategory,
   ExamItem,
   ExamType,
@@ -213,7 +215,7 @@ export function MentorPanel({
   const [editingExamId, setEditingExamId] = useState<string | null>(null);
   const [examTitle, setExamTitle] = useState('');
   const [examBnTitle, setExamBnTitle] = useState('');
-  const [examClass, setExamClass] = useState<'SSC' | 'HSC' | 'All'>('HSC');
+  const [examClass, setExamClass] = useState<AcademicClass>('HSC');
   const [examType, setExamType] = useState<ExamType>('MCQ');
   const [examCategoryId, setExamCategoryId] = useState('');
   const [examDuration, setExamDuration] = useState(20);
@@ -760,12 +762,14 @@ export function MentorPanel({
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                 <select
                   value={examClass}
-                  onChange={(e) => setExamClass(e.target.value as 'SSC' | 'HSC' | 'All')}
+                  onChange={(e) => setExamClass(e.target.value as AcademicClass)}
                   className="rounded-md border border-[#CBD5E1] bg-white px-2.5 py-2 text-xs font-medium"
                 >
-                  <option value="SSC">SSC</option>
-                  <option value="HSC">HSC</option>
-                  <option value="All">All Classes</option>
+                  {EXAM_CLASSES.map((cls) => (
+                    <option key={cls} value={cls}>
+                      {cls === 'All' ? 'All Classes' : cls}
+                    </option>
+                  ))}
                 </select>
                 <select
                   value={examType}
