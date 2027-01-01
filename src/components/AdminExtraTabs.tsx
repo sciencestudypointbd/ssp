@@ -35,8 +35,10 @@ import {
   adminResetUserDeviceLock,
   adminSetUserBlocked,
   approvePaymentByAdmin,
+  clearExamSubmissionsByAdmin,
   deleteExamByAdmin,
   deleteExamCategory,
+  deleteExamSubmissionByAdmin,
   deletePaymentByAdmin,
   exportExamResultsCsv,
   gradeCqSubmissionByAdmin,
@@ -436,6 +438,12 @@ export function AdminExamsTab({
   const [gradeMarks, setGradeMarks] = useState('');
   const [gradeFeedback, setGradeFeedback] = useState('');
   const [savingGrade, setSavingGrade] = useState(false);
+
+  // Result Sheet clear / single-row delete confirmation
+  const [confirmClearResults, setConfirmClearResults] = useState(false);
+  const [clearingResults, setClearingResults] = useState(false);
+  const [confirmDeleteSubId, setConfirmDeleteSubId] = useState<string | null>(null);
+  const [deletingSubId, setDeletingSubId] = useState<string | null>(null);
 
   const resetExamForm = () => {
     setEditingExamId(null);
@@ -1352,6 +1360,7 @@ export function AdminExamsTab({
                   onClick={() => {
                     setResultFilter('free');
                     setResultSubjectFilter('All');
+                    setConfirmClearResults(false);
                   }}
                   className={`rounded-md px-3.5 py-1.5 font-semibold ${
                     resultFilter === 'free' ? 'bg-white text-[#0B1220] shadow-xs' : 'text-[#475569]'
@@ -1364,6 +1373,7 @@ export function AdminExamsTab({
                   onClick={() => {
                     setResultFilter('paid');
                     setResultSubjectFilter('All');
+                    setConfirmClearResults(false);
                   }}
                   className={`rounded-md px-3.5 py-1.5 font-semibold ${
                     resultFilter === 'paid' ? 'bg-white text-[#0B1220] shadow-xs' : 'text-[#475569]'
@@ -1372,23 +1382,85 @@ export function AdminExamsTab({
                   Paid Results ({paidResults.length})
                 </button>
               </div>
-              <button
-                type="button"
-                disabled={displayedResults.length === 0}
-                onClick={() =>
-                  exportExamResultsCsv(
-                    resultFilter === 'free' ? 'Free' : 'Paid',
-                    displayedResults,
-                    resultSubjectFilter
-                  )
-                }
-                className="inline-flex items-center gap-1.5 rounded-md border border-[#CBD5E1] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#0B1220] hover:bg-[#F8F9FB] disabled:opacity-50"
-              >
-                <Download className="h-3.5 w-3.5 text-[#A66E12]" />
-                Export {resultFilter === 'free' ? 'Free' : 'Paid'}
-                {resultSubjectFilter !== 'All' ? ` (${resultSubjectFilter})` : ''} CSV
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={displayedResults.length === 0}
+                  onClick={() =>
+                    exportExamResultsCsv(
+                      resultFilter === 'free' ? 'Free' : 'Paid',
+                      displayedResults,
+                      resultSubjectFilter
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-md border border-[#CBD5E1] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#0B1220] hover:bg-[#F8F9FB] disabled:opacity-50"
+                >
+                  <Download className="h-3.5 w-3.5 text-[#A66E12]" />
+                  Export {resultFilter === 'free' ? 'Free' : 'Paid'}
+                  {resultSubjectFilter !== 'All' ? ` (${resultSubjectFilter})` : ''} CSV
+                </button>
+                <button
+                  type="button"
+                  disabled={displayedResults.length === 0 || clearingResults}
+                  onClick={() => setConfirmClearResults(true)}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-red-200 bg-red-50 px-3.5 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100 disabled:opacity-50"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Clear {resultFilter === 'free' ? 'Free' : 'Paid'}
+                  {resultSubjectFilter !== 'All' ? ` (${resultSubjectFilter})` : ''} Sheet
+                </button>
+              </div>
             </div>
+
+            {confirmClearResults && displayedResults.length > 0 && (
+              <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                <p className="font-bn text-xs text-red-900">
+                  আপনি কি নিশ্চিত যে বর্তমান তালিকার{' '}
+                  <strong className="font-mono-num">{displayedResults.length}</strong>টি{' '}
+                  {resultFilter === 'free' ? 'Free' : 'Paid'}
+                  {resultSubjectFilter !== 'All' ? ` (${resultSubjectFilter})` : ''} রেজাল্ট স্থায়ীভাবে মুছে ফেলবেন? (শিক্ষার্থীরা চাইলে পুনরায় পরীক্ষা দিতে পারবে।)
+                </p>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={clearingResults}
+                    onClick={async () => {
+                      setClearingResults(true);
+                      try {
+                        const count = await clearExamSubmissionsByAdmin(displayedResults);
+                        setConfirmClearResults(false);
+                        setConfirmDeleteSubId(null);
+                        await onRefresh();
+                        flash('success', `${count}টি রেজাল্ট সফলভাবে ক্লিয়ার করা হয়েছে।`);
+                      } catch (err) {
+                        flash(
+                          'error',
+                          err instanceof Error ? err.message : 'রেজাল্ট শিট ক্লিয়ার করা যায়নি।'
+                        );
+                      } finally {
+                        setClearingResults(false);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-md bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-60"
+                  >
+                    {clearingResults ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Trash2 className="h-3.5 w-3.5" />
+                    )}
+                    Confirm Clear
+                  </button>
+                  <button
+                    type="button"
+                    disabled={clearingResults}
+                    onClick={() => setConfirmClearResults(false)}
+                    className="rounded-md border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs font-medium text-[#475569] hover:bg-[#F8F9FB]"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
 
             {/* Subject-wise filter tabs */}
             <div className="flex flex-wrap items-center gap-2">
@@ -1397,7 +1469,10 @@ export function AdminExamsTab({
               </span>
               <button
                 type="button"
-                onClick={() => setResultSubjectFilter('All')}
+                onClick={() => {
+                  setResultSubjectFilter('All');
+                  setConfirmClearResults(false);
+                }}
                 className={`rounded-md border px-3 py-1 text-xs font-medium transition-colors ${
                   resultSubjectFilter === 'All'
                     ? 'border-[#0B1220] bg-[#0B1220] text-white'
@@ -1415,7 +1490,10 @@ export function AdminExamsTab({
                   <button
                     key={subj}
                     type="button"
-                    onClick={() => setResultSubjectFilter(subj)}
+                    onClick={() => {
+                      setResultSubjectFilter(subj);
+                      setConfirmClearResults(false);
+                    }}
                     className={`rounded-md border px-3 py-1 text-xs font-medium transition-colors ${
                       active
                         ? 'border-[#D99A26] bg-[#FDF6E7] text-[#0B1220] font-semibold'
@@ -1477,19 +1555,66 @@ export function AdminExamsTab({
                         )}
                       </td>
                       <td className="px-4 py-3 text-right">
-                        {s.examType === 'CQ' && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setGradeTarget(s);
-                              setGradeMarks(String(s.obtainedMarks || ''));
-                              setGradeFeedback(s.feedback || '');
-                            }}
-                            className="rounded-md bg-[#0B1220] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#1E293B]"
-                          >
-                            {s.status === 'graded' ? 'Edit Mark' : 'Grade CQ'}
-                          </button>
-                        )}
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          {s.examType === 'CQ' && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setGradeTarget(s);
+                                setGradeMarks(String(s.obtainedMarks || ''));
+                                setGradeFeedback(s.feedback || '');
+                              }}
+                              className="rounded-md bg-[#0B1220] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#1E293B]"
+                            >
+                              {s.status === 'graded' ? 'Edit Mark' : 'Grade CQ'}
+                            </button>
+                          )}
+                          {confirmDeleteSubId === s.id ? (
+                            <div className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                disabled={deletingSubId === s.id}
+                                onClick={async () => {
+                                  setDeletingSubId(s.id);
+                                  try {
+                                    await deleteExamSubmissionByAdmin(s);
+                                    setConfirmDeleteSubId(null);
+                                    await onRefresh();
+                                    flash('success', `${s.studentName}-এর রেজাল্ট ডিলিট করা হয়েছে।`);
+                                  } catch (err) {
+                                    flash(
+                                      'error',
+                                      err instanceof Error
+                                        ? err.message
+                                        : 'রেজাল্ট ডিলিট করা যায়নি।'
+                                    );
+                                  } finally {
+                                    setDeletingSubId(null);
+                                  }
+                                }}
+                                className="rounded bg-red-600 px-2 py-1 text-[10px] font-semibold text-white hover:bg-red-700 disabled:opacity-60"
+                              >
+                                {deletingSubId === s.id ? '...' : 'Confirm'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteSubId(null)}
+                                className="rounded border border-[#CBD5E1] px-2 py-1 text-[10px] font-medium text-[#475569]"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteSubId(s.id)}
+                              className="rounded border border-[#E2E6EC] p-1.5 text-[#64748B] hover:border-red-200 hover:bg-red-50 hover:text-red-700"
+                              title="Delete result"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   ))}
