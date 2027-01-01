@@ -227,12 +227,33 @@ service cloud.firestore {
     }
 
     // Exam Submissions (Free by Reg No, Paid by Verified User + Admission Roll)
-    // Grading CQ & full list/export are Admin-only; students can read their own submissions.
+    // Grading CQ & full list/export are Admin-only; students can read their own submissions
+    // matched by userId, registration number, or admission roll.
     match /examSubmissions/{subId} {
       allow get: if isAdmin()
-        || (isSignedIn() && resource.data.userId == request.auth.uid);
+        || (isSignedIn() && (
+          resource.data.userId == request.auth.uid
+          || (exists(/databases/$(database)/documents/users/$(request.auth.uid))
+              && (
+                get(/databases/$(database)/documents/users/$(request.auth.uid)).data.regNo == resource.data.regNo
+                || ('admissionRoll' in resource.data
+                    && resource.data.admissionRoll != ''
+                    && 'admissionRoll' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data
+                    && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.admissionRoll == resource.data.admissionRoll)
+              ))
+        ));
       allow list: if isAdmin()
-        || (isSignedIn() && resource.data.userId == request.auth.uid);
+        || (isSignedIn() && (
+          resource.data.userId == request.auth.uid
+          || (exists(/databases/$(database)/documents/users/$(request.auth.uid))
+              && (
+                get(/databases/$(database)/documents/users/$(request.auth.uid)).data.regNo == resource.data.regNo
+                || ('admissionRoll' in resource.data
+                    && resource.data.admissionRoll != ''
+                    && 'admissionRoll' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data
+                    && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.admissionRoll == resource.data.admissionRoll)
+              ))
+        ));
       allow create: if request.resource.data.examId is string
         && request.resource.data.regNo is string
         && request.resource.data.regNo.size() >= 4
