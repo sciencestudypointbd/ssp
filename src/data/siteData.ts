@@ -22,16 +22,16 @@ export interface MoreMenuItem {
 
 export const MORE_MENU_ITEMS: MoreMenuItem[] = [
   {
-    id: 'presentations',
-    label: 'Presentation',
-    bnLabel: 'প্রেজেন্টেশন',
-    description: 'আলো, চুম্বক ও কোয়ান্টাম বিষয়ক স্লাইড ও HTML প্রেজেন্টেশন',
-  },
-  {
     id: 'notes',
     label: 'Notes & Suggestion',
     bnLabel: 'নোটস ও সাজেশন',
     description: 'ক্যাটাগরি অনুযায়ী অধ্যায়ভিত্তিক নোট ও পরীক্ষার সাজেশন',
+  },
+  {
+    id: 'courses',
+    label: 'Courses',
+    bnLabel: 'কোর্সসমূহ',
+    description: 'SSC, HSC ও অনার্স পর্যায়ের ব্যাচভিত্তিক কোর্স ও ভর্তি',
   },
   {
     id: 'exams',
@@ -507,11 +507,14 @@ export interface McqQuestion {
   explanation?: string;
 }
 
+export type CqAnswerMode = 'both' | 'text' | 'photo';
+
 export interface CqQuestion {
   id: string;
   prompt: string;
   marks: number;
   subQuestions?: string;
+  answerMode?: CqAnswerMode;
 }
 
 export type ExamType = 'MCQ' | 'CQ';
