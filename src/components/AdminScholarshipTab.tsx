@@ -22,7 +22,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
-import { ChangeEvent, FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import { ChangeEvent, FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   SCHOLARSHIP_CLASSES,
   SCHOLARSHIP_TYPES,
@@ -36,6 +36,7 @@ import {
   ScholarshipWinner,
 } from '../data/siteData';
 import {
+  attachScholarshipWinnerPhoto,
   batchAssignRollsAndCenterByAdmin,
   DEFAULT_SCHOLARSHIP_FEES,
   deleteScholarshipNoticeByAdmin,
@@ -230,6 +231,39 @@ export function AdminScholarshipTab({
   useEffect(() => {
     loadAll();
   }, [loadAll]);
+
+  // Silently sync missing admit card photos from scholarshipStudents into existing public winner records
+  const syncedWinnerPhotoIdsRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (loading || students.length === 0 || winners.length === 0) return;
+    const toBackfill = winners
+      .filter((w) => !w.photoBase64 && !syncedWinnerPhotoIdsRef.current.has(w.id))
+      .map((w) => {
+        const cleanRoll = (w.rollNo || '').trim().toUpperCase();
+        if (!cleanRoll) return null;
+        const match = students.find(
+          (s) => s.rollNo && s.rollNo.trim().toUpperCase() === cleanRoll && s.photoBase64
+        );
+        if (!match?.photoBase64) return null;
+        return { id: w.id, photoBase64: match.photoBase64 };
+      })
+      .filter((item): item is { id: string; photoBase64: string } => Boolean(item));
+
+    if (toBackfill.length === 0) return;
+    toBackfill.forEach((item) => syncedWinnerPhotoIdsRef.current.add(item.id));
+    Promise.all(
+      toBackfill.map((item) =>
+        attachScholarshipWinnerPhoto(item.id, item.photoBase64).catch(() => null)
+      )
+    ).then(() => {
+      setWinners((prev) =>
+        prev.map((w) => {
+          const hit = toBackfill.find((item) => item.id === w.id);
+          return hit ? { ...w, photoBase64: hit.photoBase64 } : w;
+        })
+      );
+    });
+  }, [loading, students, winners]);
 
   const schoolFilterOptions = useMemo(() => {
     const map = new Map<string, { key: string; label: string; schoolName: string }>();
@@ -449,6 +483,7 @@ export function AdminScholarshipTab({
           scholarshipType: effectiveWinType,
           schoolCode: winSchoolCode,
           schoolName: winSchoolName,
+          photoBase64: matchedWinnerStudent?.photoBase64 || undefined,
           note: winNote,
         },
         editingWinnerId || undefined
