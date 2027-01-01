@@ -15,10 +15,10 @@ export const EXAM_CLASSES = [
 export type AcademicClass = (typeof EXAM_CLASSES)[number];
 
 export const SUBJECTS_BY_EXAM_CLASS: Record<AcademicClass, string[]> = {
-  'Class 6': ['Math', 'English', 'Science'],
-  'Class 7': ['Math', 'English', 'Science'],
-  'Class 8': ['Math', 'English', 'Science'],
-  SSC: ['Physics', 'Chemistry', 'Math', 'English', 'Biology', 'ICT'],
+  'Class 6': ['Mathematics', 'English', 'Science'],
+  'Class 7': ['Mathematics', 'English', 'Science'],
+  'Class 8': ['Mathematics', 'English', 'Science'],
+  SSC: ['Physics', 'Chemistry', 'Mathematics', 'English', 'Biology', 'ICT'],
   HSC: [
     'Physics 1st',
     'Physics 2nd',
@@ -35,12 +35,12 @@ export const SUBJECTS_BY_EXAM_CLASS: Record<AcademicClass, string[]> = {
   Undergraduate: [
     'Physics Major',
     'Physics Non-Major',
-    'Math',
+    'Mathematics',
     'ICT (Compulsory)',
     'Chemistry',
   ],
   All: [
-    'Math',
+    'Mathematics',
     'English',
     'Science',
     'Physics',
@@ -64,7 +64,7 @@ export const SUBJECTS_BY_EXAM_CLASS: Record<AcademicClass, string[]> = {
 };
 
 export const SUBJECT_LABEL_BN: Record<string, string> = {
-  Math: 'গণিত',
+  Mathematics: 'গণিত',
   English: 'ইংরেজি',
   Science: 'বিজ্ঞান',
 };
