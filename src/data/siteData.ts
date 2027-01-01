@@ -1,4 +1,105 @@
-export type ProgramId = 'ssc' | 'hsc' | 'undergraduate';
+export type ProgramId = 'below_ssc' | 'ssc' | 'hsc' | 'undergraduate';
+
+export const BELOW_SSC_CLASSES = ['Class 6', 'Class 7', 'Class 8'] as const;
+export type BelowSscClass = (typeof BELOW_SSC_CLASSES)[number];
+
+export const EXAM_CLASSES = [
+  'Class 6',
+  'Class 7',
+  'Class 8',
+  'SSC',
+  'HSC',
+  'Undergraduate',
+  'All',
+] as const;
+export type AcademicClass = (typeof EXAM_CLASSES)[number];
+
+export const SUBJECTS_BY_EXAM_CLASS: Record<AcademicClass, string[]> = {
+  'Class 6': ['Math', 'English', 'Science'],
+  'Class 7': ['Math', 'English', 'Science'],
+  'Class 8': ['Math', 'English', 'Science'],
+  SSC: ['Physics', 'Chemistry', 'Math', 'English', 'Biology', 'ICT'],
+  HSC: [
+    'Physics 1st',
+    'Physics 2nd',
+    'Chemistry 1st',
+    'Chemistry 2nd',
+    'Biology 1st',
+    'Biology 2nd',
+    'Math 1st',
+    'Math 2nd',
+    'English 1st',
+    'English 2nd',
+    'ICT',
+  ],
+  Undergraduate: [
+    'Physics Major',
+    'Physics Non-Major',
+    'Math',
+    'ICT (Compulsory)',
+    'Chemistry',
+  ],
+  All: [
+    'Math',
+    'English',
+    'Science',
+    'Physics',
+    'Chemistry',
+    'Biology',
+    'Physics 1st',
+    'Physics 2nd',
+    'Chemistry 1st',
+    'Chemistry 2nd',
+    'Biology 1st',
+    'Biology 2nd',
+    'Math 1st',
+    'Math 2nd',
+    'English 1st',
+    'English 2nd',
+    'ICT',
+    'Physics Major',
+    'Physics Non-Major',
+    'ICT (Compulsory)',
+  ],
+};
+
+export const SUBJECT_LABEL_BN: Record<string, string> = {
+  Math: 'গণিত',
+  English: 'ইংরেজি',
+  Science: 'বিজ্ঞান',
+};
+
+export const REGISTRATION_PROGRAMS: Array<{
+  id: ProgramId;
+  title: string;
+  shortLabel: string;
+  bnTitle: string;
+}> = [
+  {
+    id: 'below_ssc',
+    title: 'Below SSC',
+    shortLabel: 'Below SSC',
+    bnTitle: 'ষষ্ঠ–অষ্টম শ্রেণি (Class 6–8)',
+  },
+  {
+    id: 'ssc',
+    title: 'SSC Program',
+    shortLabel: 'SSC',
+    bnTitle: 'এসএসসি প্রোগ্রাম',
+  },
+  {
+    id: 'hsc',
+    title: 'HSC Program',
+    shortLabel: 'HSC',
+    bnTitle: 'এইচএসসি প্রোগ্রাম',
+  },
+  {
+    id: 'undergraduate',
+    title: 'Undergraduate',
+    shortLabel: 'Undergraduate',
+    bnTitle: 'অনার্স / স্নাতক প্রোগ্রাম',
+  },
+];
 export type PageView =
   | 'home'
   | 'courses'
@@ -461,7 +562,7 @@ export interface PaymentRequest {
   targetType: PaymentTargetType;
   targetId: string;
   targetTitle: string;
-  studentClass?: 'SSC' | 'HSC' | 'All';
+  studentClass?: AcademicClass;
   subject?: string;
   amount: number;
   method: PaymentMethod;
@@ -480,7 +581,7 @@ export interface UserEntitlement {
   targetType: PaymentTargetType;
   targetId: string;
   targetTitle: string;
-  studentClass?: 'SSC' | 'HSC' | 'All';
+  studentClass?: AcademicClass;
   subject?: string;
   paymentId: string;
   unlockedAtMs: number;
@@ -498,7 +599,7 @@ export interface ExamCategory {
   id: string;
   name: string;
   bnName: string;
-  studentClass: 'SSC' | 'HSC' | 'All';
+  studentClass: AcademicClass;
   subject: string;
   isPaid: boolean;
   price: number;
@@ -533,7 +634,7 @@ export interface ExamItem {
   bnTitle: string;
   categoryId: string;
   categoryName: string;
-  studentClass: 'SSC' | 'HSC' | 'All';
+  studentClass: AcademicClass;
   subject: string;
   type: ExamType;
   isPaid: boolean;
@@ -556,7 +657,7 @@ export interface ExamSubmission {
   examTitle: string;
   examType: ExamType;
   categoryId: string;
-  studentClass: 'SSC' | 'HSC' | 'All';
+  studentClass: AcademicClass;
   subject: string;
   isPaid: boolean;
   userId?: string;
@@ -603,6 +704,7 @@ export interface AdmissionRecord {
   institution?: string;
   programId: ProgramId;
   programTitle: string;
+  subClass?: BelowSscClass;
   subjects: string[];
   email: string;
   dateOfBirth: string;
