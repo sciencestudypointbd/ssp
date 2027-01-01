@@ -783,6 +783,7 @@ export default function App() {
             onSelectCourse={(course) => setSelectedCourse(course)}
             onBuyCourse={handleBuyCourse}
             onOpenRegister={(progId, subj) => openRegister(progId, subj)}
+            onOpenPortal={() => handleNavigate('portal')}
             onSubmitAdmission={handleSubmitAdmission}
           />
         )}
