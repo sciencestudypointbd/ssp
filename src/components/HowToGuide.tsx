@@ -199,9 +199,14 @@ const GUIDE_TABS: GuideTab[] = [
 interface HowToGuideProps {
   onNavigate: (page: PageView) => void;
   onOpenRegister: () => void;
+  compact?: boolean;
 }
 
-export function HowToGuide({ onNavigate, onOpenRegister }: HowToGuideProps) {
+export function HowToGuide({
+  onNavigate,
+  onOpenRegister,
+  compact = false,
+}: HowToGuideProps) {
   const [activeTabId, setActiveTabId] = useState<GuideTabId>('account');
   const [activeStepIdx, setActiveStepIdx] = useState(0);
   const [isPlaying, setIsPlaying] = useState(true);
@@ -250,6 +255,189 @@ export function HowToGuide({ onNavigate, onOpenRegister }: HowToGuideProps) {
       onNavigate('exams');
     }
   };
+
+  if (compact) {
+    return (
+      <div
+        id="how-to-guide"
+        className="h-full flex flex-col justify-between rounded-xl border border-[#0B1220] bg-[#0B1220] physics-grid-dark p-5 sm:p-6 text-white shadow-lg"
+      >
+        <div className="space-y-4">
+          <div className="space-y-1">
+            <p className="text-[11px] font-medium tracking-wide text-[#D99A26]">
+              Quick Start Guide
+            </p>
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-display text-xl sm:text-2xl font-semibold text-white">
+                {currentTab.labelBn}
+              </h2>
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={handlePrev}
+                  aria-label="Previous step"
+                  className="flex h-7 w-7 items-center justify-center rounded-md border border-white/15 bg-white/5 text-white/80 hover:bg-white/15 hover:text-white transition-colors cursor-pointer"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsPlaying((p) => !p);
+                    setTickKey((k) => k + 1);
+                  }}
+                  aria-label={isPlaying ? 'Pause walkthrough' : 'Play walkthrough'}
+                  className="flex h-7 w-7 items-center justify-center rounded-md border border-[#D99A26]/40 bg-[#D99A26]/15 text-[#D99A26] hover:bg-[#D99A26]/25 transition-colors cursor-pointer"
+                >
+                  {isPlaying ? (
+                    <Pause className="h-3 w-3" />
+                  ) : (
+                    <Play className="h-3 w-3 ml-0.5" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleNext}
+                  aria-label="Next step"
+                  className="flex h-7 w-7 items-center justify-center rounded-md border border-white/15 bg-white/5 text-white/80 hover:bg-white/15 hover:text-white transition-colors cursor-pointer"
+                >
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* 3 Compact Tabs */}
+          <div
+            role="tablist"
+            aria-label="Student guide sections"
+            className="grid grid-cols-3 gap-1.5 rounded-lg border border-white/10 bg-white/5 p-1"
+          >
+            {GUIDE_TABS.map((tab) => {
+              const isSelected = tab.id === activeTabId;
+              return (
+                <button
+                  key={tab.id}
+                  role="tab"
+                  type="button"
+                  aria-selected={isSelected}
+                  onClick={() => handleSelectTab(tab.id)}
+                  className={`rounded-md px-2 py-1.5 text-center transition-all cursor-pointer ${
+                    isSelected
+                      ? 'bg-[#D99A26] text-[#0B1220]'
+                      : 'text-[#CBD5E1] hover:bg-white/10 hover:text-white'
+                  }`}
+                >
+                  <span className="block font-bn text-[11px] font-semibold leading-tight truncate">
+                    {tab.labelBn}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Animated Step Spotlight */}
+          <div
+            key={`compact-spotlight-${activeTabId}-${activeStepIdx}`}
+            className="space-y-3.5 animate-guide-enter pt-1"
+          >
+            <div className="flex items-center justify-between gap-2 text-[11px]">
+              <span className="font-mono-num font-semibold text-[#D99A26]">
+                STEP 0{activeStepIdx + 1} / 0{currentTab.steps.length}
+              </span>
+              <span className="font-bn text-[#94A3B8]">{currentStep.badgeText}</span>
+            </div>
+
+            <div className="h-1 w-full overflow-hidden rounded-full bg-white/10">
+              <div
+                key={`compact-progress-${activeTabId}-${activeStepIdx}-${tickKey}-${isPlaying ? 'play' : 'pause'}`}
+                className={`h-full w-full bg-[#D99A26] ${
+                  isPlaying ? 'animate-guide-progress' : 'scale-x-100 opacity-50'
+                }`}
+              />
+            </div>
+
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#D99A26]/15 border border-[#D99A26]/40 text-[#D99A26]">
+                <ActiveIcon className="h-5 w-5" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-[10px] uppercase tracking-wider text-[#94A3B8]">
+                  {currentStep.titleEn}
+                </p>
+                <h3 className="font-bn text-base font-semibold text-white leading-snug">
+                  {currentStep.titleBn}
+                </h3>
+              </div>
+            </div>
+
+            {currentStep.codeHint && (
+              <div className="rounded-lg border border-[#D99A26]/30 bg-white/5 px-3 py-2 flex items-center justify-between gap-2">
+                <span className="font-bn text-[11px] text-[#CBD5E1]">নির্দেশনা</span>
+                <span className="font-mono-num text-xs font-semibold text-[#F6C86E] truncate">
+                  {currentStep.codeHint}
+                </span>
+              </div>
+            )}
+
+            <p className="font-bn text-xs sm:text-sm leading-relaxed text-[#CBD5E1]">
+              {currentStep.descBn}
+            </p>
+
+            <ul className="space-y-1.5">
+              {currentStep.previewPoints.map((point) => (
+                <li
+                  key={point}
+                  className="flex items-center gap-2 font-bn text-xs text-white/90"
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#D99A26]" />
+                  <span>{point}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+
+        <div className="mt-5 pt-4 border-t border-white/10 space-y-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handlePrimaryAction}
+              className="inline-flex items-center gap-1.5 rounded-md bg-[#D99A26] px-3.5 py-2 text-xs font-semibold text-[#0B1220] hover:bg-[#E5AA38] transition-colors cursor-pointer"
+            >
+              <span className="font-bn">{currentTab.ctaLabelBn}</span>
+              <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+            {activeTabId === 'account' && (
+              <button
+                type="button"
+                onClick={onOpenRegister}
+                className="inline-flex items-center gap-1 rounded-md border border-white/20 px-3 py-2 text-xs font-medium text-white hover:bg-white/10 transition-colors cursor-pointer"
+              >
+                Register Now
+              </button>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            {currentTab.steps.map((s, idx) => (
+              <button
+                key={s.titleEn}
+                type="button"
+                aria-label={`Go to step ${idx + 1}`}
+                onClick={() => handleSelectStep(idx)}
+                className={`h-1.5 rounded-full transition-all cursor-pointer ${
+                  idx === activeStepIdx
+                    ? 'w-7 bg-[#D99A26]'
+                    : 'w-2 bg-white/25 hover:bg-white/45'
+                }`}
+              />
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <section
