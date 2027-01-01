@@ -21,7 +21,6 @@ import {
   XCircle,
 } from 'lucide-react';
 import { FormEvent, useMemo, useState } from 'react';
-import { DEFAULT_DEMO_EXAM } from '../data/examDefaults';
 import { McqHtmlImportModal } from './McqHtmlImportModal';
 import {
   AcademicClass,
@@ -689,19 +688,6 @@ export function AdminExamsTab({
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleLoadDemoIntoFirestore = async () => {
-    setSavingExam('publish');
-    try {
-      await saveExamByAdmin(DEFAULT_DEMO_EXAM, DEFAULT_DEMO_EXAM.id);
-      await onRefresh();
-      flash('success', '২০ মার্কের ২০টি MCQ ডেমো প্রশ্ন সফলভাবে সংরক্ষিত হয়েছে।');
-    } catch (err) {
-      flash('error', err instanceof Error ? err.message : 'ডেমো প্রশ্ন সেভ হয়নি।');
-    } finally {
-      setSavingExam(null);
-    }
-  };
-
   const handleSaveGrade = async (e: FormEvent) => {
     e.preventDefault();
     if (!gradeTarget) return;
@@ -820,24 +806,15 @@ export function AdminExamsTab({
               <h2 className="font-display text-xl font-semibold text-[#0B1220]">
                 {editingExamId ? 'Edit Exam' : 'Create New Exam (MCQ / CQ)'}
               </h2>
-              <div className="flex gap-2">
-                {editingExamId && (
-                  <button
-                    type="button"
-                    onClick={resetExamForm}
-                    className="text-xs text-[#64748B] hover:text-[#0B1220]"
-                  >
-                    Cancel Edit
-                  </button>
-                )}
+              {editingExamId && (
                 <button
                   type="button"
-                  onClick={handleLoadDemoIntoFirestore}
-                  className="rounded border border-[#D99A26]/60 bg-[#FDF6E7] px-2.5 py-1 text-[11px] font-semibold text-[#92600A] hover:bg-[#FBEAC6]"
+                  onClick={resetExamForm}
+                  className="text-xs text-[#64748B] hover:text-[#0B1220]"
                 >
-                  Sync 20-MCQ Demo
+                  Cancel Edit
                 </button>
-              </div>
+              )}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
