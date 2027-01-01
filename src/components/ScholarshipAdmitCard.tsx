@@ -195,7 +195,7 @@ function AdmitCardSheet({
                 <img
                   src={signatureUrl}
                   alt="Authorized signature"
-                  className="max-h-9 max-w-[150px] object-contain"
+                  className="max-h-9 max-w-[150px] object-contain mix-blend-multiply"
                 />
               )}
             </div>
