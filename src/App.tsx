@@ -147,6 +147,7 @@ export default function App() {
   const [programs, setPrograms] = useState<ProgramGroup[]>(PROGRAMS);
   const [mentors, setMentors] = useState<MentorProfile[]>(DEFAULT_MENTORS);
   const [pinnedPresentationIds, setPinnedPresentationIds] = useState<string[]>([]);
+  const [officialSignatureUrl, setOfficialSignatureUrl] = useState<string>('');
   const [courseScholarships, setCourseScholarships] = useState<
     CourseScholarshipWinner[]
   >([]);
@@ -242,6 +243,7 @@ export default function App() {
       ]);
 
       setPinnedPresentationIds(siteConfig.pinnedPresentationIds);
+      setOfficialSignatureUrl(siteConfig.adminSignatureBase64 || '');
       setMentors(remoteMentors);
       setCourseScholarships(remoteCourseScholarships);
       setScholarshipWinners(remoteScholarshipWinners);
@@ -580,97 +582,101 @@ export default function App() {
               </div>
             </section>
 
-            {/* NOTICE BOARD BOX (Latest 5–6 headlines + All Notice button) */}
-            <section className="mx-auto max-w-[1440px] px-4 pt-14 sm:px-6 lg:px-8">
-              <div className="rounded-xl border border-[#E2E6EC] bg-white overflow-hidden">
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E2E6EC] bg-[#F8F9FB] px-6 py-4">
-                  <div className="flex items-center gap-2.5">
-                    <Bell className="h-4.5 w-4.5 text-[#A66E12]" />
-                    <h2 className="font-display text-xl sm:text-2xl font-semibold text-[#0B1220]">
-                      Notice Board
-                    </h2>
-                  </div>
-                  <p className="font-bn text-xs text-[#64748B]">
-                    সর্বশেষ {latestNotices.length}টি প্রকাশিত নোটিশ (সর্বোচ্চ ৬টি)
-                  </p>
-                </div>
+            {/* NOTICE BOARD + TOP COURSE SCHOLARSHIPS (Left) & PRESENTATION GUIDE (Right) */}
+            <section className="mx-auto max-w-[1440px] px-4 py-12 sm:px-6 lg:px-8">
+              <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
+                <div className="lg:col-span-7 space-y-6">
+                  {/* NOTICE BOARD BOX (Latest 5–6 headlines + All Notice button) */}
+                  <div className="rounded-xl border border-[#E2E6EC] bg-white overflow-hidden">
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E2E6EC] bg-[#F8F9FB] px-5 py-3.5 sm:px-6">
+                      <div className="flex items-center gap-2.5">
+                        <Bell className="h-4.5 w-4.5 text-[#A66E12]" />
+                        <h2 className="font-display text-xl sm:text-2xl font-semibold text-[#0B1220]">
+                          Notice Board
+                        </h2>
+                      </div>
+                      <p className="font-bn text-xs text-[#64748B]">
+                        সর্বশেষ {latestNotices.length}টি প্রকাশিত নোটিশ (সর্বোচ্চ ৬টি)
+                      </p>
+                    </div>
 
-                <ul className="divide-y divide-[#E2E6EC]">
-                  {latestNotices.map((notice) => (
-                    <li key={notice.id}>
+                    <ul className="divide-y divide-[#E2E6EC]">
+                      {latestNotices.map((notice) => (
+                        <li key={notice.id}>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedNotice(notice)}
+                            className="group flex w-full flex-col gap-1.5 px-5 py-3.5 sm:px-6 text-left transition-colors hover:bg-[#F8F9FB] sm:flex-row sm:items-center sm:justify-between"
+                          >
+                            <div className="min-w-0 space-y-0.5">
+                              <p className="font-bn text-[15px] font-semibold text-[#0B1220] group-hover:text-[#A66E12] transition-colors truncate flex items-center gap-2">
+                                {notice.pinned && (
+                                  <Pin className="h-3.5 w-3.5 shrink-0 fill-[#D99A26] text-[#A66E12]" />
+                                )}
+                                <span className="truncate">{notice.bnTitle}</span>
+                              </p>
+                              <p className="text-xs text-[#64748B] flex flex-wrap items-center gap-x-1.5">
+                                {notice.pinned && (
+                                  <span className="text-[#A66E12] font-semibold">
+                                    Pinned ·
+                                  </span>
+                                )}
+                                <span>{notice.category}</span>
+                                <span aria-hidden="true">·</span>
+                                <span className="font-mono-num">{notice.date}</span>
+                                {(notice.pdfData || notice.pdfUrl) && (
+                                  <span className="inline-flex items-center gap-1 rounded bg-[#FDF6E7] px-1.5 py-0.5 text-[10px] font-semibold text-[#A66E12] border border-[#D99A26]/30">
+                                    <FileText className="h-3 w-3" />
+                                    PDF
+                                  </span>
+                                )}
+                                {notice.isIntro && (
+                                  <span className="text-[#A66E12] font-medium">
+                                    · Introductory
+                                  </span>
+                                )}
+                              </p>
+                            </div>
+                            <span className="inline-flex items-center gap-1 text-xs font-medium text-[#0B1220] shrink-0 group-hover:text-[#A66E12]">
+                              {notice.pdfData || notice.pdfUrl ? 'Open PDF' : 'Read'}
+                              <ArrowUpRight className="h-3.5 w-3.5" />
+                            </span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+
+                    <div className="border-t border-[#E2E6EC] bg-[#F8F9FB]/60 px-5 py-3 sm:px-6 flex justify-end">
                       <button
                         type="button"
-                        onClick={() => setSelectedNotice(notice)}
-                        className="group flex w-full flex-col gap-1.5 px-6 py-4 text-left transition-colors hover:bg-[#F8F9FB] sm:flex-row sm:items-center sm:justify-between"
+                        onClick={() => handleNavigate('notices')}
+                        className="inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-md border border-[#CBD5E1] bg-white px-4 py-1.5 text-xs font-semibold text-[#0B1220] hover:bg-[#0B1220] hover:text-white hover:border-[#0B1220] transition-colors"
                       >
-                        <div className="min-w-0 space-y-0.5">
-                          <p className="font-bn text-[15px] font-semibold text-[#0B1220] group-hover:text-[#A66E12] transition-colors truncate flex items-center gap-2">
-                            {notice.pinned && (
-                              <Pin className="h-3.5 w-3.5 shrink-0 fill-[#D99A26] text-[#A66E12]" />
-                            )}
-                            <span className="truncate">{notice.bnTitle}</span>
-                          </p>
-                          <p className="text-xs text-[#64748B] flex flex-wrap items-center gap-x-1.5">
-                            {notice.pinned && (
-                              <span className="text-[#A66E12] font-semibold">
-                                Pinned ·
-                              </span>
-                            )}
-                            <span>{notice.category}</span>
-                            <span aria-hidden="true">·</span>
-                            <span className="font-mono-num">{notice.date}</span>
-                            {(notice.pdfData || notice.pdfUrl) && (
-                              <span className="inline-flex items-center gap-1 rounded bg-[#FDF6E7] px-1.5 py-0.5 text-[10px] font-semibold text-[#A66E12] border border-[#D99A26]/30">
-                                <FileText className="h-3 w-3" />
-                                PDF
-                              </span>
-                            )}
-                            {notice.isIntro && (
-                              <span className="text-[#A66E12] font-medium">
-                                · Introductory
-                              </span>
-                            )}
-                          </p>
-                        </div>
-                        <span className="inline-flex items-center gap-1 text-xs font-medium text-[#0B1220] shrink-0 group-hover:text-[#A66E12]">
-                          {notice.pdfData || notice.pdfUrl ? 'Open PDF' : 'Read'}
-                          <ArrowUpRight className="h-3.5 w-3.5" />
-                        </span>
+                        All Notice
+                        <ArrowRight className="h-3.5 w-3.5" />
                       </button>
-                    </li>
-                  ))}
-                </ul>
+                    </div>
+                  </div>
 
-                <div className="border-t border-[#E2E6EC] bg-[#F8F9FB]/60 px-6 py-3.5 flex items-center justify-between gap-4">
-                  <p className="font-bn text-xs text-[#64748B]">
-                    ভবিষ্যতে Admin Panel থেকে পোস্ট করা নতুন নোটিশ এখানে স্বয়ংক্রিয়ভাবে যুক্ত হবে।
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => handleNavigate('notices')}
-                    className="inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-md border border-[#CBD5E1] bg-white px-4 py-1.5 text-xs font-semibold text-[#0B1220] hover:bg-[#0B1220] hover:text-white hover:border-[#0B1220] transition-colors"
-                  >
-                    All Notice
-                    <ArrowRight className="h-3.5 w-3.5" />
-                  </button>
+                  {/* TOP COURSE SCHOLARSHIP RECIPIENTS PORTFOLIO */}
+                  <HomeCourseScholarshipsSection
+                    courseScholarships={courseScholarships}
+                    loading={scholarshipsLoading}
+                    embedded
+                    onSeeAll={handleOpenCourseScholarships}
+                  />
+                </div>
+
+                {/* Right: Quick Start Guide Presentation */}
+                <div className="lg:col-span-5">
+                  <HowToGuide
+                    compact
+                    onNavigate={handleNavigate}
+                    onOpenRegister={() => openRegister('hsc')}
+                  />
                 </div>
               </div>
             </section>
-
-            {/* TOP COURSE SCHOLARSHIP RECIPIENTS PORTFOLIO */}
-            <HomeCourseScholarshipsSection
-              courseScholarships={courseScholarships}
-              loading={scholarshipsLoading}
-              onSeeAll={handleOpenCourseScholarships}
-            />
-
-            {/* QUICK START GUIDE (Account, Admission & Exams) */}
-            <div className="mt-14">
-              <HowToGuide
-                onNavigate={handleNavigate}
-                onOpenRegister={() => openRegister('hsc')}
-              />
-            </div>
 
             {/* STUDY INSPIRATION & MOTIVATIONAL ADVICE */}
             <StudyTipsSection />
@@ -916,6 +922,7 @@ export default function App() {
       {selectedNotice && (
         <NoticeDetailModal
           notice={selectedNotice}
+          officialSignatureUrl={officialSignatureUrl}
           onClose={() => setSelectedNotice(null)}
         />
       )}
