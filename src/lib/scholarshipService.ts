@@ -899,35 +899,75 @@ export async function lookupScholarshipResultByRoll(
   );
 }
 
+export function generateScholarshipCertificateId(existingIds?: Set<string>): string {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    const num = Math.floor(1000000 + Math.random() * 9000000); // 7-digit number
+    const candidate = `SCSSP-${num}`;
+    if (!existingIds || !existingIds.has(candidate)) {
+      return candidate;
+    }
+  }
+  const fallback = String(Date.now()).slice(-7).padStart(7, '0');
+  return `SCSSP-${fallback}`;
+}
+
+async function collectExistingScholarshipCertIds(): Promise<Set<string>> {
+  const ids = new Set<string>();
+  try {
+    const [wSnap, cSnap] = await Promise.all([
+      getDocs(query(collection(db, SCH_COLLECTIONS.winners), limit(1000))),
+      getDocs(query(collection(db, SCH_COLLECTIONS.courseScholarships), limit(1000))),
+    ]);
+    wSnap.docs.forEach((d) => {
+      const cid = String((d.data() as ScholarshipWinner).certificateId || '').trim().toUpperCase();
+      if (cid) ids.add(cid);
+    });
+    cSnap.docs.forEach((d) => {
+      const cid = String((d.data() as CourseScholarshipWinner).certificateId || '').trim().toUpperCase();
+      if (cid) ids.add(cid);
+    });
+  } catch {
+    // Non-fatal; uniqueness check degrades gracefully
+  }
+  return ids;
+}
+
 export async function saveScholarshipWinnerByAdmin(
   payload: Omit<ScholarshipWinner, 'id' | 'createdAtMs'>,
   existingId?: string
-): Promise<void> {
+): Promise<ScholarshipWinner> {
   const cleanRoll = payload.rollNo.trim().toUpperCase();
   if (!cleanRoll) throw new Error('রোল নম্বর লিখুন।');
   if (!payload.studentName.trim()) throw new Error('শিক্ষার্থীর নাম লিখুন।');
   if (!payload.year.trim()) throw new Error('পরীক্ষার সাল / ব্যাচ লিখুন।');
   if (!payload.scholarshipType.trim()) throw new Error('বৃত্তির ধরন লিখুন।');
 
+  const requestedCertId = (payload.certificateId || '').trim().toUpperCase();
+  let finalCertId = requestedCertId;
+  if (!finalCertId) {
+    const existingIds = await collectExistingScholarshipCertIds();
+    finalCertId = generateScholarshipCertificateId(existingIds);
+  }
+
   const colRef = collection(db, SCH_COLLECTIONS.winners);
   const ref = existingId ? doc(colRef, existingId) : doc(colRef);
-  await setDoc(
-    ref,
-    {
-      id: ref.id,
-      rollNo: cleanRoll,
-      studentName: payload.studentName.trim(),
-      studentClass: payload.studentClass,
-      year: payload.year.trim(),
-      scholarshipType: payload.scholarshipType.trim(),
-      schoolCode: (payload.schoolCode || '').trim().toUpperCase(),
-      schoolName: (payload.schoolName || '').trim(),
-      note: (payload.note || '').trim(),
-      issuedAt: payload.issuedAt || todayDisplay(),
-      createdAtMs: Date.now(),
-    },
-    { merge: Boolean(existingId) }
-  );
+  const saved: ScholarshipWinner = {
+    id: ref.id,
+    certificateId: finalCertId,
+    rollNo: cleanRoll,
+    studentName: payload.studentName.trim(),
+    studentClass: payload.studentClass,
+    year: payload.year.trim(),
+    scholarshipType: payload.scholarshipType.trim(),
+    schoolCode: (payload.schoolCode || '').trim().toUpperCase(),
+    schoolName: (payload.schoolName || '').trim(),
+    note: (payload.note || '').trim(),
+    issuedAt: payload.issuedAt || todayDisplay(),
+    createdAtMs: Date.now(),
+  };
+
+  await setDoc(ref, saved, { merge: Boolean(existingId) });
+  return saved;
 }
 
 export async function deleteScholarshipWinnerByAdmin(id: string): Promise<void> {
@@ -963,10 +1003,18 @@ export async function saveCourseScholarshipByAdmin(
   if (!payload.studentName.trim()) throw new Error('শিক্ষার্থীর নাম লিখুন।');
   if (!payload.scholarshipType.trim()) throw new Error('বৃত্তির ধরন নির্বাচন করুন।');
 
+  const requestedCertId = (payload.certificateId || '').trim().toUpperCase();
+  let finalCertId = requestedCertId;
+  if (!finalCertId) {
+    const existingIds = await collectExistingScholarshipCertIds();
+    finalCertId = generateScholarshipCertificateId(existingIds);
+  }
+
   const colRef = collection(db, SCH_COLLECTIONS.courseScholarships);
   const ref = existingId ? doc(colRef, existingId) : doc(colRef);
   const saved: CourseScholarshipWinner = {
     id: ref.id,
+    certificateId: finalCertId,
     courseId: payload.courseId,
     courseTitle: payload.courseTitle.trim(),
     batchName: payload.batchName.trim() || 'Batch 01',
