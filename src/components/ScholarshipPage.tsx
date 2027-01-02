@@ -336,7 +336,7 @@ export function ScholarshipPage() {
         schoolName,
         address: schoolAddress,
         phone: schoolPhone,
-        email: schoolEmail || undefined,
+        email: schoolEmail.trim(),
         classFrom,
         classTo,
         password: signupPass,
@@ -2020,19 +2020,6 @@ export function ScholarshipPage() {
                         placeholder="school@example.com অথবা SSP-5432"
                         className="w-full rounded-md border border-[#CBD5E1] px-3.5 py-2.5 text-sm"
                       />
-                      <p className="mt-2 rounded-md border border-amber-200 bg-amber-50/80 px-3 py-2 font-bn text-[11px] text-amber-900">
-                        আপনার অ্যাকাউন্ট এ ইমেইল যোগ করা না থাকলে অ্যাডমিনের সাথে যোগাযোগ করুন।{' '}
-                        <a
-                          href={`https://wa.me/${SITE_INFO.whatsappIntl}?text=${encodeURIComponent(
-                            `Hello SSP Admin! Our Scholarship Institution account has no email linked for password reset.`
-                          )}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="font-semibold text-emerald-700 underline"
-                        >
-                          WhatsApp
-                        </a>
-                      </p>
                     </div>
                     {forgotError && (
                       <div className="space-y-2">
@@ -2106,13 +2093,14 @@ export function ScholarshipPage() {
                   </div>
                   <div>
                     <label className="mb-1 block text-xs font-medium text-[#0B192C]">
-                      Email Address (Recommended for password reset)
+                      Email Address *
                     </label>
                     <input
                       type="email"
+                      required
                       value={schoolEmail}
                       onChange={(e) => setSchoolEmail(e.target.value)}
-                      placeholder="Official email (পাসওয়ার্ড রিসেটের জন্য আসল ইমেইল দিন)"
+                      placeholder="school@example.com"
                       className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 text-sm"
                     />
                   </div>
