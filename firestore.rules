@@ -457,5 +457,22 @@ service cloud.firestore {
       allow read: if true;
       allow create, update, delete: if isAdmin();
     }
+
+    // Student Tuition Waiver / Course Discount Requests
+    // Owner can read own and create pending requests; Admin can read, approve, reject, delete.
+    match /tuitionWaiverRequests/{reqId} {
+      allow get: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isSignedIn()
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.regNo is string
+        && request.resource.data.previousClass is string
+        && request.resource.data.previousRollNo is string
+        && request.resource.data.certificateId is string
+        && request.resource.data.previousRollNo.size() >= 1
+        && request.resource.data.certificateId.size() >= 1;
+      allow update, delete: if isAdmin();
+    }
   }
 }
