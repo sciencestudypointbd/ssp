@@ -1015,8 +1015,13 @@ export function AdminScholarshipTab({
 
               {schoolViewTab === 'emails' && (
                 <div className="overflow-x-auto">
-                  <div className="border-b border-[#E2E6EC] bg-[#FAF8F3] px-5 py-2.5 font-bn text-xs text-[#64748B]">
-                    স্কুলের যোগাযোগের ইমেইল দেখুন বা আপডেট করুন। (পাসওয়ার্ড রিসেট ইমেইল পাঠাতে প্রতিষ্ঠানের আসল লগইন ইমেইল থাকা আবশ্যক।)
+                  <div className="border-b border-[#E2E6EC] bg-[#FAF8F3] px-5 py-3 font-bn text-xs text-[#64748B] space-y-1">
+                    <p>
+                      স্কুলের যোগাযোগের ইমেইল দেখুন বা আপডেট করুন। (পাসওয়ার্ড রিসেট ইমেইল পাঠাতে প্রতিষ্ঠানের আসল <strong className="text-[#0B192C]">Login Auth Email</strong> থাকা আবশ্যক।)
+                    </p>
+                    <p className="text-[11px] text-amber-800">
+                      নোট: এই অ্যাপটি সার্ভারবিহীন (client-side) হওয়ায় Firebase Auth-এর নিরাপত্তার কারণে অ্যাডমিন প্যানেল থেকে অন্য অ্যাকাউন্টের আসল <strong>Login Auth Email</strong> সরাসরি পরিবর্তন করা সম্ভব নয়। এখানে সেভ করলে শুধু <strong>Contact Email</strong> আপডেট হবে এবং রিসেট লিংক আসল Login Auth Email-এ যাবে। (লগইন ইমেইল বদলাতে Firebase Admin SDK/Backend প্রয়োজন।)
+                    </p>
                   </div>
                   {schools.length === 0 ? (
                     <div className="p-10 text-center font-bn text-sm text-[#64748B]">
@@ -1077,7 +1082,14 @@ export function AdminScholarshipTab({
                                       try {
                                         await updateSchoolEmailByAdmin(sch.uid, next);
                                         await loadAll();
-                                        flash('success', `${sch.schoolName}-এর ইমেইল আপডেট হয়েছে: ${next}`);
+                                        flash(
+                                          'success',
+                                          `${sch.schoolName}-এর Contact Email আপডেট হয়েছে: ${next}${
+                                            isSynthetic
+                                              ? ' (নোট: Firebase Auth Login ইমেইল বদলাতে Backend/Admin SDK প্রয়োজন।)'
+                                              : ''
+                                          }`
+                                        );
                                       } catch (err) {
                                         flash('error', err instanceof Error ? err.message : 'ইমেইল সেভ করা যায়নি।');
                                       } finally {
