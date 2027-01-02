@@ -11,6 +11,7 @@ import {
   Hash,
   Loader2,
   Lock,
+  Mail,
   MapPin,
   Pencil,
   Pin,
@@ -53,6 +54,7 @@ import {
   fetchScholarshipSettings,
   fetchScholarshipWinners,
   generateScholarshipCertificateId,
+  isSyntheticSchoolEmail,
   readScholarshipNoticeFile,
   saveScholarshipFeeConfig,
   saveScholarshipNoticeByAdmin,
@@ -61,6 +63,7 @@ import {
   updateScholarshipPaymentByAdmin,
   updateScholarshipStudentByAdmin,
   updateSchoolByAdmin,
+  updateSchoolEmailByAdmin,
 } from '../lib/scholarshipService';
 import {
   PrintableBulkScholarshipCertificates,
@@ -133,6 +136,9 @@ export function AdminScholarshipTab({
   const [savingFees, setSavingFees] = useState(false);
 
   // Filters & inline edit states
+  const [schoolViewTab, setSchoolViewTab] = useState<'accounts' | 'emails'>('accounts');
+  const [emailDrafts, setEmailDrafts] = useState<Record<string, string>>({});
+  const [savingEmailUid, setSavingEmailUid] = useState<string | null>(null);
   const [codeDrafts, setCodeDrafts] = useState<Record<string, string>>({});
   const [rollDrafts, setRollDrafts] = useState<Record<string, string>>({});
   const [stuTypeFilter, setStuTypeFilter] = useState<'all' | 'institutional' | 'individual'>(
@@ -845,135 +851,252 @@ export function AdminScholarshipTab({
           {/* ==================== 1. INSTITUTIONS ==================== */}
           {subTab === 'schools' && (
             <div className="rounded-xl border border-[#E2E6EC] bg-white overflow-hidden">
-              <div className="border-b border-[#E2E6EC] px-5 py-4">
-                <h2 className="font-display text-xl font-semibold text-[#0B192C]">
-                  Institutional Scholarship Accounts ({schools.length})
-                </h2>
-                <p className="font-bn text-xs text-[#64748B]">
-                  Approve করলে প্রতিষ্ঠানের সব ফিচার আনলক হবে। School Code (যেমন SSP-5432) যেকোনো সময় এডিট করতে পারবেন।
-                </p>
-              </div>
-              {schools.length === 0 ? (
-                <div className="p-10 text-center font-bn text-sm text-[#64748B]">
-                  এখনো কোনো প্রতিষ্ঠান অ্যাকাউন্ট খোলেনি।
+              <div className="border-b border-[#E2E6EC] px-5 py-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                <div>
+                  <h2 className="font-display text-xl font-semibold text-[#0B192C]">
+                    Institutional Scholarship Accounts ({schools.length})
+                  </h2>
+                  <p className="font-bn text-xs text-[#64748B]">
+                    Approve করলে প্রতিষ্ঠানের সব ফিচার আনলক হবে। School Code (যেমন SSP-5432) যেকোনো সময় এডিট করতে পারবেন।
+                  </p>
                 </div>
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs">
-                    <thead className="border-b border-[#E2E6EC] bg-[#F8F9FB] text-[10px] uppercase tracking-wider text-[#64748B]">
-                      <tr>
-                        <th className="px-4 py-3">Institution</th>
-                        <th className="px-3 py-3">School Code</th>
-                        <th className="px-3 py-3">Classes</th>
-                        <th className="px-3 py-3">Status</th>
-                        <th className="px-4 py-3 text-right">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#E2E6EC]">
-                      {schools.map((sch) => (
-                        <tr key={sch.uid}>
-                          <td className="px-4 py-3">
-                            <p className="font-semibold text-[#0B192C]">{sch.schoolName}</p>
-                            <p className="text-[11px] text-[#64748B]">
-                              {sch.address} · <span className="font-mono-num">{sch.phone}</span>
-                              {sch.email ? ` · ${sch.email}` : ''}
-                            </p>
-                          </td>
-                          <td className="px-3 py-3">
-                            <div className="flex items-center gap-1.5">
-                              <input
-                                type="text"
-                                value={codeDrafts[sch.uid] ?? sch.schoolCode}
-                                onChange={(e) =>
-                                  setCodeDrafts((prev) => ({
-                                    ...prev,
-                                    [sch.uid]: e.target.value.toUpperCase(),
-                                  }))
-                                }
-                                className="w-24 rounded border border-[#CBD5E1] px-2 py-1 font-mono-num text-xs uppercase"
-                              />
-                              <button
-                                type="button"
-                                onClick={async () => {
-                                  const next = (codeDrafts[sch.uid] ?? sch.schoolCode).trim();
-                                  if (!next) return;
-                                  await updateSchoolByAdmin(
-                                    sch.uid,
-                                    { schoolCode: next },
-                                    sch.schoolCode
-                                  );
-                                  await loadAll();
-                                  flash('success', `School Code আপডেট হয়েছে: ${next}`);
-                                }}
-                                className="rounded border border-[#CBD5E1] px-2 py-1 text-[10px] font-semibold hover:bg-[#F1F5F9]"
-                              >
-                                Save
-                              </button>
-                            </div>
-                          </td>
-                          <td className="px-3 py-3">
-                            {sch.classFrom} – {sch.classTo}
-                          </td>
-                          <td className="px-3 py-3">
-                            <span
-                              className={`rounded px-2 py-0.5 text-[10px] font-bold uppercase ${
-                                sch.status === 'approved'
-                                  ? 'bg-emerald-100 text-emerald-800'
-                                  : sch.status === 'rejected'
-                                  ? 'bg-red-100 text-red-800'
-                                  : 'bg-amber-100 text-amber-800'
-                              }`}
-                            >
-                              {sch.status}
-                            </span>
-                          </td>
-                          <td className="px-4 py-3 text-right">
-                            <div className="inline-flex items-center gap-1.5">
-                              {sch.status !== 'approved' ? (
-                                <button
-                                  type="button"
-                                  onClick={async () => {
-                                    await updateSchoolByAdmin(sch.uid, { status: 'approved' });
-                                    await loadAll();
-                                    flash('success', `${sch.schoolName} অ্যাপ্রুভ হয়েছে।`);
-                                  }}
-                                  className="inline-flex items-center gap-1 rounded bg-emerald-700 px-2.5 py-1 text-[11px] font-semibold text-white"
-                                >
-                                  <CheckCircle2 className="h-3 w-3" />
-                                  Approve
-                                </button>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={async () => {
-                                    await updateSchoolByAdmin(sch.uid, { status: 'pending' });
-                                    await loadAll();
-                                    flash('success', `${sch.schoolName} পুনরায় লক (Pending) করা হয়েছে।`);
-                                  }}
-                                  className="inline-flex items-center gap-1 rounded bg-amber-600 px-2.5 py-1 text-[11px] font-semibold text-white"
-                                >
-                                  <Lock className="h-3 w-3" />
-                                  Lock
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                onClick={async () => {
-                                  await deleteSchoolByAdmin(sch);
-                                  await loadAll();
-                                  flash('success', `${sch.schoolName} ডিলিট করা হয়েছে।`);
-                                }}
-                                className="rounded border border-red-200 p-1 text-red-700 hover:bg-red-50"
-                                title="Delete school"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
-                          </td>
+                <div className="inline-flex flex-wrap gap-1 rounded-lg bg-[#F1F5F9] p-1 self-start lg:self-auto">
+                  <button
+                    type="button"
+                    onClick={() => setSchoolViewTab('accounts')}
+                    className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+                      schoolViewTab === 'accounts'
+                        ? 'bg-[#0B192C] text-white'
+                        : 'text-[#475569] hover:text-[#0B192C]'
+                    }`}
+                  >
+                    Accounts ({schools.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSchoolViewTab('emails')}
+                    className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+                      schoolViewTab === 'emails'
+                        ? 'bg-[#0B192C] text-white'
+                        : 'text-[#475569] hover:text-[#0B192C]'
+                    }`}
+                  >
+                    <Mail className="h-3.5 w-3.5 text-[#C59B27]" />
+                    School Emails
+                  </button>
+                </div>
+              </div>
+
+              {schoolViewTab === 'accounts' && (
+                schools.length === 0 ? (
+                  <div className="p-10 text-center font-bn text-sm text-[#64748B]">
+                    এখনো কোনো প্রতিষ্ঠান অ্যাকাউন্ট খোলেনি।
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="border-b border-[#E2E6EC] bg-[#F8F9FB] text-[10px] uppercase tracking-wider text-[#64748B]">
+                        <tr>
+                          <th className="px-4 py-3">Institution</th>
+                          <th className="px-3 py-3">School Code</th>
+                          <th className="px-3 py-3">Classes</th>
+                          <th className="px-3 py-3">Status</th>
+                          <th className="px-4 py-3 text-right">Actions</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                      </thead>
+                      <tbody className="divide-y divide-[#E2E6EC]">
+                        {schools.map((sch) => (
+                          <tr key={sch.uid}>
+                            <td className="px-4 py-3">
+                              <p className="font-semibold text-[#0B192C]">{sch.schoolName}</p>
+                              <p className="text-[11px] text-[#64748B]">
+                                {sch.address} · <span className="font-mono-num">{sch.phone}</span>
+                                {sch.email ? ` · ${sch.email}` : ''}
+                              </p>
+                            </td>
+                            <td className="px-3 py-3">
+                              <div className="flex items-center gap-1.5">
+                                <input
+                                  type="text"
+                                  value={codeDrafts[sch.uid] ?? sch.schoolCode}
+                                  onChange={(e) =>
+                                    setCodeDrafts((prev) => ({
+                                      ...prev,
+                                      [sch.uid]: e.target.value.toUpperCase(),
+                                    }))
+                                  }
+                                  className="w-24 rounded border border-[#CBD5E1] px-2 py-1 font-mono-num text-xs uppercase"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    const next = (codeDrafts[sch.uid] ?? sch.schoolCode).trim();
+                                    if (!next) return;
+                                    await updateSchoolByAdmin(
+                                      sch.uid,
+                                      { schoolCode: next },
+                                      sch.schoolCode
+                                    );
+                                    await loadAll();
+                                    flash('success', `School Code আপডেট হয়েছে: ${next}`);
+                                  }}
+                                  className="rounded border border-[#CBD5E1] px-2 py-1 text-[10px] font-semibold hover:bg-[#F1F5F9]"
+                                >
+                                  Save
+                                </button>
+                              </div>
+                            </td>
+                            <td className="px-3 py-3">
+                              {sch.classFrom} – {sch.classTo}
+                            </td>
+                            <td className="px-3 py-3">
+                              <span
+                                className={`rounded px-2 py-0.5 text-[10px] font-bold uppercase ${
+                                  sch.status === 'approved'
+                                    ? 'bg-emerald-100 text-emerald-800'
+                                    : sch.status === 'rejected'
+                                    ? 'bg-red-100 text-red-800'
+                                    : 'bg-amber-100 text-amber-800'
+                                }`}
+                              >
+                                {sch.status}
+                              </span>
+                            </td>
+                            <td className="px-4 py-3 text-right">
+                              <div className="inline-flex items-center gap-1.5">
+                                {sch.status !== 'approved' ? (
+                                  <button
+                                    type="button"
+                                    onClick={async () => {
+                                      await updateSchoolByAdmin(sch.uid, { status: 'approved' });
+                                      await loadAll();
+                                      flash('success', `${sch.schoolName} অ্যাপ্রুভ হয়েছে।`);
+                                    }}
+                                    className="inline-flex items-center gap-1 rounded bg-emerald-700 px-2.5 py-1 text-[11px] font-semibold text-white"
+                                  >
+                                    <CheckCircle2 className="h-3 w-3" />
+                                    Approve
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={async () => {
+                                      await updateSchoolByAdmin(sch.uid, { status: 'pending' });
+                                      await loadAll();
+                                      flash('success', `${sch.schoolName} পুনরায় লক (Pending) করা হয়েছে।`);
+                                    }}
+                                    className="inline-flex items-center gap-1 rounded bg-amber-600 px-2.5 py-1 text-[11px] font-semibold text-white"
+                                  >
+                                    <Lock className="h-3 w-3" />
+                                    Lock
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    await deleteSchoolByAdmin(sch);
+                                    await loadAll();
+                                    flash('success', `${sch.schoolName} ডিলিট করা হয়েছে।`);
+                                  }}
+                                  className="rounded border border-red-200 p-1 text-red-700 hover:bg-red-50"
+                                  title="Delete school"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )
+              )}
+
+              {schoolViewTab === 'emails' && (
+                <div className="overflow-x-auto">
+                  <div className="border-b border-[#E2E6EC] bg-[#FAF8F3] px-5 py-2.5 font-bn text-xs text-[#64748B]">
+                    স্কুলের যোগাযোগের ইমেইল দেখুন বা আপডেট করুন। (পাসওয়ার্ড রিসেট ইমেইল পাঠাতে প্রতিষ্ঠানের আসল লগইন ইমেইল থাকা আবশ্যক।)
+                  </div>
+                  {schools.length === 0 ? (
+                    <div className="p-10 text-center font-bn text-sm text-[#64748B]">
+                      কোনো প্রতিষ্ঠান পাওয়া যায়নি।
+                    </div>
+                  ) : (
+                    <table className="w-full text-left text-xs">
+                      <thead className="border-b border-[#E2E6EC] bg-[#F8F9FB] text-[10px] uppercase tracking-wider text-[#64748B]">
+                        <tr>
+                          <th className="px-4 py-3">Institution</th>
+                          <th className="px-3 py-3">School Code</th>
+                          <th className="px-3 py-3">Login Auth Email</th>
+                          <th className="px-4 py-3">Contact Email (Editable)</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#E2E6EC]">
+                        {schools.map((sch) => {
+                          const isSynthetic = isSyntheticSchoolEmail(sch.authEmail);
+                          return (
+                            <tr key={sch.uid}>
+                              <td className="px-4 py-3">
+                                <p className="font-semibold text-[#0B192C]">{sch.schoolName}</p>
+                                <p className="font-mono-num text-[11px] text-[#64748B]">{sch.phone}</p>
+                              </td>
+                              <td className="px-3 py-3 font-mono-num font-semibold text-[#A66E12]">
+                                {sch.schoolCode}
+                              </td>
+                              <td className="px-3 py-3 text-[11px]">
+                                <span className={isSynthetic ? 'text-amber-700' : 'text-[#0B192C]'}>
+                                  {sch.authEmail}
+                                </span>
+                                {isSynthetic && (
+                                  <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 text-[9px] font-bold text-amber-800">
+                                    No Real Auth Email
+                                  </span>
+                                )}
+                              </td>
+                              <td className="px-4 py-3">
+                                <div className="flex items-center gap-1.5 max-w-sm">
+                                  <input
+                                    type="email"
+                                    value={emailDrafts[sch.uid] ?? sch.email ?? ''}
+                                    onChange={(e) =>
+                                      setEmailDrafts((prev) => ({
+                                        ...prev,
+                                        [sch.uid]: e.target.value,
+                                      }))
+                                    }
+                                    placeholder="school@example.com"
+                                    className="w-full rounded border border-[#CBD5E1] px-2.5 py-1 text-xs"
+                                  />
+                                  <button
+                                    type="button"
+                                    disabled={savingEmailUid === sch.uid}
+                                    onClick={async () => {
+                                      const next = (emailDrafts[sch.uid] ?? sch.email ?? '').trim();
+                                      setSavingEmailUid(sch.uid);
+                                      try {
+                                        await updateSchoolEmailByAdmin(sch.uid, next);
+                                        await loadAll();
+                                        flash('success', `${sch.schoolName}-এর ইমেইল আপডেট হয়েছে: ${next}`);
+                                      } catch (err) {
+                                        flash('error', err instanceof Error ? err.message : 'ইমেইল সেভ করা যায়নি।');
+                                      } finally {
+                                        setSavingEmailUid(null);
+                                      }
+                                    }}
+                                    className="inline-flex items-center gap-1 rounded bg-[#0B192C] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#132947] disabled:opacity-60 shrink-0"
+                                  >
+                                    <Save className="h-3 w-3 text-[#C59B27]" />
+                                    Save
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  )}
                 </div>
               )}
             </div>
