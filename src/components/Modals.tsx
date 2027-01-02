@@ -25,7 +25,9 @@ import {
   SITE_INFO,
   STUDY_RESOURCES,
   StudyResource,
+  TuitionWaiverRequest,
 } from '../data/siteData';
+import { getDiscountedPrice } from '../lib/platformService';
 
 interface ModalShellProps {
   title: string;
@@ -96,6 +98,7 @@ export function CourseDetailModal({
   course,
   isUnlocked = false,
   isPending = false,
+  tuitionWaiver = null,
   onBuy,
   onOpenPortal,
   onClose,
@@ -104,11 +107,13 @@ export function CourseDetailModal({
   course: CourseItem;
   isUnlocked?: boolean;
   isPending?: boolean;
+  tuitionWaiver?: TuitionWaiverRequest | null;
   onBuy?: (course: CourseItem) => void;
   onOpenPortal?: () => void;
   onClose: () => void;
   onEnroll: (programId: ProgramId, subjectTitle: string) => void;
 }) {
+  const priceInfo = getDiscountedPrice(course.price || 0, tuitionWaiver, course.programId);
   return (
     <ModalShell
       title={course.title}
@@ -123,9 +128,21 @@ export function CourseDetailModal({
             </span>
           )}
           {course.isPaid ? (
-            <span className="rounded bg-[#0B192C] px-2.5 py-0.5 text-xs font-bold text-[#C59B27] font-mono-num">
-              Paid Batch · ৳{course.price || 0}
-            </span>
+            priceInfo.applied ? (
+              <>
+                <span className="rounded bg-[#0B192C] px-2.5 py-0.5 text-xs font-bold text-[#C59B27] font-mono-num">
+                  Paid Batch · <span className="line-through text-slate-400 mr-1">৳{priceInfo.originalPrice}</span>
+                  <span className="text-emerald-300">৳{priceInfo.finalPrice}</span>
+                </span>
+                <span className="rounded bg-emerald-100 px-2 py-0.5 text-xs font-bold text-emerald-800">
+                  {priceInfo.discountPercent}% Waiver
+                </span>
+              </>
+            ) : (
+              <span className="rounded bg-[#0B192C] px-2.5 py-0.5 text-xs font-bold text-[#C59B27] font-mono-num">
+                Paid Batch · ৳{course.price || 0}
+              </span>
+            )
           ) : (
             <span className="rounded bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-xs font-semibold text-emerald-800">
               Free Curriculum
@@ -230,7 +247,7 @@ export function CourseDetailModal({
                 }}
                 className="inline-flex items-center gap-2 rounded-md bg-[#C59B27] px-5 py-2 text-sm font-bold text-[#0B192C] hover:bg-[#b58d21] transition-colors"
               >
-                Buy Batch (৳{course.price || 0})
+                Buy Batch (৳{priceInfo.applied ? priceInfo.finalPrice : course.price || 0})
                 <ArrowRight className="h-4 w-4" />
               </button>
             )
