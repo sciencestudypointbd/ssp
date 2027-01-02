@@ -45,6 +45,7 @@ export interface SiteConfig {
   hiddenCourseIds: string[];
   hiddenMentorIds: string[];
   hiddenExamCategoryIds?: string[];
+  scholarshipExamEnabled?: boolean;
   adminSignatureBase64?: string;
   controllerSignatureBase64?: string;
   coordinatorSignatureBase64?: string;
@@ -396,6 +397,7 @@ export async function fetchSiteConfigFromFirestore(): Promise<SiteConfig> {
         hiddenCourseIds: [],
         hiddenMentorIds: [],
         hiddenExamCategoryIds: [],
+        scholarshipExamEnabled: false,
         adminSignatureBase64: '',
         controllerSignatureBase64: '',
         coordinatorSignatureBase64: '',
@@ -419,6 +421,7 @@ export async function fetchSiteConfigFromFirestore(): Promise<SiteConfig> {
       hiddenExamCategoryIds: Array.isArray(data.hiddenExamCategoryIds)
         ? data.hiddenExamCategoryIds.map(String)
         : [],
+      scholarshipExamEnabled: Boolean(data.scholarshipExamEnabled),
       adminSignatureBase64:
         typeof data.adminSignatureBase64 === 'string'
           ? data.adminSignatureBase64
@@ -443,6 +446,7 @@ export async function fetchSiteConfigFromFirestore(): Promise<SiteConfig> {
       hiddenCourseIds: [],
       hiddenMentorIds: [],
       hiddenExamCategoryIds: [],
+      scholarshipExamEnabled: false,
       adminSignatureBase64: '',
       controllerSignatureBase64: '',
       coordinatorSignatureBase64: '',
@@ -797,6 +801,7 @@ export async function saveCourseInFirestore(
   const payload: Omit<CourseItem, 'id'> & { updatedAt: ReturnType<typeof serverTimestamp> } = {
     programId: item.programId,
     programTitle: item.programTitle.trim(),
+    ...(item.academicClass ? { academicClass: item.academicClass } : {}),
     ...(item.subject !== undefined ? { subject: item.subject.trim() } : {}),
     ...(item.batchName !== undefined ? { batchName: item.batchName.trim() } : {}),
     title: item.title.trim(),
