@@ -2,6 +2,7 @@ import { User } from 'firebase/auth';
 import {
   AlertCircle,
   ArrowLeft,
+  Award,
   CheckCircle2,
   Clock,
   GraduationCap,
@@ -17,6 +18,8 @@ import { ChangeEvent, FormEvent, useCallback, useEffect, useMemo, useState } fro
 import {
   AcademicClass,
   AdmissionRecord,
+  ALL_COURSES,
+  CourseItem,
   ExamCategory,
   ExamItem,
   ExamSubmission,
@@ -28,6 +31,8 @@ import {
 } from '../data/siteData';
 import {
   compressImageToMax60KB,
+  fetchCoursesFromFirestore,
+  fetchSiteConfigFromFirestore,
   verifyRegistrationFromFirestore,
 } from '../lib/firebaseService';
 import {
@@ -91,6 +96,13 @@ export function ExamHubPage({
 }: ExamHubPageProps) {
   const [categories, setCategories] = useState<ExamCategory[]>([]);
   const [exams, setExams] = useState<ExamItem[]>([]);
+  const [allCourses, setAllCourses] = useState<CourseItem[]>(ALL_COURSES);
+  const [scholarshipExamEnabled, setScholarshipExamEnabled] = useState(false);
+  const [payScholarshipExam, setPayScholarshipExam] = useState<{
+    exam: ExamItem;
+    payableAmount: number;
+    hasCourseDiscount: boolean;
+  } | null>(null);
   const [loading, setLoading] = useState(true);
   const [selectedClass, setSelectedClass] = useState<'All' | AcademicClass>('All');
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('all');
@@ -134,12 +146,21 @@ export function ExamHubPage({
   const loadExamData = useCallback(async () => {
     setLoading(true);
     try {
-      const [cats, examList] = await Promise.all([
+      const [cats, examList, siteCfg, remoteCourses] = await Promise.all([
         fetchExamCategoriesWithDefaults(),
         fetchExamsWithDemo(),
+        fetchSiteConfigFromFirestore().catch(() => null),
+        fetchCoursesFromFirestore().catch(() => [] as CourseItem[]),
       ]);
       setCategories(cats);
       setExams(examList.filter((e) => e.published !== false));
+      setScholarshipExamEnabled(Boolean(siteCfg?.scholarshipExamEnabled));
+      if (remoteCourses.length > 0) {
+        const mergedMap = new Map<string, CourseItem>();
+        ALL_COURSES.forEach((c) => mergedMap.set(c.id, c));
+        remoteCourses.forEach((c) => mergedMap.set(c.id, c));
+        setAllCourses(Array.from(mergedMap.values()));
+      }
     } finally {
       setLoading(false);
     }
@@ -170,6 +191,36 @@ export function ExamHubPage({
     exams,
     finishedResult,
   ]);
+
+  const regularExams = useMemo(
+    () => exams.filter((e) => !e.isScholarshipExam),
+    [exams]
+  );
+
+  const scholarshipExams = useMemo(
+    () => exams.filter((e) => Boolean(e.isScholarshipExam)),
+    [exams]
+  );
+
+  const hasPurchasedCourseInClass = useCallback(
+    (targetClass: AcademicClass): boolean => {
+      const targetKey = normalizeProgramKey(targetClass);
+      const courseEnts = entitlements.filter((e) => e.targetType === 'course');
+      if (courseEnts.length === 0) return false;
+      if (!targetKey || targetKey === 'all') return true;
+      return courseEnts.some((ent) => {
+        const entKey = normalizeProgramKey(ent.studentClass);
+        if (entKey && entKey !== 'all' && entKey === targetKey) return true;
+        const matchedCourse = allCourses.find((c) => c.id === ent.targetId);
+        if (!matchedCourse) return false;
+        const courseClassKey = normalizeProgramKey(
+          matchedCourse.academicClass || matchedCourse.programId
+        );
+        return courseClassKey === targetKey;
+      });
+    },
+    [allCourses, entitlements]
+  );
 
   const unlockedExamCatIds = useMemo(
     () =>
@@ -272,6 +323,26 @@ export function ExamHubPage({
   }, [activeExam, finishAndSubmitExam, finishedResult, secondsLeft, submittingExam]);
 
   const handleOpenExam = (exam: ExamItem) => {
+    if (exam.isScholarshipExam) {
+      if (!user || !user.emailVerified || !profile) {
+        onNavigate('portal');
+        return;
+      }
+      if (!unlockedExamCatIds.has(exam.id)) {
+        const hasDiscount = hasPurchasedCourseInClass(exam.studentClass);
+        const payableAmount = hasDiscount
+          ? Math.round(exam.price * 0.1)
+          : exam.price;
+        setPayScholarshipExam({ exam, payableAmount, hasCourseDiscount: hasDiscount });
+        return;
+      }
+      setGateError(null);
+      setPreviousAttempt(null);
+      setGateRegNo('');
+      setGateRollNo(verifiedStudent?.admissionRoll || profile?.admissionRoll || '');
+      setGateExam(exam);
+      return;
+    }
     if (exam.isPaid) {
       if (!user || !user.emailVerified || !profile) {
         onNavigate('portal');
@@ -364,6 +435,49 @@ export function ExamHubPage({
       setPreviousAttempt(null);
       const cleanedReg = gateRegNo.trim().toUpperCase();
       const cleanedRoll = gateRollNo.trim().toUpperCase();
+
+      if (gateExam.isScholarshipExam) {
+        if (!cleanedRoll) {
+          setGateError('পরীক্ষা দিতে হলে আপনার Admission Roll নম্বর (যেমন: SSP-63245) লিখুন।');
+          return;
+        }
+        const rollAccess = await verifyStudentAccessForCourse({
+          idInput: cleanedRoll,
+          courseClass: gateExam.studentClass,
+          requireRollOnly: true,
+        });
+        if (!rollAccess.valid || !rollAccess.student) {
+          setGateError(
+            rollAccess.message || 'এই Admission Roll নম্বরটি ডাটাবেজে পাওয়া যায়নি।'
+          );
+          return;
+        }
+        const existingSchAttempt = await checkExistingExamAttempt({
+          examId: gateExam.id,
+          regNo: rollAccess.student.regNo,
+          rollNo: cleanedRoll,
+        });
+        if (existingSchAttempt) {
+          setPreviousAttempt(existingSchAttempt);
+          return;
+        }
+        setExaminee({
+          regNo: rollAccess.student.regNo,
+          studentName: rollAccess.student.studentName || profile?.studentName || cleanedRoll,
+          admissionRoll: cleanedRoll,
+        });
+        setMcqAnswers({});
+        setCqAnswers({});
+        setCqPhotos({});
+        setCqPhotoInfos({});
+        setFinishedResult(null);
+        setSubmitError(null);
+        setSecondsLeft(gateExam.durationMinutes * 60);
+        setActiveExam(gateExam);
+        setGateExam(null);
+        return;
+      }
+
       if (!cleanedReg) {
         setGateError('আপনার রেজিস্ট্রেশন নম্বর (যেমন: REG-2034567) লিখুন।');
         return;
@@ -509,13 +623,13 @@ export function ExamHubPage({
     categories.forEach((c) => {
       if (c.studentClass !== 'All') classesWithData.add(c.studentClass);
     });
-    exams.forEach((ex) => {
+    regularExams.forEach((ex) => {
       if (ex.studentClass !== 'All') classesWithData.add(ex.studentClass);
     });
     return ordered
       .filter((cls) => classesWithData.has(cls))
       .map((cls) => {
-        const clsExams = exams.filter(
+        const clsExams = regularExams.filter(
           (ex) => ex.studentClass === cls || ex.studentClass === 'All'
         );
         const subjectSet = new Set(
@@ -534,11 +648,11 @@ export function ExamHubPage({
           examCount: clsExams.length,
         };
       });
-  }, [categories, exams]);
+  }, [categories, regularExams]);
 
   const visibleExams = useMemo(
     () =>
-      exams.filter((ex) => {
+      regularExams.filter((ex) => {
         if (
           selectedClass !== 'All' &&
           ex.studentClass !== selectedClass &&
@@ -551,7 +665,7 @@ export function ExamHubPage({
         }
         return true;
       }),
-    [exams, selectedClass, selectedCategoryId]
+    [regularExams, selectedClass, selectedCategoryId]
   );
 
   // Group published exams into unique course cards (e.g., SSC · Physics, SSC · Chemistry)
@@ -1369,6 +1483,131 @@ export function ExamHubPage({
             </>
           )}
         </div>
+
+        {/* Conditional Exam for Scholarship Section (Admin ON/OFF Controlled) */}
+        {scholarshipExamEnabled && scholarshipExams.length > 0 && (
+          <div className="space-y-4 rounded-2xl border-2 border-[#C59B27]/60 bg-gradient-to-br from-[#FDFBF5] to-white p-6 sm:p-7">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E5D5A8] pb-4">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <Award className="h-5 w-5 text-[#A66E12]" />
+                  <h2 className="font-display text-2xl font-semibold text-[#0B192C]">
+                    Exam for Scholarship
+                  </h2>
+                  <span className="rounded bg-[#0B192C] px-2 py-0.5 text-[10px] font-bold text-[#C59B27]">
+                    Paid · Roll Only
+                  </span>
+                </div>
+                <p className="font-bn text-xs text-[#475569]">
+                  শুধু <strong>Admission Roll</strong> সাবমিট করে এই পরীক্ষায় অংশ নিন। আপনার ক্লাসের যেকোনো কোর্স কেনা থাকলে ফি হবে মোট ফি-এর <strong>১০%</strong>!
+                </p>
+              </div>
+              {!user && (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('portal')}
+                  className="rounded-md bg-[#0B192C] px-3.5 py-2 text-xs font-semibold text-[#C59B27] hover:bg-[#132947]"
+                >
+                  Login to Buy &amp; Check Discount
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+              {scholarshipExams.map((exam) => {
+                const isUnlocked = unlockedExamCatIds.has(exam.id);
+                const isPending = pendingExamCatIds.has(exam.id);
+                const hasDiscount = Boolean(user && hasPurchasedCourseInClass(exam.studentClass));
+                const payable = hasDiscount ? Math.round(exam.price * 0.1) : exam.price;
+                const mySub = userSubmissions.find((s) => s.examId === exam.id);
+                return (
+                  <div
+                    key={exam.id}
+                    className="rounded-xl border border-[#E2E6EC] bg-white p-5 flex flex-col justify-between gap-4 shadow-xs"
+                  >
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs text-[#64748B]">
+                          {exam.studentClass} · <strong>{exam.subject}</strong> · {exam.type}
+                        </span>
+                        {isUnlocked ? (
+                          <span className="inline-flex items-center gap-1 rounded bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
+                            <Unlock className="h-3 w-3" /> Unlocked
+                          </span>
+                        ) : isPending ? (
+                          <span className="rounded bg-amber-50 border border-amber-200 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
+                            Pending
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 rounded bg-[#FDF6E7] border border-[#D99A26]/60 px-2 py-0.5 font-mono-num text-[11px] font-bold text-[#92600A]">
+                            <Lock className="h-3 w-3" /> Paid ·{' '}
+                            {hasDiscount ? (
+                              <>
+                                <span className="line-through text-slate-400">৳{exam.price}</span>{' '}
+                                <span className="text-emerald-700">৳{payable}</span>
+                              </>
+                            ) : (
+                              `৳${exam.price}`
+                            )}
+                          </span>
+                        )}
+                      </div>
+                      <h3 className="font-display text-lg font-semibold text-[#0B1220]">
+                        {exam.title}
+                      </h3>
+                      <p className="font-bn text-xs text-[#A66E12]">{exam.bnTitle}</p>
+                      <p className="font-mono-num text-xs text-[#64748B]">
+                        {exam.durationMinutes} min · {exam.totalMarks} marks
+                      </p>
+                      {!isUnlocked && hasDiscount && (
+                        <p className="rounded bg-emerald-50 border border-emerald-200 px-2 py-1 font-bn text-[11px] font-semibold text-emerald-800">
+                          ৯০% ছাড় প্রযোজ্য! (আপনার {exam.studentClass} কোর্স কেনা আছে)
+                        </p>
+                      )}
+                    </div>
+
+                    {isPending && !isUnlocked ? (
+                      <div className="w-full rounded-md bg-amber-50 border border-amber-200 px-4 py-2.5 text-center text-xs font-semibold text-amber-800">
+                        Payment Pending Approval
+                      </div>
+                    ) : mySub ? (
+                      <button
+                        type="button"
+                        onClick={() => handleOpenExam(exam)}
+                        className="w-full inline-flex items-center justify-center gap-2 rounded-md border border-blue-200 bg-blue-50 px-4 py-2.5 text-sm font-semibold text-blue-900 hover:bg-blue-100"
+                      >
+                        <CheckCircle2 className="h-4 w-4 text-blue-700" />
+                        {mySub.status === 'graded'
+                          ? `Score: ${mySub.obtainedMarks}/${mySub.totalMarks}`
+                          : 'Submitted'}
+                      </button>
+                    ) : isUnlocked ? (
+                      <button
+                        type="button"
+                        onClick={() => handleOpenExam(exam)}
+                        className="w-full inline-flex items-center justify-center gap-2 rounded-md bg-[#0B1220] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#1E293B]"
+                      >
+                        <PlayCircle className="h-4 w-4 text-[#D99A26]" />
+                        Start Exam (Roll Only)
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => handleOpenExam(exam)}
+                        className="w-full inline-flex items-center justify-center gap-2 rounded-md bg-[#C59B27] px-4 py-2.5 text-sm font-bold text-[#0B192C] hover:bg-[#b58d21]"
+                      >
+                        <Lock className="h-4 w-4" />
+                        {hasDiscount
+                          ? `Buy Now (৳${payable} · 90% OFF)`
+                          : `Buy Exam (৳${exam.price})`}
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </section>
 
       <div className="mt-12">
@@ -1564,24 +1803,28 @@ export function ExamHubPage({
                 </div>
               ) : (
                 <>
-                  <div>
-                    <label className="mb-1 block text-xs font-medium text-[#0B1220]">
-                      Registration Number *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={gateRegNo}
-                      onChange={(e) => setGateRegNo(e.target.value.toUpperCase())}
-                      placeholder="REG-2034567"
-                      className="w-full rounded-md border border-[#CBD5E1] px-3.5 py-2.5 font-mono-num text-sm uppercase focus:border-[#0B1220] focus:outline-none"
-                    />
-                  </div>
-
-                  {gateExam.isPaid && (
+                  {!gateExam.isScholarshipExam && (
                     <div>
                       <label className="mb-1 block text-xs font-medium text-[#0B1220]">
-                        Admission Roll Number (পেইড পরীক্ষার জন্য বাধ্যতামূলক) *
+                        Registration Number *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={gateRegNo}
+                        onChange={(e) => setGateRegNo(e.target.value.toUpperCase())}
+                        placeholder="REG-2034567"
+                        className="w-full rounded-md border border-[#CBD5E1] px-3.5 py-2.5 font-mono-num text-sm uppercase focus:border-[#0B1220] focus:outline-none"
+                      />
+                    </div>
+                  )}
+
+                  {(gateExam.isPaid || gateExam.isScholarshipExam) && (
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-[#0B1220]">
+                        {gateExam.isScholarshipExam
+                          ? 'Admission Roll Number (শুধু রোল নম্বর দিন) *'
+                          : 'Admission Roll Number (পেইড পরীক্ষার জন্য বাধ্যতামূলক) *'}
                       </label>
                       <input
                         type="text"
@@ -1634,6 +1877,30 @@ export function ExamHubPage({
           subject={payCategory.subject}
           amount={payCategory.price}
           onClose={() => setPayCategory(null)}
+          onSubmitted={(payment) => {
+            onPaymentSubmitted(payment);
+          }}
+        />
+      )}
+
+      {/* Manual Payment Modal for Exam for Scholarship */}
+      {payScholarshipExam && user && profile && (
+        <PaymentModal
+          user={user}
+          profile={profile}
+          targetType="exam"
+          targetId={payScholarshipExam.exam.id}
+          targetTitle={`[Scholarship Exam] ${payScholarshipExam.exam.title}`}
+          studentClass={payScholarshipExam.exam.studentClass}
+          subject={payScholarshipExam.exam.subject}
+          amount={payScholarshipExam.payableAmount}
+          originalAmount={
+            payScholarshipExam.hasCourseDiscount
+              ? payScholarshipExam.exam.price
+              : undefined
+          }
+          waiverPercent={payScholarshipExam.hasCourseDiscount ? 90 : undefined}
+          onClose={() => setPayScholarshipExam(null)}
           onSubmitted={(payment) => {
             onPaymentSubmitted(payment);
           }}
