@@ -490,6 +490,29 @@ export interface UserProfile {
   createdAtMs: number;
 }
 
+export type TuitionWaiverDiscount = 25 | 50 | 75 | 100;
+
+export interface TuitionWaiverRequest {
+  id: string;
+  userId: string;
+  studentName: string;
+  email: string;
+  phone: string;
+  regNo: string;
+  programId: ProgramId;
+  registeredClass: string;
+  previousClass: string;
+  previousRollNo: string;
+  certificateId: string;
+  note?: string;
+  status: 'pending' | 'approved' | 'rejected';
+  discountPercent?: TuitionWaiverDiscount;
+  rejectReason?: string;
+  submittedAt: string;
+  reviewedAt?: string;
+  createdAtMs: number;
+}
+
 export interface MentorProfile {
   id: string;
   userId: string;
