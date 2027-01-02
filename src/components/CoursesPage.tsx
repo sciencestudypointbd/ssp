@@ -7,8 +7,10 @@ import {
   ProgramId,
   PROGRAMS,
   SITE_INFO,
+  TuitionWaiverRequest,
   UserEntitlement,
 } from '../data/siteData';
+import { getDiscountedPrice } from '../lib/platformService';
 
 type ProgramFilter = 'all' | ProgramId;
 
@@ -17,6 +19,7 @@ interface CoursesPageProps {
   programs?: ProgramGroup[];
   entitlements?: UserEntitlement[];
   payments?: PaymentRequest[];
+  tuitionWaiver?: TuitionWaiverRequest | null;
   onSelectCourse: (course: CourseItem) => void;
   onBuyCourse?: (course: CourseItem) => void;
   onOpenRegister: (programId?: ProgramId, subject?: string) => void;
@@ -28,6 +31,7 @@ export function CoursesPage({
   programs = PROGRAMS,
   entitlements = [],
   payments = [],
+  tuitionWaiver = null,
   onSelectCourse,
   onBuyCourse,
   onOpenRegister,
@@ -138,6 +142,11 @@ export function CoursesPage({
                   {program.courses.map((course) => {
                     const isUnlocked = unlockedCourseIds.has(course.id);
                     const isPending = pendingCourseIds.has(course.id);
+                    const priceInfo = getDiscountedPrice(
+                      course.price || 0,
+                      tuitionWaiver,
+                      course.programId
+                    );
                     return (
                       <li key={course.id} className="py-3.5 space-y-2">
                         <button
@@ -170,6 +179,17 @@ export function CoursesPage({
                                     <Clock className="h-2.5 w-2.5" />
                                     Pending
                                   </span>
+                                ) : priceInfo.applied ? (
+                                  <>
+                                    <span className="inline-flex items-center gap-1 rounded bg-[#0B192C] px-1.5 py-0.5 text-[10px] font-bold text-[#C59B27] font-mono-num">
+                                      <Lock className="h-2.5 w-2.5" />
+                                      <span className="line-through text-slate-400">৳{priceInfo.originalPrice}</span>
+                                      <span className="text-emerald-300">৳{priceInfo.finalPrice}</span>
+                                    </span>
+                                    <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">
+                                      {priceInfo.discountPercent}% Waiver
+                                    </span>
+                                  </>
                                 ) : (
                                   <span className="inline-flex items-center gap-1 rounded bg-[#0B192C] px-1.5 py-0.5 text-[10px] font-bold text-[#C59B27] font-mono-num">
                                     <Lock className="h-2.5 w-2.5" />
@@ -192,7 +212,9 @@ export function CoursesPage({
                             onClick={() => onBuyCourse(course)}
                             className="inline-flex items-center gap-1.5 rounded-md bg-[#C59B27] px-3 py-1 text-[11px] font-bold text-[#0B192C] hover:bg-[#b58d21] transition-colors"
                           >
-                            Buy {course.batchName || 'Batch'} (৳{course.price || 0})
+                            {priceInfo.applied
+                              ? `Buy ${course.batchName || 'Batch'} (৳${priceInfo.finalPrice})`
+                              : `Buy ${course.batchName || 'Batch'} (৳${course.price || 0})`}
                             <ArrowRight className="h-3 w-3" />
                           </button>
                         )}
