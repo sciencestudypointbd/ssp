@@ -1,5 +1,6 @@
 import {
   createUserWithEmailAndPassword,
+  sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signOut,
   User,
@@ -1053,4 +1054,72 @@ export async function attachCourseScholarshipPhoto(
 
 export async function deleteCourseScholarshipByAdmin(id: string): Promise<void> {
   await deleteDoc(doc(db, SCH_COLLECTIONS.courseScholarships, id));
+}
+
+/* ==================== SCHOOL EMAILS & DIRECT PASSWORD RESET ==================== */
+
+export function isSyntheticSchoolEmail(email?: string): boolean {
+  return Boolean(email && email.toLowerCase().endsWith('@ssp-scholarship.local'));
+}
+
+export async function updateSchoolEmailByAdmin(
+  uid: string,
+  newEmail: string
+): Promise<string> {
+  const cleaned = newEmail.trim().toLowerCase();
+  if (!cleaned || !cleaned.includes('@') || !cleaned.includes('.')) {
+    throw new Error('সঠিক ইমেইল ঠিকানা লিখুন।');
+  }
+  await updateDoc(doc(db, SCH_COLLECTIONS.schools, uid), {
+    email: cleaned,
+  });
+  return cleaned;
+}
+
+export async function sendSchoolPasswordResetLink(
+  identifier: string
+): Promise<{ sentTo: string }> {
+  const raw = identifier.trim();
+  if (!raw) {
+    throw new Error('নিবন্ধিত ইমেইল, স্কুল কোড (SSP-XXXX) অথবা মোবাইল নম্বর লিখুন।');
+  }
+
+  let targetEmail = '';
+  if (raw.includes('@')) {
+    targetEmail = raw.toLowerCase();
+  } else {
+    const upper = raw.toUpperCase();
+    const cleanedPhone = cleanBdPhone(raw);
+    const lookupKey = upper.startsWith('SSP-') ? upper : cleanedPhone;
+    const idxSnap = await getDoc(doc(db, SCH_COLLECTIONS.loginIndex, lookupKey)).catch(
+      () => null
+    );
+    if (!idxSnap?.exists() || !idxSnap.data()?.authEmail) {
+      throw new Error('এই স্কুল কোড বা মোবাইল নম্বরে কোনো প্রতিষ্ঠানের অ্যাকাউন্ট পাওয়া যায়নি।');
+    }
+    targetEmail = String(idxSnap.data()!.authEmail).trim().toLowerCase();
+  }
+
+  if (!targetEmail.includes('@') || isSyntheticSchoolEmail(targetEmail)) {
+    throw new Error(
+      'এই প্রতিষ্ঠানের অ্যাকাউন্টে কোনো আসল ইমেইল যুক্ত নেই। অনুগ্রহ করে অ্যাডমিনের সাথে WhatsApp-এ যোগাযোগ করুন।'
+    );
+  }
+
+  try {
+    await sendPasswordResetEmail(auth, targetEmail);
+    return { sentTo: targetEmail };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg.includes('user-not-found')) {
+      throw new Error('এই ইমেইলে কোনো প্রতিষ্ঠানের অ্যাকাউন্ট পাওয়া যায়নি।');
+    }
+    if (msg.includes('invalid-email')) {
+      throw new Error('ইমেইল ঠিকানাটি সঠিক নয়।');
+    }
+    if (msg.includes('too-many-requests')) {
+      throw new Error('অনেকবার চেষ্টা করা হয়েছে। কিছুক্ষণ পর আবার চেষ্টা করুন।');
+    }
+    throw new Error('পাসওয়ার্ড রিসেট লিংক পাঠানো যায়নি। আবার চেষ্টা করুন।');
+  }
 }
