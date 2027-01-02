@@ -20,18 +20,25 @@ import {
 } from 'lucide-react';
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AcademicClass,
   AdmissionRecord,
   CourseItem,
   CourseNoticeItem,
   CourseScholarshipWinner,
+  EXAM_CLASSES,
   ProgramId,
   PROGRAMS,
   RecordedClassItem,
   SCHOLARSHIP_TYPES,
+  SUBJECTS_BY_EXAM_CLASS,
   TuitionWaiverDiscount,
   TuitionWaiverRequest,
 } from '../data/siteData';
-import { mergeCoursesWithDefaults } from '../lib/contentStore';
+import {
+  getAcademicClassForCourse,
+  getProgramIdForAcademicClass,
+  mergeCoursesWithDefaults,
+} from '../lib/contentStore';
 import {
   deleteCourseInFirestore,
   saveCourseInFirestore,
@@ -74,6 +81,10 @@ interface AdminCoursesTabProps {
   onContentChanged?: () => void;
   flash: (kind: 'success' | 'error', text: string) => void;
 }
+
+const COURSE_CLASS_OPTIONS: Exclude<AcademicClass, 'All'>[] = EXAM_CLASSES.filter(
+  (c): c is Exclude<AcademicClass, 'All'> => c !== 'All'
+);
 
 const PROGRAM_OPTIONS = PROGRAMS.map((p) => ({
   id: p.id,
@@ -126,10 +137,12 @@ export function AdminCoursesTab({
   }, []);
 
   // Courses CRUD state
-  const [filterProgram, setFilterProgram] = useState<'all' | ProgramId>('all');
+  const [filterProgram, setFilterProgram] = useState<'all' | Exclude<AcademicClass, 'All'>>('all');
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [courseClass, setCourseClass] = useState<Exclude<AcademicClass, 'All'>>('SSC');
   const [programId, setProgramId] = useState<ProgramId>('ssc');
   const [subject, setSubject] = useState('');
+  const [customSubjectMode, setCustomSubjectMode] = useState(false);
   const [batchName, setBatchName] = useState('Batch 01');
   const [title, setTitle] = useState('');
   const [bnTitle, setBnTitle] = useState('');
@@ -186,9 +199,11 @@ export function AdminCoursesTab({
   const visibleCourses = useMemo(() => {
     const list: CourseItem[] = [];
     mergedPrograms.forEach((p) => {
-      if (filterProgram === 'all' || p.id === filterProgram) {
-        p.courses.forEach((c) => list.push(c));
-      }
+      p.courses.forEach((c) => {
+        if (filterProgram === 'all' || getAcademicClassForCourse(c) === filterProgram) {
+          list.push(c);
+        }
+      });
     });
     return list;
   }, [filterProgram, mergedPrograms]);
@@ -210,6 +225,8 @@ export function AdminCoursesTab({
   const [loadingSchAwards, setLoadingSchAwards] = useState(false);
   const [schEditingId, setSchEditingId] = useState<string | null>(null);
   const [schCertificateId, setSchCertificateId] = useState('');
+  const [schClass, setSchClass] = useState<string>('');
+  const [schBatchChoice, setSchBatchChoice] = useState<string>('__all__');
   const [schCourseId, setSchCourseId] = useState<string>('');
   const [schRoll, setSchRoll] = useState('');
   const [schStudentName, setSchStudentName] = useState('');
@@ -220,10 +237,62 @@ export function AdminCoursesTab({
   const [schCustomType, setSchCustomType] = useState('');
   const [schNote, setSchNote] = useState('');
   const [savingSchAward, setSavingSchAward] = useState(false);
-  const [schFilterCourseId, setSchFilterCourseId] = useState<string>('all');
+  const [schFilterClass, setSchFilterClass] = useState<string>('all');
+  const [schFilterBatch, setSchFilterBatch] = useState<string>('all');
   const [certPreview, setCertPreview] = useState<UnifiedScholarshipCertificateData | null>(
     null
   );
+
+  // Dynamic classes that actually have courses created
+  const availableCourseClasses = useMemo(() => {
+    const set = new Set<string>();
+    allCoursesFlat.forEach((c) => set.add(getAcademicClassForCourse(c)));
+    const order = COURSE_CLASS_OPTIONS as readonly string[];
+    return Array.from(set).sort((a, b) => {
+      const ai = order.indexOf(a);
+      const bi = order.indexOf(b);
+      if (ai === -1 && bi === -1) return a.localeCompare(b);
+      if (ai === -1) return 1;
+      if (bi === -1) return -1;
+      return ai - bi;
+    });
+  }, [allCoursesFlat]);
+
+  const availableBatchesForSchClass = useMemo(() => {
+    const set = new Set<string>();
+    allCoursesFlat.forEach((c) => {
+      if (!schClass || getAcademicClassForCourse(c) === schClass) {
+        set.add((c.batchName || 'Batch 01').trim());
+      }
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [allCoursesFlat, schClass]);
+
+  const availableFilterClasses = useMemo(() => {
+    const set = new Set<string>(availableCourseClasses);
+    courseScholarships.forEach((item) => {
+      if (item.studentClass) set.add(item.studentClass);
+    });
+    return Array.from(set);
+  }, [availableCourseClasses, courseScholarships]);
+
+  const availableFilterBatches = useMemo(() => {
+    const set = new Set<string>();
+    allCoursesFlat.forEach((c) => {
+      if (schFilterClass === 'all' || getAcademicClassForCourse(c) === schFilterClass) {
+        set.add((c.batchName || 'Batch 01').trim());
+      }
+    });
+    courseScholarships.forEach((item) => {
+      const itemCls = item.studentClass || getAcademicClassForCourse(allCoursesFlat.find((c) => c.id === item.courseId) || { programId: 'ssc', programTitle: 'SSC' });
+      if (schFilterClass === 'all' || itemCls === schFilterClass) {
+        if (item.batchName && item.batchName !== 'All Batches') {
+          set.add(item.batchName.trim());
+        }
+      }
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [allCoursesFlat, courseScholarships, schFilterClass]);
 
   const loadCourseScholarships = async () => {
     setLoadingSchAwards(true);
@@ -250,11 +319,19 @@ export function AdminCoursesTab({
     if (!schCourseId && allCoursesFlat.length > 0) {
       setSchCourseId(allCoursesFlat[0].id);
     }
-  }, [allCoursesFlat, noticeCourseId, schCourseId]);
+    if (!schClass && availableCourseClasses.length > 0) {
+      setSchClass(availableCourseClasses[0]);
+    }
+  }, [allCoursesFlat, availableCourseClasses, noticeCourseId, schClass, schCourseId]);
 
   const selectedSchCourse = useMemo(
-    () => allCoursesFlat.find((c) => c.id === schCourseId) || null,
-    [allCoursesFlat, schCourseId]
+    () =>
+      allCoursesFlat.find(
+        (c) =>
+          getAcademicClassForCourse(c) === schClass &&
+          (schBatchChoice === '__all__' || (c.batchName || 'Batch 01').trim() === schBatchChoice)
+      ) || null,
+    [allCoursesFlat, schBatchChoice, schClass]
   );
 
   const matchedAdmissionStudent = useMemo(() => {
@@ -331,22 +408,28 @@ export function AdminCoursesTab({
 
   const handleSchAwardSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!selectedSchCourse) {
-      flash('error', 'একটি ব্যাচ / কোর্স নির্বাচন করুন।');
+    if (!schClass) {
+      flash('error', 'একটি ক্লাস নির্বাচন করুন।');
       return;
     }
     if (!effectiveSchType) {
       flash('error', 'বৃত্তির ধরন নির্বাচন বা লিখুন।');
       return;
     }
+    const resolvedBatch = schBatchChoice === '__all__' ? 'All Batches' : schBatchChoice;
+    const resolvedCourseId =
+      schBatchChoice === '__all__'
+        ? `class:${schClass}:all`
+        : selectedSchCourse?.id || `class:${schClass}:${resolvedBatch}`;
     setSavingSchAward(true);
     try {
       const saved = await saveCourseScholarshipByAdmin(
         {
           certificateId: schCertificateId.trim().toUpperCase() || undefined,
-          courseId: selectedSchCourse.id,
-          courseTitle: selectedSchCourse.title,
-          batchName: selectedSchCourse.batchName || 'Batch 01',
+          studentClass: schClass,
+          courseId: resolvedCourseId,
+          courseTitle: schClass,
+          batchName: resolvedBatch,
           rollNo: schRoll,
           studentName: schStudentName,
           institution: schInstitution,
@@ -372,18 +455,31 @@ export function AdminCoursesTab({
     }
   };
 
-  const filteredCourseScholarships = useMemo(
-    () =>
-      schFilterCourseId === 'all'
-        ? courseScholarships
-        : courseScholarships.filter((x) => x.courseId === schFilterCourseId),
-    [courseScholarships, schFilterCourseId]
-  );
+  const filteredCourseScholarships = useMemo(() => {
+    return courseScholarships.filter((item) => {
+      const matchedCourse = allCoursesFlat.find((c) => c.id === item.courseId);
+      const itemClass =
+        item.studentClass ||
+        (matchedCourse ? getAcademicClassForCourse(matchedCourse) : '');
+      if (schFilterClass !== 'all' && itemClass !== schFilterClass) {
+        return false;
+      }
+      if (schFilterBatch !== 'all') {
+        const b = (item.batchName || '').trim();
+        if (b !== schFilterBatch && b !== 'All Batches') {
+          return false;
+        }
+      }
+      return true;
+    });
+  }, [allCoursesFlat, courseScholarships, schFilterBatch, schFilterClass]);
 
   const resetForm = () => {
     setEditingId(null);
+    setCourseClass('SSC');
     setProgramId('ssc');
     setSubject('');
+    setCustomSubjectMode(false);
     setBatchName('Batch 01');
     setTitle('');
     setBnTitle('');
@@ -399,9 +495,14 @@ export function AdminCoursesTab({
   };
 
   const handleEdit = (course: CourseItem) => {
+    const resolvedClass = getAcademicClassForCourse(course);
+    const classSubjects = SUBJECTS_BY_EXAM_CLASS[resolvedClass] || [];
+    const curSubj = course.subject || '';
     setEditingId(course.id);
+    setCourseClass(resolvedClass);
     setProgramId(course.programId);
-    setSubject(course.subject || '');
+    setSubject(curSubj);
+    setCustomSubjectMode(Boolean(curSubj && !classSubjects.includes(curSubj)));
     setBatchName(course.batchName || 'Batch 01');
     setTitle(course.title);
     setBnTitle(course.bnTitle || '');
@@ -446,8 +547,13 @@ export function AdminCoursesTab({
       flash('error', 'Course Title লিখুন।');
       return;
     }
+    const effectiveProgramId = getProgramIdForAcademicClass(courseClass);
     const programMeta =
-      PROGRAM_OPTIONS.find((p) => p.id === programId) || PROGRAM_OPTIONS[0];
+      PROGRAM_OPTIONS.find((p) => p.id === effectiveProgramId);
+    const resolvedProgramTitle =
+      effectiveProgramId === 'below_ssc'
+        ? courseClass
+        : programMeta?.title || courseClass;
     const topics = topicsText
       .split('\n')
       .map((line) => line.trim())
@@ -457,13 +563,14 @@ export function AdminCoursesTab({
     try {
       await saveCourseInFirestore(
         {
-          programId,
-          programTitle: programMeta.title,
+          programId: effectiveProgramId,
+          programTitle: resolvedProgramTitle,
+          academicClass: courseClass,
           subject: subject.trim() || title.trim(),
           batchName: batchName.trim() || 'Batch 01',
           title: title.trim(),
           bnTitle: (bnTitle || title).trim(),
-          code: code.trim() || `${programId.toUpperCase()}-BATCH`,
+          code: code.trim() || `${courseClass.replace(/\s+/g, '').toUpperCase()}-BATCH`,
           summary: summary.trim() || `${title.trim()} program module.`,
           bnSummary: (bnSummary || summary).trim(),
           topics,
@@ -761,13 +868,21 @@ export function AdminCoursesTab({
                   Class / Program *
                 </label>
                 <select
-                  value={programId}
-                  onChange={(e) => setProgramId(e.target.value as ProgramId)}
+                  value={courseClass}
+                  onChange={(e) => {
+                    const nextClass = e.target.value as Exclude<AcademicClass, 'All'>;
+                    setCourseClass(nextClass);
+                    setProgramId(getProgramIdForAcademicClass(nextClass));
+                    const nextSubjects = SUBJECTS_BY_EXAM_CLASS[nextClass] || [];
+                    if (!customSubjectMode && nextSubjects.length > 0 && !nextSubjects.includes(subject)) {
+                      setSubject(nextSubjects[0]);
+                    }
+                  }}
                   className="w-full rounded-md border border-[#CBD5E1] bg-white px-3 py-2 text-sm focus:border-[#0B192C] focus:outline-none"
                 >
-                  {PROGRAM_OPTIONS.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.title}
+                  {COURSE_CLASS_OPTIONS.map((cls) => (
+                    <option key={cls} value={cls}>
+                      {cls === 'SSC' || cls === 'HSC' ? `${cls} Program` : cls}
                     </option>
                   ))}
                 </select>
@@ -792,13 +907,54 @@ export function AdminCoursesTab({
                 <label className="mb-1 block text-xs font-medium text-[#0B192C]">
                   Subject *
                 </label>
-                <input
-                  type="text"
-                  value={subject}
-                  onChange={(e) => setSubject(e.target.value)}
-                  placeholder="e.g. Physics"
-                  className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 text-sm focus:border-[#0B192C] focus:outline-none"
-                />
+                {customSubjectMode ? (
+                  <div className="flex gap-1.5">
+                    <input
+                      type="text"
+                      value={subject}
+                      onChange={(e) => setSubject(e.target.value)}
+                      placeholder="Custom subject name"
+                      className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 text-sm focus:border-[#0B192C] focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCustomSubjectMode(false);
+                        setSubject((SUBJECTS_BY_EXAM_CLASS[courseClass] || ['Physics'])[0]);
+                      }}
+                      className="rounded-md border border-[#CBD5E1] px-2 text-[11px] font-medium text-[#475569] hover:bg-[#F1F5F9] shrink-0"
+                    >
+                      List
+                    </button>
+                  </div>
+                ) : (
+                  <select
+                    value={
+                      (SUBJECTS_BY_EXAM_CLASS[courseClass] || []).includes(subject)
+                        ? subject
+                        : ''
+                    }
+                    onChange={(e) => {
+                      if (e.target.value === '__custom__') {
+                        setCustomSubjectMode(true);
+                        setSubject('');
+                      } else {
+                        setSubject(e.target.value);
+                      }
+                    }}
+                    className="w-full rounded-md border border-[#CBD5E1] bg-white px-3 py-2 text-sm focus:border-[#0B192C] focus:outline-none"
+                  >
+                    <option value="" disabled>
+                      Select Subject
+                    </option>
+                    {(SUBJECTS_BY_EXAM_CLASS[courseClass] || []).map((subj) => (
+                      <option key={subj} value={subj}>
+                        {subj}
+                      </option>
+                    ))}
+                    <option value="__custom__">+ Custom Subject...</option>
+                  </select>
+                )}
               </div>
               <div>
                 <label className="mb-1 block text-xs font-medium text-[#0B192C]">
@@ -999,23 +1155,23 @@ export function AdminCoursesTab({
                     Restore ({hiddenCourseIds.length})
                   </button>
                 )}
-                <div className="inline-flex rounded-lg bg-[#F1F5F9] p-1 text-xs">
-                  {(['all', 'ssc', 'hsc', 'undergraduate'] as const).map((pid) => (
+                <div className="inline-flex flex-wrap rounded-lg bg-[#F1F5F9] p-1 text-xs">
+                  {(['all', ...COURSE_CLASS_OPTIONS] as const).map((cls) => (
                     <button
-                      key={pid}
+                      key={cls}
                       type="button"
-                      onClick={() => setFilterProgram(pid)}
-                      className={`rounded-md px-2.5 py-1 font-medium capitalize ${
-                        filterProgram === pid
+                      onClick={() => setFilterProgram(cls)}
+                      className={`rounded-md px-2.5 py-1 font-medium whitespace-nowrap ${
+                        filterProgram === cls
                           ? 'bg-white text-[#0B192C] shadow-xs'
                           : 'text-[#475569]'
                       }`}
                     >
-                      {pid === 'all'
+                      {cls === 'all'
                         ? 'All'
-                        : pid === 'undergraduate'
+                        : cls === 'Undergraduate'
                         ? 'UG'
-                        : pid.toUpperCase()}
+                        : cls}
                     </button>
                   ))}
                 </div>
@@ -1372,22 +1528,49 @@ export function AdminCoursesTab({
               )}
             </div>
 
-            <div>
-              <label className="mb-1 block text-xs font-medium text-[#0B192C]">
-                Select Batch / Course *
-              </label>
-              <select
-                required
-                value={schCourseId}
-                onChange={(e) => setSchCourseId(e.target.value)}
-                className="w-full rounded-md border border-[#CBD5E1] bg-white px-3 py-2 text-xs font-medium"
-              >
-                {allCoursesFlat.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.title} — {c.batchName || 'Batch 01'}
-                  </option>
-                ))}
-              </select>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-[#0B192C]">
+                  Class *
+                </label>
+                <select
+                  required
+                  value={schClass}
+                  onChange={(e) => {
+                    setSchClass(e.target.value);
+                    setSchBatchChoice('__all__');
+                  }}
+                  className="w-full rounded-md border border-[#CBD5E1] bg-white px-3 py-2 text-xs font-medium"
+                >
+                  {availableCourseClasses.length === 0 ? (
+                    <option value="">No classes yet</option>
+                  ) : (
+                    availableCourseClasses.map((cls) => (
+                      <option key={cls} value={cls}>
+                        {cls}
+                      </option>
+                    ))
+                  )}
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-[#0B192C]">
+                  Batch *
+                </label>
+                <select
+                  required
+                  value={schBatchChoice}
+                  onChange={(e) => setSchBatchChoice(e.target.value)}
+                  className="w-full rounded-md border border-[#CBD5E1] bg-white px-3 py-2 text-xs font-medium"
+                >
+                  <option value="__all__">All Batches</option>
+                  {availableBatchesForSchClass.map((bn) => (
+                    <option key={bn} value={bn}>
+                      {bn}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
 
             <div className="grid grid-cols-2 gap-3">
@@ -1627,18 +1810,35 @@ export function AdminCoursesTab({
                   Scholarship ট্যাবের মতো একই ইউনিফাইড সার্টিফিকেট এখান থেকেও তৈরি ও প্রিন্ট করা যাবে।
                 </p>
               </div>
-              <select
-                value={schFilterCourseId}
-                onChange={(e) => setSchFilterCourseId(e.target.value)}
-                className="rounded-md border border-[#CBD5E1] bg-white px-2.5 py-1.5 text-xs"
-              >
-                <option value="all">All Batches</option>
-                {allCoursesFlat.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.title} ({c.batchName || 'Batch 01'})
-                  </option>
-                ))}
-              </select>
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={schFilterClass}
+                  onChange={(e) => {
+                    setSchFilterClass(e.target.value);
+                    setSchFilterBatch('all');
+                  }}
+                  className="rounded-md border border-[#CBD5E1] bg-white px-2.5 py-1.5 text-xs font-medium"
+                >
+                  <option value="all">All Classes</option>
+                  {availableFilterClasses.map((cls) => (
+                    <option key={cls} value={cls}>
+                      {cls}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={schFilterBatch}
+                  onChange={(e) => setSchFilterBatch(e.target.value)}
+                  className="rounded-md border border-[#CBD5E1] bg-white px-2.5 py-1.5 text-xs font-medium"
+                >
+                  <option value="all">All Batches</option>
+                  {availableFilterBatches.map((bn) => (
+                    <option key={bn} value={bn}>
+                      {bn}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
 
             {loadingSchAwards ? (
@@ -1685,10 +1885,11 @@ export function AdminCoursesTab({
                           )}
                         </td>
                         <td className="px-3 py-3">
-                          <p className="font-medium text-[#0B192C]">{item.courseTitle}</p>
-                          <p className="text-[10px] text-[#64748B]">
-                            {item.batchName} ·{' '}
-                            <span className="font-mono-num">{item.year}</span>
+                          <p className="font-semibold text-[#0B192C]">
+                            {item.batchName || 'Batch 01'}
+                          </p>
+                          <p className="text-[10px] text-[#64748B] font-mono-num">
+                            {item.year}
                           </p>
                         </td>
                         <td className="px-3 py-3">
@@ -1706,7 +1907,7 @@ export function AdminCoursesTab({
                                   certificateId: item.certificateId || undefined,
                                   rollNo: item.rollNo,
                                   studentName: item.studentName,
-                                  classOrBatchLabel: `${item.courseTitle} (${item.batchName})`,
+                                  classOrBatchLabel: `${item.studentClass ? `${item.studentClass} · ` : ''}${item.batchName}`,
                                   institution: item.institution || undefined,
                                   scholarshipType: item.scholarshipType,
                                   year: item.year,
@@ -1723,8 +1924,18 @@ export function AdminCoursesTab({
                               type="button"
                               title="Edit award / Certificate ID"
                               onClick={() => {
+                                const matched = allCoursesFlat.find((c) => c.id === item.courseId);
                                 setSchEditingId(item.id);
                                 setSchCertificateId(item.certificateId || '');
+                                setSchClass(
+                                  item.studentClass ||
+                                    (matched ? getAcademicClassForCourse(matched) : availableCourseClasses[0] || '')
+                                );
+                                setSchBatchChoice(
+                                  item.batchName && item.batchName !== 'All Batches'
+                                    ? item.batchName
+                                    : '__all__'
+                                );
                                 setSchCourseId(item.courseId);
                                 setSchRoll(item.rollNo);
                                 setSchStudentName(item.studentName);
