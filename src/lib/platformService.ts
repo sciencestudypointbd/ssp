@@ -1082,6 +1082,7 @@ export async function saveExamByAdmin(
     totalMarks: Math.max(1, Number(exam.totalMarks || 20)),
     published: exam.published !== false,
     isDemo: Boolean(exam.isDemo),
+    ...(exam.isScholarshipExam ? { isScholarshipExam: true } : {}),
     mcqQuestions: exam.type === 'MCQ' ? exam.mcqQuestions || [] : [],
     cqQuestions: exam.type === 'CQ' ? exam.cqQuestions || [] : [],
     ...(exam.createdByMentorId ? { createdByMentorId: exam.createdByMentorId } : {}),
