@@ -1,5 +1,6 @@
 import {
   AlertCircle,
+  Award,
   CheckCircle2,
   Clock,
   Code2,
@@ -20,7 +21,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
-import { FormEvent, useMemo, useState } from 'react';
+import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { McqHtmlImportModal } from './McqHtmlImportModal';
 import {
   AcademicClass,
@@ -36,6 +37,10 @@ import {
   SUBJECTS_BY_EXAM_CLASS,
   UserProfile,
 } from '../data/siteData';
+import {
+  fetchSiteConfigFromFirestore,
+  updateSiteConfigInFirestore,
+} from '../lib/firebaseService';
 import {
   adminClearAllUserAccounts,
   adminDeleteUserAccount,
@@ -395,11 +400,196 @@ export function AdminExamsTab({
   onRefresh,
   flash,
 }: AdminExamsTabProps) {
-  const [subTab, setSubTab] = useState<'exams' | 'categories' | 'results'>('exams');
+  const [subTab, setSubTab] = useState<'exams' | 'categories' | 'results' | 'scholarship_exam'>('exams');
   const [examListTab, setExamListTab] = useState<'published' | 'saved'>('published');
   const [resultFilter, setResultFilter] = useState<'free' | 'paid'>('free');
   const [resultClassFilter, setResultClassFilter] = useState<string>('All');
   const [resultSubjectFilter, setResultSubjectFilter] = useState<string>('All');
+
+  // Exam for Scholarship global ON/OFF toggle + form state
+  const [schExamEnabled, setSchExamEnabled] = useState(false);
+  const [togglingSchEnabled, setTogglingSchEnabled] = useState(false);
+  const [schEditingExamId, setSchEditingExamId] = useState<string | null>(null);
+  const [schExamTitle, setSchExamTitle] = useState('');
+  const [schExamBnTitle, setSchExamBnTitle] = useState('');
+  const [schExamClass, setSchExamClass] = useState<Exclude<AcademicClass, 'All'>>('SSC');
+  const [schExamSubject, setSchExamSubject] = useState('Physics');
+  const [schExamType, setSchExamType] = useState<ExamType>('MCQ');
+  const [schExamDuration, setSchExamDuration] = useState('30');
+  const [schExamFee, setSchExamFee] = useState('100');
+  const [schMcqList, setSchMcqList] = useState<McqQuestion[]>([
+    {
+      id: `sq-${Date.now()}`,
+      question: '',
+      options: ['', '', '', ''],
+      correctIndex: 0,
+      marks: 1,
+      explanation: '',
+    },
+  ]);
+  const [schCqList, setSchCqList] = useState<CqQuestion[]>([
+    {
+      id: `scq-${Date.now()}`,
+      prompt: '',
+      subQuestions: '',
+      marks: 10,
+      answerMode: 'both',
+    },
+  ]);
+  const [savingSchExam, setSavingSchExam] = useState<'publish' | 'save' | null>(null);
+  const [schHtmlImportOpen, setSchHtmlImportOpen] = useState(false);
+
+  useEffect(() => {
+    fetchSiteConfigFromFirestore()
+      .then((cfg) => setSchExamEnabled(Boolean(cfg.scholarshipExamEnabled)))
+      .catch(() => {});
+  }, []);
+
+  const regularExams = useMemo(
+    () => exams.filter((e) => !e.isScholarshipExam),
+    [exams]
+  );
+  const scholarshipExams = useMemo(
+    () => exams.filter((e) => Boolean(e.isScholarshipExam)),
+    [exams]
+  );
+
+  const resetSchExamForm = () => {
+    setSchEditingExamId(null);
+    setSchExamTitle('');
+    setSchExamBnTitle('');
+    setSchExamClass('SSC');
+    setSchExamSubject((SUBJECTS_BY_EXAM_CLASS.SSC || ['Physics'])[0]);
+    setSchExamType('MCQ');
+    setSchExamDuration('30');
+    setSchExamFee('100');
+    setSchMcqList([
+      {
+        id: `sq-${Date.now()}`,
+        question: '',
+        options: ['', '', '', ''],
+        correctIndex: 0,
+        marks: 1,
+        explanation: '',
+      },
+    ]);
+    setSchCqList([
+      {
+        id: `scq-${Date.now()}`,
+        prompt: '',
+        subQuestions: '',
+        marks: 10,
+        answerMode: 'both',
+      },
+    ]);
+  };
+
+  const handleToggleScholarshipExamVisibility = async () => {
+    const next = !schExamEnabled;
+    setTogglingSchEnabled(true);
+    try {
+      await updateSiteConfigInFirestore({ scholarshipExamEnabled: next });
+      setSchExamEnabled(next);
+      flash(
+        'success',
+        next
+          ? 'Exam for Scholarship চালু করা হয়েছে — এখন Exam Hub-এ দেখাবে।'
+          : 'Exam for Scholarship বন্ধ করা হয়েছে — এখন Exam Hub থেকে লুকানো থাকবে।'
+      );
+    } catch (err) {
+      flash('error', err instanceof Error ? err.message : 'স্ট্যাটাস আপডেট করা যায়নি।');
+    } finally {
+      setTogglingSchEnabled(false);
+    }
+  };
+
+  const submitScholarshipExam = async (publishNow: boolean) => {
+    if (!schExamTitle.trim()) {
+      flash('error', 'Scholarship Exam-এর শিরোনাম লিখুন।');
+      return;
+    }
+    const fee = Math.max(0, Number(schExamFee || 0));
+    if (fee <= 0) {
+      flash('error', 'সঠিক পরীক্ষার ফি (৳) লিখুন।');
+      return;
+    }
+    const validMcqs = schMcqList.filter((q) => q.question.trim());
+    const validCqs = schCqList.filter((q) => q.prompt.trim());
+    if (publishNow) {
+      if (schExamType === 'MCQ' && validMcqs.length === 0) {
+        flash('error', 'পাবলিশ করতে কমপক্ষে ১টি MCQ প্রশ্ন যোগ করুন।');
+        return;
+      }
+      if (schExamType === 'CQ' && validCqs.length === 0) {
+        flash('error', 'পাবলিশ করতে কমপক্ষে ১টি CQ প্রশ্ন যোগ করুন।');
+        return;
+      }
+    }
+    const mcqsToSave =
+      schExamType === 'MCQ'
+        ? publishNow
+          ? validMcqs
+          : validMcqs.length > 0
+          ? validMcqs
+          : schMcqList
+        : [];
+    const cqsToSave =
+      schExamType === 'CQ'
+        ? publishNow
+          ? validCqs
+          : validCqs.length > 0
+          ? validCqs
+          : schCqList
+        : [];
+    const totalMarks =
+      schExamType === 'MCQ'
+        ? Math.max(1, mcqsToSave.reduce((sum, q) => sum + Number(q.marks || 1), 0))
+        : Math.max(1, cqsToSave.reduce((sum, q) => sum + Number(q.marks || 10), 0));
+
+    const existing = schEditingExamId
+      ? scholarshipExams.find((item) => item.id === schEditingExamId)
+      : undefined;
+
+    setSavingSchExam(publishNow ? 'publish' : 'save');
+    try {
+      await saveExamByAdmin(
+        {
+          title: schExamTitle.trim(),
+          bnTitle: schExamBnTitle.trim() || schExamTitle.trim(),
+          categoryId: `scholarship-exam-${schExamClass.replace(/\s+/g, '-').toLowerCase()}`,
+          categoryName: 'Exam for Scholarship',
+          studentClass: schExamClass,
+          subject: schExamSubject.trim() || 'Scholarship',
+          type: schExamType,
+          isPaid: true,
+          price: fee,
+          durationMinutes: Math.max(1, Number(schExamDuration || 30)),
+          totalMarks,
+          published: publishNow,
+          isScholarshipExam: true,
+          mcqQuestions: mcqsToSave,
+          cqQuestions: cqsToSave,
+          createdAtMs: existing?.createdAtMs || Date.now(),
+        },
+        schEditingExamId || undefined
+      );
+      const wasEdit = Boolean(schEditingExamId);
+      resetSchExamForm();
+      await onRefresh();
+      flash(
+        'success',
+        publishNow
+          ? wasEdit
+            ? 'Scholarship Exam আপডেট ও প্রকাশিত হয়েছে।'
+            : 'নতুন Scholarship Exam প্রকাশিত হয়েছে!'
+          : 'Scholarship Exam ড্রাফট হিসেবে সংরক্ষিত হয়েছে।'
+      );
+    } catch (err) {
+      flash('error', err instanceof Error ? err.message : 'সংরক্ষণ করা যায়নি।');
+    } finally {
+      setSavingSchExam(null);
+    }
+  };
 
   // Category Form State
   const [editingCatId, setEditingCatId] = useState<string | null>(null);
@@ -778,9 +968,10 @@ export function AdminExamsTab({
       {/* Sub-navigation */}
       <div className="inline-flex flex-wrap gap-1 rounded-xl border border-[#E2E6EC] bg-white p-1">
         {[
-          { id: 'exams', label: `Questions & Exams (${exams.length})`, icon: GraduationCap },
+          { id: 'exams', label: `Questions & Exams (${regularExams.length})`, icon: GraduationCap },
           { id: 'categories', label: `Categories (${categories.length})`, icon: FolderPlus },
           { id: 'results', label: `Results Sheet (${submissions.length})`, icon: FileCheck2 },
+          { id: 'scholarship_exam', label: `Exam for Scholarship (${scholarshipExams.length})`, icon: Award },
         ].map((t) => {
           const Icon = t.icon;
           return (
@@ -1259,8 +1450,8 @@ export function AdminExamsTab({
 
           {/* Saved & Published Exams List */}
           {(() => {
-            const savedExams = exams.filter((ex) => ex.published === false);
-            const publishedExams = exams.filter((ex) => ex.published !== false);
+            const savedExams = regularExams.filter((ex) => ex.published === false);
+            const publishedExams = regularExams.filter((ex) => ex.published !== false);
             const tabExams = examListTab === 'saved' ? savedExams : publishedExams;
             const examSubjectsForFilter = Array.from(
               new Set(
@@ -2065,6 +2256,488 @@ export function AdminExamsTab({
                 </tbody>
               </table>
             </div>
+          )}
+        </div>
+      )}
+
+      {/* SUBTAB 4: EXAM FOR SCHOLARSHIP */}
+      {subTab === 'scholarship_exam' && (
+        <div className="space-y-6">
+          {/* Global ON/OFF Visibility Toggle Banner */}
+          <div className="rounded-xl border border-[#C59B27]/60 bg-[#FDFBF5] p-5 flex flex-wrap items-center justify-between gap-4">
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <Award className="h-5 w-5 text-[#A66E12]" />
+                <h2 className="font-display text-xl font-semibold text-[#0B192C]">
+                  Exam for Scholarship
+                </h2>
+                <span
+                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                    schExamEnabled
+                      ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                      : 'bg-slate-200 text-slate-700'
+                  }`}
+                >
+                  {schExamEnabled ? 'চালু (Visible on Exam Hub)' : 'বন্ধ (Hidden from Exam Hub)'}
+                </span>
+              </div>
+              <p className="font-bn text-xs text-[#475569]">
+                চালু থাকলে Exam Hub পেজে “Exam for Scholarship” দেখাবে। শিক্ষার্থীরা শুধু <strong>Admission Roll</strong> দিয়ে পরীক্ষা দেবে। একই ক্লাসের যেকোনো কোর্স কেনা থাকলে ফি হবে মোট ফি-এর <strong>১০%</strong>, না থাকলে <strong>১০০%</strong>।
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={togglingSchEnabled}
+              onClick={handleToggleScholarshipExamVisibility}
+              className={`inline-flex items-center gap-2 rounded-lg px-5 py-2.5 text-sm font-bold transition-colors disabled:opacity-60 ${
+                schExamEnabled
+                  ? 'bg-emerald-700 text-white hover:bg-emerald-800'
+                  : 'bg-[#0B192C] text-[#C59B27] hover:bg-[#132947]'
+              }`}
+            >
+              {togglingSchEnabled && <Loader2 className="h-4 w-4 animate-spin" />}
+              {schExamEnabled ? 'চালু আছে — বন্ধ করুন' : 'বন্ধ আছে — চালু করুন'}
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 gap-6 xl:grid-cols-12 items-start">
+            {/* Left: Scholarship Exam Builder */}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                submitScholarshipExam(true);
+              }}
+              className="xl:col-span-7 rounded-xl border border-[#E2E6EC] bg-white p-6 space-y-4"
+            >
+              <div className="flex items-center justify-between gap-2 border-b border-[#E2E6EC] pb-3">
+                <div>
+                  <h3 className="font-display text-xl font-semibold text-[#0B192C]">
+                    {schEditingExamId ? 'Edit Scholarship Exam' : 'Create Scholarship Exam'}
+                  </h3>
+                  <p className="font-bn text-xs text-[#64748B]">
+                    এটি সবসময় Paid দেখাবে। কোর্স কেনা শিক্ষার্থীরা স্বয়ংক্রিয়ভাবে ৯০% ছাড় (১০% ফি) পাবে।
+                  </p>
+                </div>
+                {schEditingExamId && (
+                  <button
+                    type="button"
+                    onClick={resetSchExamForm}
+                    className="text-xs text-[#64748B] hover:text-[#0B1220]"
+                  >
+                    Cancel Edit
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[#0B1220]">
+                    Exam Title *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={schExamTitle}
+                    onChange={(e) => setSchExamTitle(e.target.value)}
+                    placeholder="e.g. SSC Scholarship Test 2027"
+                    className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[#0B1220]">
+                    Bangla Subtitle
+                  </label>
+                  <input
+                    type="text"
+                    value={schExamBnTitle}
+                    onChange={(e) => setSchExamBnTitle(e.target.value)}
+                    placeholder="এসএসসি শিক্ষাবৃত্তি মূল্যায়ন পরীক্ষা"
+                    className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 font-bn text-sm"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[#0B1220]">
+                    Class *
+                  </label>
+                  <select
+                    value={schExamClass}
+                    onChange={(e) => {
+                      const nextCls = e.target.value as Exclude<AcademicClass, 'All'>;
+                      setSchExamClass(nextCls);
+                      const nextSubjs = SUBJECTS_BY_EXAM_CLASS[nextCls] || [];
+                      if (nextSubjs.length > 0) setSchExamSubject(nextSubjs[0]);
+                    }}
+                    className="w-full rounded-md border border-[#CBD5E1] bg-white px-2.5 py-2 text-xs font-medium"
+                  >
+                    {EXAM_CLASSES.filter((c): c is Exclude<AcademicClass, 'All'> => c !== 'All').map((cls) => (
+                      <option key={cls} value={cls}>
+                        {cls}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[#0B1220]">
+                    Subject
+                  </label>
+                  <select
+                    value={schExamSubject}
+                    onChange={(e) => setSchExamSubject(e.target.value)}
+                    className="w-full rounded-md border border-[#CBD5E1] bg-white px-2.5 py-2 text-xs font-medium"
+                  >
+                    {(SUBJECTS_BY_EXAM_CLASS[schExamClass] || ['General']).map((subj) => (
+                      <option key={subj} value={subj}>
+                        {subj}
+                      </option>
+                    ))}
+                    <option value="All Subjects">All Subjects</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[#0B1220]">
+                    Type
+                  </label>
+                  <select
+                    value={schExamType}
+                    onChange={(e) => setSchExamType(e.target.value as ExamType)}
+                    className="w-full rounded-md border border-[#CBD5E1] bg-white px-2.5 py-2 text-xs font-medium"
+                  >
+                    <option value="MCQ">MCQ</option>
+                    <option value="CQ">CQ (Written)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[#0B1220]">
+                    Time (min)
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={schExamDuration}
+                    onChange={(e) => setSchExamDuration(e.target.value)}
+                    className="w-full rounded-md border border-[#CBD5E1] px-2.5 py-2 font-mono-num text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[#0B1220]">
+                    Full Fee (৳) *
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    required
+                    value={schExamFee}
+                    onChange={(e) => setSchExamFee(e.target.value)}
+                    className="w-full rounded-md border border-[#CBD5E1] px-2.5 py-2 font-mono-num text-xs font-bold"
+                  />
+                </div>
+              </div>
+
+              <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2 font-bn text-xs text-emerald-900">
+                কোর্স না কেনা শিক্ষার্থী: <strong>৳{Math.max(0, Number(schExamFee || 0))}</strong> · এই ক্লাসের যেকোনো কোর্স কেনা শিক্ষার্থী (১০%):{' '}
+                <strong>৳{Math.round(Math.max(0, Number(schExamFee || 0)) * 0.1)}</strong>
+              </div>
+
+              {schExamType === 'MCQ' ? (
+                <div className="space-y-3 border-t border-[#E2E6EC] pt-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-[#475569]">
+                      MCQ Questions ({schMcqList.length})
+                    </p>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setSchHtmlImportOpen(true)}
+                        className="inline-flex items-center gap-1 rounded border border-[#D99A26]/60 bg-[#FDF6E7] px-2.5 py-1 text-xs font-semibold text-[#92600A] hover:bg-[#FBEAC6]"
+                      >
+                        <Code2 className="h-3.5 w-3.5" /> Import HTML
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSchMcqList((prev) => [
+                            ...prev,
+                            {
+                              id: `sq-${Date.now()}-${prev.length}`,
+                              question: '',
+                              options: ['', '', '', ''],
+                              correctIndex: 0,
+                              marks: 1,
+                              explanation: '',
+                            },
+                          ])
+                        }
+                        className="inline-flex items-center gap-1 rounded border border-[#CBD5E1] bg-[#F8F9FB] px-2.5 py-1 text-xs font-semibold hover:bg-[#F1F5F9]"
+                      >
+                        <Plus className="h-3.5 w-3.5" /> Add MCQ
+                      </button>
+                    </div>
+                  </div>
+                  <div className="space-y-3 max-h-[420px] overflow-y-auto pr-1">
+                    {schMcqList.map((q, qi) => (
+                      <div key={q.id} className="rounded-lg border border-[#E2E6EC] bg-[#F8F9FB] p-3.5 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono-num text-xs font-bold text-[#A66E12]">Q{qi + 1}</span>
+                          {schMcqList.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => setSchMcqList((prev) => prev.filter((item) => item.id !== q.id))}
+                              className="text-red-700 hover:underline text-[11px]"
+                            >
+                              Remove
+                            </button>
+                          )}
+                        </div>
+                        <input
+                          type="text"
+                          value={q.question}
+                          onChange={(e) =>
+                            setSchMcqList((prev) =>
+                              prev.map((item) => (item.id === q.id ? { ...item, question: e.target.value } : item))
+                            )
+                          }
+                          placeholder="প্রশ্ন লিখুন..."
+                          className="w-full rounded-md border border-[#CBD5E1] bg-white px-3 py-1.5 font-bn text-sm"
+                        />
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          {q.options.map((opt, oi) => {
+                            const isCorrect = q.correctIndex === oi;
+                            return (
+                              <div
+                                key={`${q.id}-opt-${oi}`}
+                                className={`flex items-center gap-2 rounded-md border px-2.5 py-1.5 text-xs ${
+                                  isCorrect ? 'border-emerald-500 bg-emerald-50/80' : 'bg-white border-[#CBD5E1]'
+                                }`}
+                              >
+                                <input
+                                  type="radio"
+                                  name={`sch-correct-${q.id}`}
+                                  checked={isCorrect}
+                                  onChange={() =>
+                                    setSchMcqList((prev) =>
+                                      prev.map((item) => (item.id === q.id ? { ...item, correctIndex: oi } : item))
+                                    )
+                                  }
+                                  className="accent-emerald-600 h-3.5 w-3.5 shrink-0"
+                                />
+                                <input
+                                  type="text"
+                                  value={opt}
+                                  onChange={(e) =>
+                                    setSchMcqList((prev) =>
+                                      prev.map((item) => {
+                                        if (item.id !== q.id) return item;
+                                        const nextOpts = [...item.options] as [string, string, string, string];
+                                        nextOpts[oi] = e.target.value;
+                                        return { ...item, options: nextOpts };
+                                      })
+                                    )
+                                  }
+                                  placeholder={`Option ${oi + 1}`}
+                                  className="w-full bg-transparent font-bn focus:outline-none"
+                                />
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-3 border-t border-[#E2E6EC] pt-4">
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-[#475569]">
+                      CQ Questions ({schCqList.length})
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSchCqList((prev) => [
+                          ...prev,
+                          {
+                            id: `scq-${Date.now()}-${prev.length}`,
+                            prompt: '',
+                            subQuestions: '',
+                            marks: 10,
+                            answerMode: 'both',
+                          },
+                        ])
+                      }
+                      className="inline-flex items-center gap-1 rounded border border-[#CBD5E1] bg-[#F8F9FB] px-2.5 py-1 text-xs font-semibold"
+                    >
+                      <Plus className="h-3.5 w-3.5" /> Add CQ
+                    </button>
+                  </div>
+                  {schCqList.map((cq, ci) => (
+                    <div key={cq.id} className="rounded-lg border border-[#E2E6EC] bg-[#F8F9FB] p-3.5 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="font-mono-num text-xs font-bold text-[#A66E12]">CQ #{ci + 1}</span>
+                        {schCqList.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => setSchCqList((prev) => prev.filter((item) => item.id !== cq.id))}
+                            className="text-red-700 text-[11px]"
+                          >
+                            Remove
+                          </button>
+                        )}
+                      </div>
+                      <textarea
+                        rows={2}
+                        value={cq.prompt}
+                        onChange={(e) =>
+                          setSchCqList((prev) =>
+                            prev.map((item) => (item.id === cq.id ? { ...item, prompt: e.target.value } : item))
+                          )
+                        }
+                        placeholder="উদ্দীপক / মূল প্রশ্ন লিখুন..."
+                        className="w-full rounded border border-[#CBD5E1] bg-white px-3 py-1.5 font-bn text-sm"
+                      />
+                      <textarea
+                        rows={2}
+                        value={cq.subQuestions || ''}
+                        onChange={(e) =>
+                          setSchCqList((prev) =>
+                            prev.map((item) => (item.id === cq.id ? { ...item, subQuestions: e.target.value } : item))
+                          )
+                        }
+                        placeholder="ক) ... খ) ... গ) ... ঘ) ..."
+                        className="w-full rounded border border-[#CBD5E1] bg-white px-3 py-1.5 font-bn text-xs"
+                      />
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-3 pt-1">
+                <button
+                  type="submit"
+                  disabled={savingSchExam !== null}
+                  className="inline-flex items-center justify-center gap-2 rounded-md bg-[#0B1220] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#1E293B] disabled:opacity-60"
+                >
+                  {savingSchExam === 'publish' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+                  {savingSchExam === 'publish' ? 'Publishing...' : 'Publish'}
+                </button>
+                <button
+                  type="button"
+                  disabled={savingSchExam !== null}
+                  onClick={() => submitScholarshipExam(false)}
+                  className="inline-flex items-center justify-center gap-2 rounded-md border border-[#CBD5E1] bg-white px-4 py-2.5 text-sm font-semibold text-[#0B1220] hover:bg-[#F8F9FB] disabled:opacity-60"
+                >
+                  {savingSchExam === 'save' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+                  Save Draft
+                </button>
+              </div>
+            </form>
+
+            {/* Right: Scholarship Exams List */}
+            <div className="xl:col-span-5 rounded-xl border border-[#E2E6EC] bg-white overflow-hidden">
+              <div className="border-b border-[#E2E6EC] px-5 py-4">
+                <h3 className="font-display text-lg font-semibold text-[#0B192C]">
+                  Scholarship Exams ({scholarshipExams.length})
+                </h3>
+                <p className="font-bn text-[11px] text-[#64748B]">
+                  পাবলিশ করা পরীক্ষাগুলো Roll-only মোডে ও Paid ফি-সহ Exam Hub-এ দেখাবে।
+                </p>
+              </div>
+              {scholarshipExams.length === 0 ? (
+                <div className="p-8 text-center font-bn text-xs text-[#64748B]">
+                  এখনো কোনো Scholarship Exam তৈরি করা হয়নি।
+                </div>
+              ) : (
+                <ul className="divide-y divide-[#E2E6EC]">
+                  {scholarshipExams.map((ex) => (
+                    <li key={ex.id} className="p-4 flex items-start justify-between gap-3">
+                      <div className="min-w-0 space-y-1">
+                        <p className="font-semibold text-sm text-[#0B1220]">{ex.title}</p>
+                        <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                          <span className="rounded bg-[#FDF6E7] border border-[#C59B27]/50 px-1.5 py-0.5 font-bold text-[#A66E12]">
+                            Paid ৳{ex.price} (কোর্স ক্রেতা: ৳{Math.round(ex.price * 0.1)})
+                          </span>
+                          <span
+                            className={`rounded px-1.5 py-0.5 font-semibold ${
+                              ex.published !== false
+                                ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                                : 'bg-slate-100 text-slate-600'
+                            }`}
+                          >
+                            {ex.published !== false ? 'Published' : 'Draft'}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-[#64748B]">
+                          {ex.studentClass} · {ex.subject} · {ex.type} · {ex.durationMinutes} min · {ex.totalMarks} marks
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const { id, ...rest } = ex;
+                            await saveExamByAdmin({ ...rest, published: ex.published === false }, id);
+                            await onRefresh();
+                            flash('success', ex.published === false ? 'পরীক্ষা প্রকাশিত হয়েছে।' : 'পরীক্ষা ড্রাফটে সরানো হয়েছে।');
+                          }}
+                          className="rounded border border-[#CBD5E1] px-2 py-1 text-[10px] font-semibold hover:bg-[#F1F5F9]"
+                        >
+                          {ex.published === false ? 'Publish' : 'Hide'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSchEditingExamId(ex.id);
+                            setSchExamTitle(ex.title);
+                            setSchExamBnTitle(ex.bnTitle || '');
+                            setSchExamClass(
+                              (ex.studentClass === 'All' ? 'SSC' : ex.studentClass) as Exclude<AcademicClass, 'All'>
+                            );
+                            setSchExamSubject(ex.subject || 'Physics');
+                            setSchExamType(ex.type);
+                            setSchExamDuration(String(ex.durationMinutes));
+                            setSchExamFee(String(ex.price || 100));
+                            if (ex.mcqQuestions?.length) setSchMcqList(ex.mcqQuestions);
+                            if (ex.cqQuestions?.length) setSchCqList(ex.cqQuestions);
+                          }}
+                          className="rounded border border-[#CBD5E1] p-1 hover:bg-[#F1F5F9]"
+                          title="Edit"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await deleteExamByAdmin(ex.id);
+                            await onRefresh();
+                            flash('success', 'Scholarship Exam ডিলিট করা হয়েছে।');
+                          }}
+                          className="rounded border border-red-200 p-1 text-red-700 hover:bg-red-50"
+                          title="Delete"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
+
+          {schHtmlImportOpen && (
+            <McqHtmlImportModal
+              onImport={(imported, mode) => {
+                setSchMcqList((prev) => {
+                  if (mode === 'replace') return imported;
+                  const nonEmpty = prev.filter((item) => item.question.trim());
+                  return [...nonEmpty, ...imported];
+                });
+                flash('success', `HTML থেকে ${imported.length}টি MCQ প্রশ্ন যোগ হয়েছে।`);
+              }}
+              onClose={() => setSchHtmlImportOpen(false)}
+            />
           )}
         </div>
       )}
