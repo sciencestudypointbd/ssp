@@ -1959,7 +1959,7 @@ export function ScholarshipPage() {
                       Reset Password via Email
                     </h3>
                     <p className="font-bn text-[11px] text-[#64748B]">
-                      আপনার নিবন্ধিত ইমেইল, স্কুল কোড অথবা মোবাইল নম্বর দিন। সরাসরি আপনার ইমেইলে পাসওয়ার্ড রিসেট লিংক পাঠানো হবে।
+                      আপনার নিবন্ধিত ইমেইল অথবা স্কুল কোড দিন। সরাসরি আপনার ইমেইলে পাসওয়ার্ড রিসেট লিংক পাঠানো হবে।
                     </p>
                   </div>
                   <button
@@ -2010,16 +2010,29 @@ export function ScholarshipPage() {
                   >
                     <div>
                       <label className="mb-1 block text-xs font-medium text-[#0B192C]">
-                        Email / School Code (SSP-XXXX) / Mobile Number *
+                        Email / School Code (SSP-XXXX) *
                       </label>
                       <input
                         type="text"
                         required
                         value={forgotIdentifier}
                         onChange={(e) => setForgotIdentifier(e.target.value)}
-                        placeholder="school@example.com অথবা SSP-5432 অথবা 01XXXXXXXXX"
+                        placeholder="school@example.com অথবা SSP-5432"
                         className="w-full rounded-md border border-[#CBD5E1] px-3.5 py-2.5 text-sm"
                       />
+                      <p className="mt-2 rounded-md border border-amber-200 bg-amber-50/80 px-3 py-2 font-bn text-[11px] text-amber-900">
+                        আপনার অ্যাকাউন্ট এ ইমেইল যোগ করা না থাকলে অ্যাডমিনের সাথে যোগাযোগ করুন।{' '}
+                        <a
+                          href={`https://wa.me/${SITE_INFO.whatsappIntl}?text=${encodeURIComponent(
+                            `Hello SSP Admin! Our Scholarship Institution account has no email linked for password reset.`
+                          )}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="font-semibold text-emerald-700 underline"
+                        >
+                          WhatsApp
+                        </a>
+                      </p>
                     </div>
                     {forgotError && (
                       <div className="space-y-2">
@@ -2093,13 +2106,13 @@ export function ScholarshipPage() {
                   </div>
                   <div>
                     <label className="mb-1 block text-xs font-medium text-[#0B192C]">
-                      Email Address (Optional)
+                      Email Address (Recommended for password reset)
                     </label>
                     <input
                       type="email"
                       value={schoolEmail}
                       onChange={(e) => setSchoolEmail(e.target.value)}
-                      placeholder="Official organization email (leave blank if N/A)"
+                      placeholder="Official email (পাসওয়ার্ড রিসেটের জন্য আসল ইমেইল দিন)"
                       className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 text-sm"
                     />
                   </div>
