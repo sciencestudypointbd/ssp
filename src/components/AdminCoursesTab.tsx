@@ -4,7 +4,9 @@ import {
   Award,
   Bell,
   BookOpen,
+  CheckCircle2,
   ExternalLink,
+  GraduationCap,
   Loader2,
   Pencil,
   Pin,
@@ -14,6 +16,7 @@ import {
   Save,
   Trash2,
   X,
+  XCircle,
 } from 'lucide-react';
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -25,6 +28,8 @@ import {
   PROGRAMS,
   RecordedClassItem,
   SCHOLARSHIP_TYPES,
+  TuitionWaiverDiscount,
+  TuitionWaiverRequest,
 } from '../data/siteData';
 import { mergeCoursesWithDefaults } from '../lib/contentStore';
 import {
@@ -33,9 +38,14 @@ import {
   updateSiteConfigInFirestore,
 } from '../lib/firebaseService';
 import {
+  approveTuitionWaiverByAdmin,
+  clearAllTuitionWaiversByAdmin,
   deleteCourseNoticeByAdmin,
+  deleteTuitionWaiverByAdmin,
+  fetchAllTuitionWaiversForAdmin,
   fetchCourseNotices,
   fetchProtectedCourseAsset,
+  rejectTuitionWaiverByAdmin,
   saveCourseNoticeByAdmin,
   saveProtectedCourseAssetByAdmin,
 } from '../lib/platformService';
@@ -90,7 +100,30 @@ export function AdminCoursesTab({
   onContentChanged,
   flash,
 }: AdminCoursesTabProps) {
-  const [subTab, setSubTab] = useState<'courses' | 'notices' | 'scholarship'>('courses');
+  const [subTab, setSubTab] = useState<'courses' | 'notices' | 'scholarship' | 'waivers'>('courses');
+
+  // Tuition Waiver Requests state
+  const [waivers, setWaivers] = useState<TuitionWaiverRequest[]>([]);
+  const [loadingWaivers, setLoadingWaivers] = useState(false);
+  const [waiverDiscountDraft, setWaiverDiscountDraft] = useState<Record<string, TuitionWaiverDiscount>>({});
+  const [rejectingWaiver, setRejectingWaiver] = useState<TuitionWaiverRequest | null>(null);
+  const [waiverRejectReason, setWaiverRejectReason] = useState('');
+  const [waiverBusyId, setWaiverBusyId] = useState<string | null>(null);
+  const [confirmClearWaivers, setConfirmClearWaivers] = useState(false);
+
+  const loadWaivers = async () => {
+    setLoadingWaivers(true);
+    try {
+      const list = await fetchAllTuitionWaiversForAdmin();
+      setWaivers(list);
+    } finally {
+      setLoadingWaivers(false);
+    }
+  };
+
+  useEffect(() => {
+    loadWaivers();
+  }, []);
 
   // Courses CRUD state
   const [filterProgram, setFilterProgram] = useState<'all' | ProgramId>('all');
@@ -678,6 +711,18 @@ export function AdminCoursesTab({
         >
           <Award className="h-4 w-4 text-[#C59B27]" />
           Scholarship ({courseScholarships.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setSubTab('waivers')}
+          className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs sm:text-sm font-semibold transition-colors ${
+            subTab === 'waivers'
+              ? 'bg-[#0B192C] text-white'
+              : 'text-[#475569] hover:bg-[#F1F5F9]'
+          }`}
+        >
+          <GraduationCap className="h-4 w-4 text-[#C59B27]" />
+          Waiver Requests ({waivers.length})
         </button>
       </div>
 
@@ -1885,6 +1930,280 @@ export function AdminCoursesTab({
           directorSignatureUrl={directorSignatureUrl}
           onClose={() => setCertPreview(null)}
         />
+      )}
+
+      {/* ==================== SUB-TAB 4: WAIVER REQUESTS (COURSE DISCOUNTS) ==================== */}
+      {subTab === 'waivers' && (
+        <div className="rounded-xl border border-[#E2E6EC] bg-white overflow-hidden">
+          <div className="border-b border-[#E2E6EC] px-5 py-4 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="font-display text-xl font-semibold text-[#0B192C]">
+                Course Discount / Tuition Waiver Requests ({waivers.length})
+              </h2>
+              <p className="font-bn text-xs text-[#64748B]">
+                ২৫%, ৫০%, ৭৫% অথবা ১০০% ডিসকাউন্ট নির্বাচন করে Approve করুন। Reject করলে কারণ লিখুন।
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={loadWaivers}
+                className="rounded-md border border-[#CBD5E1] px-3 py-1.5 text-xs font-semibold text-[#0B192C] hover:bg-[#F1F5F9]"
+              >
+                Refresh
+              </button>
+              {waivers.length > 0 && (
+                confirmClearWaivers ? (
+                  <div className="inline-flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={waiverBusyId === '__all__'}
+                      onClick={async () => {
+                        setWaiverBusyId('__all__');
+                        try {
+                          await clearAllTuitionWaiversByAdmin(waivers);
+                          setWaivers([]);
+                          setConfirmClearWaivers(false);
+                          flash('success', 'সব Waiver আবেদন ক্লিয়ার করা হয়েছে।');
+                        } catch (err) {
+                          flash('error', err instanceof Error ? err.message : 'ক্লিয়ার করা যায়নি।');
+                        } finally {
+                          setWaiverBusyId(null);
+                        }
+                      }}
+                      className="rounded-md bg-red-600 px-3 py-1.5 text-xs font-semibold text-white"
+                    >
+                      Confirm Clear All
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmClearWaivers(false)}
+                      className="rounded-md border border-[#CBD5E1] px-2.5 py-1.5 text-xs"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClearWaivers(true)}
+                    className="inline-flex items-center gap-1.5 rounded-md border border-red-200 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Clear All
+                  </button>
+                )
+              )}
+            </div>
+          </div>
+
+          {loadingWaivers ? (
+            <div className="p-10 text-center text-sm text-[#64748B]">
+              <Loader2 className="h-5 w-5 animate-spin mx-auto mb-2 text-[#C59B27]" />
+              Loading Waiver Requests...
+            </div>
+          ) : waivers.length === 0 ? (
+            <div className="p-10 text-center font-bn text-sm text-[#64748B]">
+              এখনো কোনো Tuition Waiver / Course Discount আবেদন জমা পড়েনি।
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-[#E2E6EC] bg-[#F8F9FB] text-[10px] uppercase tracking-wider text-[#64748B]">
+                  <tr>
+                    <th className="px-4 py-3">Student</th>
+                    <th className="px-3 py-3">Class / Previous</th>
+                    <th className="px-3 py-3">Roll &amp; Certificate</th>
+                    <th className="px-3 py-3">Status</th>
+                    <th className="px-4 py-3 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E2E6EC]">
+                  {waivers.map((w) => {
+                    const selectedPct = waiverDiscountDraft[w.id] ?? w.discountPercent ?? 50;
+                    return (
+                      <tr key={w.id}>
+                        <td className="px-4 py-3">
+                          <p className="font-semibold text-[#0B192C]">{w.studentName}</p>
+                          <p className="text-[11px] text-[#64748B] font-mono-num">
+                            {w.regNo} · {w.phone || w.email}
+                          </p>
+                          <p className="text-[10px] text-[#94A3B8]">{w.submittedAt}</p>
+                        </td>
+                        <td className="px-3 py-3">
+                          <p className="font-semibold text-[#0B192C]">{w.registeredClass}</p>
+                          <p className="font-bn text-[11px] text-[#64748B]">
+                            পূর্বের ক্লাস: {w.previousClass}
+                          </p>
+                        </td>
+                        <td className="px-3 py-3 font-mono-num">
+                          <p className="text-[#0B192C]">Roll: <strong>{w.previousRollNo}</strong></p>
+                          <p className="text-[#A66E12]">Cert: <strong>{w.certificateId}</strong></p>
+                          {w.note && <p className="font-bn text-[10px] text-[#64748B]">{w.note}</p>}
+                        </td>
+                        <td className="px-3 py-3">
+                          <span
+                            className={`rounded px-2 py-0.5 text-[10px] font-bold uppercase ${
+                              w.status === 'approved'
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : w.status === 'rejected'
+                                ? 'bg-red-100 text-red-800'
+                                : 'bg-amber-100 text-amber-800'
+                            }`}
+                          >
+                            {w.status === 'approved'
+                              ? `Approved (${w.discountPercent}%)`
+                              : w.status}
+                          </span>
+                          {w.status === 'rejected' && w.rejectReason && (
+                            <p className="mt-1 font-bn text-[10px] text-red-700 max-w-[180px]">
+                              {w.rejectReason}
+                            </p>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                            <select
+                              aria-label="Discount percent"
+                              value={selectedPct}
+                              onChange={(e) =>
+                                setWaiverDiscountDraft((prev) => ({
+                                  ...prev,
+                                  [w.id]: Number(e.target.value) as TuitionWaiverDiscount,
+                                }))
+                              }
+                              className="rounded border border-[#CBD5E1] bg-white px-2 py-1 text-[11px] font-semibold"
+                            >
+                              <option value={25}>25% OFF</option>
+                              <option value={50}>50% OFF</option>
+                              <option value={75}>75% OFF</option>
+                              <option value={100}>100% OFF</option>
+                            </select>
+                            <button
+                              type="button"
+                              disabled={waiverBusyId === w.id}
+                              onClick={async () => {
+                                setWaiverBusyId(w.id);
+                                try {
+                                  await approveTuitionWaiverByAdmin(w.id, selectedPct);
+                                  await loadWaivers();
+                                  flash('success', `${w.studentName}-এর ${selectedPct}% Waiver অ্যাপ্রুভ হয়েছে।`);
+                                } catch (err) {
+                                  flash('error', err instanceof Error ? err.message : 'অ্যাপ্রুভ করা যায়নি।');
+                                } finally {
+                                  setWaiverBusyId(null);
+                                }
+                              }}
+                              className="inline-flex items-center gap-1 rounded bg-emerald-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-800 disabled:opacity-60"
+                            >
+                              <CheckCircle2 className="h-3 w-3" />
+                              Approve
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRejectingWaiver(w);
+                                setWaiverRejectReason(w.rejectReason || '');
+                              }}
+                              className="inline-flex items-center gap-1 rounded border border-red-200 bg-red-50 px-2.5 py-1 text-[11px] font-semibold text-red-700 hover:bg-red-100"
+                            >
+                              <XCircle className="h-3 w-3" />
+                              Reject
+                            </button>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                try {
+                                  await deleteTuitionWaiverByAdmin(w.id);
+                                  setWaivers((prev) => prev.filter((item) => item.id !== w.id));
+                                  flash('success', 'Waiver আবেদন ডিলিট হয়েছে।');
+                                } catch (err) {
+                                  flash('error', err instanceof Error ? err.message : 'ডিলিট করা যায়নি।');
+                                }
+                              }}
+                              className="rounded border border-red-200 p-1 text-red-700 hover:bg-red-50"
+                              title="Delete"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Reject Waiver Reason Modal */}
+      {rejectingWaiver && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B1220]/70 p-4 backdrop-blur-xs"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setRejectingWaiver(null);
+          }}
+        >
+          <div className="w-full max-w-md rounded-2xl border border-[#E2E6EC] bg-white p-6 space-y-4 shadow-2xl">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="font-display text-lg font-semibold text-[#0B192C]">
+                  Reject Tuition Waiver
+                </h3>
+                <p className="font-bn text-xs text-[#64748B]">
+                  {rejectingWaiver.studentName} ({rejectingWaiver.regNo})
+                </p>
+              </div>
+              <button type="button" onClick={() => setRejectingWaiver(null)}>
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <div>
+              <label className="mb-1 block font-bn text-xs font-medium text-[#0B192C]">
+                রিজেক্টের কারণ *
+              </label>
+              <textarea
+                rows={3}
+                value={waiverRejectReason}
+                onChange={(e) => setWaiverRejectReason(e.target.value)}
+                placeholder="যেমন: সার্টিফিকেট আইডি মিলছে না / রোল নম্বর ভুল"
+                className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 text-sm"
+              />
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setRejectingWaiver(null)}
+                className="rounded-md border border-[#CBD5E1] px-4 py-1.5 text-xs font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={waiverBusyId === rejectingWaiver.id}
+                onClick={async () => {
+                  setWaiverBusyId(rejectingWaiver.id);
+                  try {
+                    await rejectTuitionWaiverByAdmin(rejectingWaiver.id, waiverRejectReason);
+                    setRejectingWaiver(null);
+                    setWaiverRejectReason('');
+                    await loadWaivers();
+                    flash('success', 'Waiver আবেদন রিজেক্ট করা হয়েছে।');
+                  } catch (err) {
+                    flash('error', err instanceof Error ? err.message : 'রিজেক্ট করা যায়নি।');
+                  } finally {
+                    setWaiverBusyId(null);
+                  }
+                }}
+                className="rounded-md bg-red-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-60"
+              >
+                Confirm Reject
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {selectedNoticeView && (
