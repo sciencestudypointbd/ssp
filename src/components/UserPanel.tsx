@@ -1152,24 +1152,34 @@ export function UserPanel({
               <>
                 {/* Batch Selector Tabs (separate tab for each purchased batch) */}
                 {courseEntitlements.length > 0 && (
-                  <div className="flex flex-wrap gap-2 rounded-xl border border-[#E2E6EC] bg-white p-2">
-                    {courseEntitlements.map((ent) => {
-                      const active = selectedCourseEnt?.targetId === ent.targetId;
-                      return (
-                        <button
-                          key={ent.id}
-                          type="button"
-                          onClick={() => setSelectedCourseId(ent.targetId)}
-                          className={`rounded-lg px-4 py-2 text-xs sm:text-sm font-semibold transition-colors ${
-                            active
-                              ? 'bg-[#0B192C] text-[#C59B27]'
-                              : 'bg-[#F8F9FB] text-[#334155] hover:bg-[#E2E6EC]'
-                          }`}
-                        >
-                          {ent.targetTitle}
-                        </button>
-                      );
-                    })}
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E2E6EC] bg-white p-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {courseEntitlements.map((ent) => {
+                        const active = selectedCourseEnt?.targetId === ent.targetId;
+                        return (
+                          <button
+                            key={ent.id}
+                            type="button"
+                            onClick={() => setSelectedCourseId(ent.targetId)}
+                            className={`rounded-lg px-4 py-2 text-xs sm:text-sm font-semibold transition-colors ${
+                              active
+                                ? 'bg-[#0B192C] text-[#C59B27]'
+                                : 'bg-[#F8F9FB] text-[#334155] hover:bg-[#E2E6EC]'
+                            }`}
+                          >
+                            {ent.targetTitle}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('courses')}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#C59B27] bg-[#FDF6E7] px-3.5 py-2 text-xs sm:text-sm font-bold text-[#0B192C] hover:bg-[#FBEAC6] transition-colors shrink-0"
+                    >
+                      <BookOpen className="h-4 w-4 text-[#A66E12]" />
+                      আরো কোর্স কিনুন
+                    </button>
                   </div>
                 )}
 
