@@ -148,7 +148,7 @@ export async function registerInstitutionAccount(params: {
   schoolName: string;
   address: string;
   phone: string;
-  email?: string;
+  email: string;
   classFrom: ScholarshipClass;
   classTo: ScholarshipClass;
   password: string;
@@ -156,15 +156,21 @@ export async function registerInstitutionAccount(params: {
   const schoolName = params.schoolName.trim();
   const address = params.address.trim();
   const cleanedPhone = cleanBdPhone(params.phone);
-  const optionalEmail = (params.email || '').trim().toLowerCase();
+  const email = (params.email || '').trim().toLowerCase();
 
   if (!schoolName) throw new Error('প্রতিষ্ঠানের নাম লিখুন।');
   if (!address) throw new Error('প্রতিষ্ঠানের ঠিকানা লিখুন।');
   if (!/^01[3-9]\d{8}$/.test(cleanedPhone)) {
     throw new Error('সঠিক ১১ সংখ্যার মোবাইল নম্বর দিন (যেমন: 017XXXXXXXX)।');
   }
-  if (optionalEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(optionalEmail)) {
-    throw new Error('ইমেইল ঠিকানা সঠিক নয় (অথবা ঘরটি ফাঁকা রাখুন)।');
+  if (!email) {
+    throw new Error('প্রতিষ্ঠানের ইমেইল ঠিকানা লিখুন।');
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    throw new Error('সঠিক ইমেইল ঠিকানা দিন (যেমন: school@example.com)।');
+  }
+  if (isSyntheticSchoolEmail(email)) {
+    throw new Error('অনুগ্রহ করে একটি আসল ইমেইল ঠিকানা দিন।');
   }
   if (
     SCHOLARSHIP_CLASSES.indexOf(params.classFrom) >
@@ -183,8 +189,7 @@ export async function registerInstitutionAccount(params: {
     throw new Error('এই মোবাইল নম্বর দিয়ে আগেই একটি প্রতিষ্ঠানের অ্যাকাউন্ট খোলা আছে।');
   }
 
-  // If email is optional/empty, generate a clean synthetic Auth email mapped via loginIndex
-  const authEmail = optionalEmail || `sch_${cleanedPhone}@ssp-scholarship.local`;
+  const authEmail = email;
 
   // Generate unique 4-digit school code (SSP-XXXX)
   let schoolCode = generateSchoolCode();
@@ -202,7 +207,7 @@ export async function registerInstitutionAccount(params: {
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     if (msg.includes('email-already-in-use')) {
-      throw new Error('এই ইমেইল/মোবাইল দিয়ে আগেই অ্যাকাউন্ট খোলা হয়েছে। অনুগ্রহ করে Login করুন।');
+      throw new Error('এই ইমেইল দিয়ে আগেই অ্যাকাউন্ট খোলা হয়েছে। অনুগ্রহ করে Login করুন।');
     }
     throw new Error(msg);
   }
@@ -215,7 +220,7 @@ export async function registerInstitutionAccount(params: {
     schoolName,
     address,
     phone: cleanedPhone,
-    email: optionalEmail || '',
+    email,
     classFrom: params.classFrom,
     classTo: params.classTo,
     status: 'pending',
