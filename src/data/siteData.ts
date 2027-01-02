@@ -182,6 +182,7 @@ export interface CourseItem {
   id: string;
   programId: ProgramId;
   programTitle: string;
+  academicClass?: AcademicClass;
   subject?: string;
   batchName?: string;
   title: string;
@@ -401,6 +402,7 @@ export interface ScholarshipWinner {
 export interface CourseScholarshipWinner {
   id: string;
   certificateId?: string;
+  studentClass?: string;
   courseId: string;
   courseTitle: string;
   batchName: string;
@@ -666,6 +668,7 @@ export interface ExamItem {
   totalMarks: number;
   published: boolean;
   isDemo?: boolean;
+  isScholarshipExam?: boolean;
   mcqQuestions?: McqQuestion[];
   cqQuestions?: CqQuestion[];
   createdByMentorId?: string;
