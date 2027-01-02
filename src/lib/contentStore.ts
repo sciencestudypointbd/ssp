@@ -68,6 +68,40 @@ export function mergeNotesWithDefaults(
   return [...customOrOverridden, ...visibleDefaults];
 }
 
+export function getProgramIdForAcademicClass(
+  cls: string
+): 'below_ssc' | 'ssc' | 'hsc' | 'undergraduate' {
+  const clean = cls.trim().toLowerCase();
+  if (clean === 'class 6' || clean === 'class 7' || clean === 'class 8' || clean === 'below_ssc' || clean === 'below ssc') {
+    return 'below_ssc';
+  }
+  if (clean === 'hsc' || clean === 'hsc program') return 'hsc';
+  if (clean === 'undergraduate' || clean === 'ug') return 'undergraduate';
+  return 'ssc';
+}
+
+export function getAcademicClassForCourse(course: Pick<CourseItem, 'academicClass' | 'programId' | 'programTitle'>): 'Class 6' | 'Class 7' | 'Class 8' | 'SSC' | 'HSC' | 'Undergraduate' {
+  const explicit = (course.academicClass || '').trim();
+  if (
+    explicit === 'Class 6' ||
+    explicit === 'Class 7' ||
+    explicit === 'Class 8' ||
+    explicit === 'SSC' ||
+    explicit === 'HSC' ||
+    explicit === 'Undergraduate'
+  ) {
+    return explicit;
+  }
+  const titleClean = (course.programTitle || '').trim();
+  if (titleClean === 'Class 6' || titleClean === 'Class 7' || titleClean === 'Class 8') {
+    return titleClean;
+  }
+  if (course.programId === 'hsc') return 'HSC';
+  if (course.programId === 'undergraduate') return 'Undergraduate';
+  if (course.programId === 'below_ssc') return 'Class 6';
+  return 'SSC';
+}
+
 export function mergeCoursesWithDefaults(
   remoteCourses: CourseItem[],
   hiddenCourseIds: string[] = [],
@@ -76,7 +110,26 @@ export function mergeCoursesWithDefaults(
   const hiddenSet = new Set(hiddenCourseIds);
   const remoteById = new Map(remoteCourses.map((c) => [c.id, c]));
 
-  return basePrograms.map((program) => {
+  const hasBelowSsc = remoteCourses.some(
+    (rc) => !hiddenSet.has(rc.id) && rc.programId === 'below_ssc'
+  );
+  const programsToMerge: ProgramGroup[] =
+    hasBelowSsc && !basePrograms.some((p) => p.id === 'below_ssc')
+      ? [
+          {
+            id: 'below_ssc',
+            title: 'Below SSC (Class 6–8)',
+            bnTitle: 'ষষ্ঠ–অষ্টম শ্রেণি (Class 6–8)',
+            levelLabel: 'Class 6, 7 & 8',
+            description:
+              'Foundational mathematics, English, and science courses tailored for Class 6, 7, and 8 students.',
+            courses: [],
+          },
+          ...basePrograms,
+        ]
+      : basePrograms;
+
+  return programsToMerge.map((program) => {
     const defaultIds = new Set(program.courses.map((c) => c.id));
     const visibleDefaults = program.courses
       .filter((c) => !hiddenSet.has(c.id))
