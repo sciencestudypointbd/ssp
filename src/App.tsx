@@ -918,10 +918,14 @@ export default function App() {
             targetId={buyingCourse.id}
             targetTitle={`${buyingCourse.title}${buyingCourse.batchName ? ` (${buyingCourse.batchName})` : ''}`}
             studentClass={
-              buyingCourse.programId === 'ssc'
+              buyingCourse.academicClass
+                ? buyingCourse.academicClass
+                : buyingCourse.programId === 'ssc'
                 ? 'SSC'
                 : buyingCourse.programId === 'hsc'
                 ? 'HSC'
+                : buyingCourse.programId === 'undergraduate'
+                ? 'Undergraduate'
                 : 'All'
             }
             subject={buyingCourse.subject || buyingCourse.title}
