@@ -49,6 +49,15 @@ export function CoursesPage({
       .map((p) => p.targetId)
   );
 
+  const hasBelowSsc = programs.some((p) => p.id === 'below_ssc' && p.courses.length > 0);
+  const filterTabs: Array<{ id: ProgramFilter; label: string }> = [
+    { id: 'all', label: 'All Programs' },
+    ...(hasBelowSsc ? [{ id: 'below_ssc' as ProgramFilter, label: 'Class 6–8' }] : []),
+    { id: 'ssc', label: 'SSC' },
+    { id: 'hsc', label: 'HSC' },
+    { id: 'undergraduate', label: 'Undergraduate' },
+  ];
+
   const filteredPrograms =
     programFilter === 'all'
       ? programs
@@ -66,7 +75,7 @@ export function CoursesPage({
             Courses &amp; Batches
           </h1>
           <p className="mt-3 max-w-2xl text-base leading-relaxed text-[#475569]">
-            Explore SSC, HSC, and Undergraduate science programs and paid batches with recorded classes and batch notices.
+            Explore Class 6–8, SSC, HSC, and Undergraduate science programs and paid batches with recorded classes and batch notices.
           </p>
         </div>
       </section>
@@ -84,14 +93,7 @@ export function CoursesPage({
           </div>
 
           <div className="inline-flex flex-wrap gap-1 rounded-lg bg-[#E2E6EC]/60 p-1 self-start sm:self-auto">
-            {(
-              [
-                { id: 'all', label: 'All Programs' },
-                { id: 'ssc', label: 'SSC' },
-                { id: 'hsc', label: 'HSC' },
-                { id: 'undergraduate', label: 'Undergraduate' },
-              ] as const
-            ).map((tab) => (
+            {filterTabs.map((tab) => (
               <button
                 key={tab.id}
                 type="button"
@@ -110,7 +112,11 @@ export function CoursesPage({
 
         <div
           className={`grid grid-cols-1 gap-8 ${
-            filteredPrograms.length === 1 ? 'max-w-2xl' : 'lg:grid-cols-3'
+            filteredPrograms.length === 1
+              ? 'max-w-2xl'
+              : filteredPrograms.length >= 4
+              ? 'md:grid-cols-2'
+              : 'lg:grid-cols-3'
           }`}
         >
           {filteredPrograms.map((program, pIdx) => (
@@ -165,6 +171,9 @@ export function CoursesPage({
                             </div>
                             <p className="font-bn text-xs text-[#64748B]">
                               {course.bnTitle}
+                              {course.academicClass && course.programId === 'below_ssc'
+                                ? ` · ${course.academicClass}`
+                                : ''}
                               {course.batchName ? ` · ${course.batchName}` : ''}
                             </p>
                             <div className="flex flex-wrap items-center gap-1.5 pt-1">
