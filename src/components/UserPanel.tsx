@@ -20,6 +20,7 @@ import {
   Pin,
   PlayCircle,
   RefreshCw,
+  Settings,
   ShieldCheck,
   Smartphone,
   UserCircle2,
@@ -33,22 +34,29 @@ import {
   NoteOrSuggestionItem,
   PageView,
   PaymentRequest,
+  ProgramId,
   ProtectedNoteAsset,
   RecordedClassItem,
   SITE_INFO,
+  TuitionWaiverRequest,
   UserEntitlement,
   UserProfile,
 } from '../data/siteData';
 import { auth, db } from '../lib/firebase';
 import { verifyRegistrationFromFirestore } from '../lib/firebaseService';
 import {
+  changeStudentEmail,
+  changeStudentPassword,
   fetchCourseNotices,
   fetchProtectedCourseAsset,
   fetchProtectedNoteAsset,
   fetchUserEntitlements,
   fetchUserExamSubmissions,
   fetchUserPayments,
+  fetchUserTuitionWaivers,
   getLocalSessionId,
+  getPreviousClassLabel,
+  getRegisteredClassLabel,
   loginStudentSingleDevice,
   logoutStudentReleaseDevice,
   refreshEmailVerificationStatus,
@@ -56,6 +64,7 @@ import {
   resendStudentVerificationEmail,
   sendStudentPasswordResetEmail,
   setLocalSessionId,
+  submitTuitionWaiverRequest,
   verifySessionMatchesDevice,
 } from '../lib/platformService';
 import { OfficialNoticeModal } from './OfficialNoticeDocument';
@@ -125,21 +134,159 @@ export function UserPanel({
   const [loadingPdfId, setLoadingPdfId] = useState<string | null>(null);
   const [editingPayment, setEditingPayment] = useState<PaymentRequest | null>(null);
 
+  // Settings modal (Change Email / Password)
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<'password' | 'email'>('password');
+  const [curPass, setCurPass] = useState('');
+  const [newPass, setNewPass] = useState('');
+  const [confirmNewPass, setConfirmNewPass] = useState('');
+  const [newEmailInput, setNewEmailInput] = useState('');
+  const [settingsBusy, setSettingsBusy] = useState(false);
+  const [settingsMsg, setSettingsMsg] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
+
+  // Tuition Waiver state & modal
+  const [waivers, setWaivers] = useState<TuitionWaiverRequest[]>([]);
+  const [waiverModalOpen, setWaiverModalOpen] = useState(false);
+  const [waiverLoadingReg, setWaiverLoadingReg] = useState(false);
+  const [waiverProgramId, setWaiverProgramId] = useState<ProgramId>('ssc');
+  const [waiverRegClass, setWaiverRegClass] = useState('SSC');
+  const [waiverPrevClass, setWaiverPrevClass] = useState('Eight (JSC / অষ্টম শ্রেণি)');
+  const [waiverPrevRoll, setWaiverPrevRoll] = useState('');
+  const [waiverCertId, setWaiverCertId] = useState('');
+  const [waiverNote, setWaiverNote] = useState('');
+  const [waiverBusy, setWaiverBusy] = useState(false);
+  const [waiverError, setWaiverError] = useState<string | null>(null);
+  const [waiverSuccess, setWaiverSuccess] = useState<string | null>(null);
+
+  const latestWaiver = waivers[0] || null;
+  const approvedWaiver = waivers.find((w) => w.status === 'approved') || null;
+  const pendingWaiver = waivers.find((w) => w.status === 'pending') || null;
+
+  const openWaiverModal = async () => {
+    setWaiverError(null);
+    setWaiverSuccess(null);
+    setWaiverModalOpen(true);
+    if (!profile?.regNo) return;
+    setWaiverLoadingReg(true);
+    try {
+      const reg = await verifyRegistrationFromFirestore(profile.regNo);
+      if (reg?.found && reg.registration) {
+        const pId = (reg.registration.programId || 'ssc') as ProgramId;
+        const subCls = reg.existingAdmission?.subClass || '';
+        setWaiverProgramId(pId);
+        setWaiverRegClass(getRegisteredClassLabel(pId, subCls));
+        setWaiverPrevClass(getPreviousClassLabel(pId, subCls));
+      }
+    } finally {
+      setWaiverLoadingReg(false);
+    }
+  };
+
+  const handleSubmitWaiver = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!user || !profile) return;
+    setWaiverError(null);
+    setWaiverSuccess(null);
+    setWaiverBusy(true);
+    try {
+      const created = await submitTuitionWaiverRequest({
+        user,
+        profile,
+        programId: waiverProgramId,
+        registeredClass: waiverRegClass,
+        previousClass: waiverPrevClass,
+        previousRollNo: waiverPrevRoll,
+        certificateId: waiverCertId,
+        note: waiverNote,
+      });
+      setWaivers((prev) => [created, ...prev]);
+      setWaiverPrevRoll('');
+      setWaiverCertId('');
+      setWaiverNote('');
+      setWaiverSuccess('Tuition Waiver আবেদন সফলভাবে জমা হয়েছে। অ্যাডমিন যাচাই করে অ্যাপ্রুভ করবেন।');
+      onAuthChanged?.();
+    } catch (err) {
+      const rawMsg = err instanceof Error ? err.message : '';
+      if (
+        !rawMsg ||
+        rawMsg.includes('অনুমতি পাওয়া যায়নি') ||
+        rawMsg.includes('Permission Denied')
+      ) {
+        setWaiverError(
+          'আপনার তথ্য খুজে পাওয়া যায় নি। অনুগ্রহ করে সঠিক তথ্য দিন অথবা অ্যাডমিনের সাথে যোগাযোগ করুন।'
+        );
+      } else {
+        setWaiverError(rawMsg);
+      }
+    } finally {
+      setWaiverBusy(false);
+    }
+  };
+
+  const handleChangePasswordSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setSettingsMsg(null);
+    if (newPass !== confirmNewPass) {
+      setSettingsMsg({ kind: 'error', text: 'নতুন পাসওয়ার্ড দুটি মিলছে না।' });
+      return;
+    }
+    setSettingsBusy(true);
+    try {
+      await changeStudentPassword(curPass, newPass);
+      setCurPass('');
+      setNewPass('');
+      setConfirmNewPass('');
+      setSettingsMsg({ kind: 'success', text: 'পাসওয়ার্ড সফলভাবে পরিবর্তন হয়েছে।' });
+    } catch (err) {
+      setSettingsMsg({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'পাসওয়ার্ড পরিবর্তন করা যায়নি।',
+      });
+    } finally {
+      setSettingsBusy(false);
+    }
+  };
+
+  const handleChangeEmailSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setSettingsMsg(null);
+    setSettingsBusy(true);
+    try {
+      await changeStudentEmail(curPass, newEmailInput);
+      const sentTo = newEmailInput.trim();
+      setCurPass('');
+      setNewEmailInput('');
+      setSettingsMsg({
+        kind: 'success',
+        text: `${sentTo} ঠিকানায় ভেরিফিকেশন লিংক পাঠানো হয়েছে। লিংকে ক্লিক করলে আপনার লগইন ইমেইল আপডেট হবে।`,
+      });
+    } catch (err) {
+      setSettingsMsg({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'ইমেইল পরিবর্তনের লিংক পাঠানো যায়নি।',
+      });
+    } finally {
+      setSettingsBusy(false);
+    }
+  };
+
   const loadDashboard = useCallback(async (uid: string, profileOverride?: UserProfile | null) => {
     setLoadingDash(true);
     try {
       const activeProfile = profileOverride ?? null;
-      const [payList, entList, subList] = await Promise.all([
+      const [payList, entList, subList, waiverList] = await Promise.all([
         fetchUserPayments(uid),
         fetchUserEntitlements(uid),
         fetchUserExamSubmissions(uid, {
           regNo: activeProfile?.regNo,
           admissionRoll: activeProfile?.admissionRoll,
         }),
+        fetchUserTuitionWaivers(uid),
       ]);
       setPayments(payList);
       setEntitlements(entList);
       setSubmissions(subList);
+      setWaivers(waiverList);
 
       const courseEnts = entList.filter((e) => e.targetType === 'course');
       const courseIds = courseEnts.map((e) => e.targetId);
@@ -738,6 +885,39 @@ export function UserPanel({
                 <Smartphone className="h-3.5 w-3.5 text-[#A66E12]" />
                 Active Device: {profile?.activeDeviceInfo || 'Current Browser'} (Single-Device Lock ON)
               </p>
+
+              {/* Tuition Waiver Button / Approved Offer Badge */}
+              <div className="pt-1.5 flex flex-wrap items-center gap-2">
+                {approvedWaiver ? (
+                  <span className="inline-flex items-center gap-1.5 rounded-md border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800">
+                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-700" />
+                    Tuition Waiver Approved · {approvedWaiver.discountPercent}% OFF ({approvedWaiver.registeredClass})
+                  </span>
+                ) : pendingWaiver ? (
+                  <span className="inline-flex items-center gap-1.5 rounded-md border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800">
+                    <Clock className="h-3.5 w-3.5 text-amber-700" />
+                    Tuition Waiver · Pending Review ({pendingWaiver.registeredClass})
+                  </span>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={openWaiverModal}
+                      className="inline-flex items-center gap-1.5 rounded-md border border-[#C59B27] bg-[#FDF6E7] px-3 py-1.5 text-xs font-bold text-[#0B1220] hover:bg-[#FBEAC6] transition-colors"
+                    >
+                      <GraduationCap className="h-3.5 w-3.5 text-[#A66E12]" />
+                      {latestWaiver?.status === 'rejected'
+                        ? 'Re-apply Tuition Waiver'
+                        : 'Tuition Waiver'}
+                    </button>
+                    {latestWaiver?.status === 'rejected' && latestWaiver.rejectReason && (
+                      <span className="font-bn text-[11px] text-red-700">
+                        রিজেক্টের কারণ: {latestWaiver.rejectReason}
+                      </span>
+                    )}
+                  </>
+                )}
+              </div>
             </div>
           </div>
 
@@ -758,6 +938,21 @@ export function UserPanel({
             >
               <LogOut className="h-3.5 w-3.5 text-[#D99A26]" />
               Logout (Release Device)
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSettingsMsg(null);
+                setCurPass('');
+                setNewPass('');
+                setConfirmNewPass('');
+                setNewEmailInput('');
+                setSettingsOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-md border border-[#CBD5E1] bg-white px-3.5 py-2 text-xs font-semibold text-[#0B1220] hover:bg-[#F8F9FB]"
+            >
+              <Settings className="h-3.5 w-3.5 text-[#A66E12]" />
+              Setting
             </button>
           </div>
         </div>
@@ -1312,6 +1507,298 @@ export function UserPanel({
           officialSignatureUrl={officialSignatureUrl}
           onClose={() => setSelectedBatchNotice(null)}
         />
+      )}
+
+      {/* Account Settings Modal (Change Email & Password) */}
+      {settingsOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B1220]/70 p-4 backdrop-blur-xs"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setSettingsOpen(false);
+          }}
+        >
+          <div className="w-full max-w-md rounded-2xl border border-[#E2E6EC] bg-white p-6 shadow-2xl space-y-4">
+            <div className="flex items-start justify-between gap-2 border-b border-[#E2E6EC] pb-3">
+              <div>
+                <h2 className="font-display text-xl font-semibold text-[#0B1220]">
+                  Account Settings
+                </h2>
+                <p className="font-bn text-xs text-[#64748B]">
+                  বর্তমান ইমেইল: <strong className="text-[#0B1220]">{user.email}</strong>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSettingsOpen(false)}
+                className="rounded-md p-1 hover:bg-[#F1F5F9]"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-1 rounded-lg bg-[#F1F5F9] p-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setSettingsTab('password');
+                  setSettingsMsg(null);
+                }}
+                className={`rounded-md py-1.5 text-xs font-semibold ${
+                  settingsTab === 'password'
+                    ? 'bg-white text-[#0B1220] shadow-xs'
+                    : 'text-[#64748B]'
+                }`}
+              >
+                Change Password
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSettingsTab('email');
+                  setSettingsMsg(null);
+                }}
+                className={`rounded-md py-1.5 text-xs font-semibold ${
+                  settingsTab === 'email'
+                    ? 'bg-white text-[#0B1220] shadow-xs'
+                    : 'text-[#64748B]'
+                }`}
+              >
+                Change Email
+              </button>
+            </div>
+
+            {settingsMsg && (
+              <div
+                className={`rounded-lg border px-3 py-2 font-bn text-xs ${
+                  settingsMsg.kind === 'success'
+                    ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                    : 'border-red-200 bg-red-50 text-red-800'
+                }`}
+              >
+                {settingsMsg.text}
+              </div>
+            )}
+
+            {settingsTab === 'password' ? (
+              <form onSubmit={handleChangePasswordSubmit} className="space-y-3">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[#0B1220]">
+                    Current Password *
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    value={curPass}
+                    onChange={(e) => setCurPass(e.target.value)}
+                    className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[#0B1220]">
+                    New Password *
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    minLength={6}
+                    value={newPass}
+                    onChange={(e) => setNewPass(e.target.value)}
+                    placeholder="কমপক্ষে ৬ অক্ষর"
+                    className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[#0B1220]">
+                    Confirm New Password *
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    minLength={6}
+                    value={confirmNewPass}
+                    onChange={(e) => setConfirmNewPass(e.target.value)}
+                    className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 text-sm"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={settingsBusy}
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-md bg-[#0B1220] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#1E293B] disabled:opacity-60"
+                >
+                  {settingsBusy && <Loader2 className="h-4 w-4 animate-spin" />}
+                  Update Password
+                </button>
+              </form>
+            ) : (
+              <form onSubmit={handleChangeEmailSubmit} className="space-y-3">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[#0B1220]">
+                    New Email Address *
+                  </label>
+                  <input
+                    type="email"
+                    required
+                    value={newEmailInput}
+                    onChange={(e) => setNewEmailInput(e.target.value)}
+                    placeholder="new-email@example.com"
+                    className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[#0B1220]">
+                    Current Password *
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    value={curPass}
+                    onChange={(e) => setCurPass(e.target.value)}
+                    className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 text-sm"
+                  />
+                </div>
+                <p className="font-bn text-[11px] text-[#64748B]">
+                  নিরাপত্তার জন্য নতুন ইমেইলে একটি ভেরিফিকেশন লিংক যাবে। লিংকে ক্লিক করলেই ইমেইল পরিবর্তন সম্পন্ন হবে।
+                </p>
+                <button
+                  type="submit"
+                  disabled={settingsBusy}
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-md bg-[#0B1220] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#1E293B] disabled:opacity-60"
+                >
+                  {settingsBusy && <Loader2 className="h-4 w-4 animate-spin" />}
+                  Send Verification Link
+                </button>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Tuition Waiver Application Modal */}
+      {waiverModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B1220]/70 p-4 backdrop-blur-xs"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setWaiverModalOpen(false);
+          }}
+        >
+          <div className="w-full max-w-md rounded-2xl border border-[#E2E6EC] bg-white p-6 shadow-2xl space-y-4">
+            <div className="flex items-start justify-between gap-2 border-b border-[#E2E6EC] pb-3">
+              <div>
+                <h2 className="font-display text-xl font-semibold text-[#0B1220]">
+                  Apply for Tuition Waiver
+                </h2>
+                <p className="font-bn text-xs text-[#64748B]">
+                  পূর্বের ক্লাসের ফলাফল ও সার্টিফিকেট দিয়ে কোর্স ডিসকাউন্টের আবেদন করুন। পূর্বের ক্লাসের Scholarship প্রাপ্ত যারা শুধুমাত্র তারাই আবেদন করতে পারবে।
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setWaiverModalOpen(false)}
+                className="rounded-md p-1 hover:bg-[#F1F5F9]"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {waiverLoadingReg ? (
+              <div className="py-6 text-center text-xs text-[#64748B]">
+                <Loader2 className="h-5 w-5 animate-spin mx-auto mb-2 text-[#A66E12]" />
+                রেজিস্ট্রেশন তথ্য লোড হচ্ছে...
+              </div>
+            ) : waiverSuccess ? (
+              <div className="space-y-4">
+                <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-4 font-bn text-xs text-emerald-900">
+                  {waiverSuccess}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setWaiverModalOpen(false)}
+                  className="w-full rounded-md bg-[#0B1220] px-4 py-2 text-sm font-semibold text-white"
+                >
+                  Close
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={handleSubmitWaiver} className="space-y-3.5">
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-[#0B1220]">
+                      Registered Class
+                    </label>
+                    <input
+                      type="text"
+                      readOnly
+                      value={waiverRegClass}
+                      className="w-full rounded-md border border-[#E2E6EC] bg-[#F8F9FB] px-3 py-2 text-xs font-semibold text-[#0B1220]"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-[#0B1220]">
+                      Previous Class (Auto)
+                    </label>
+                    <input
+                      type="text"
+                      readOnly
+                      value={waiverPrevClass}
+                      className="w-full rounded-md border border-[#C59B27]/60 bg-[#FDF6E7] px-3 py-2 text-xs font-semibold text-[#8A5A0A]"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[#0B1220]">
+                    Previous Class Roll No *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={waiverPrevRoll}
+                    onChange={(e) => setWaiverPrevRoll(e.target.value)}
+                    placeholder="যেমন: 10245 বা SSP-101"
+                    className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[#0B1220]">
+                    Certificate ID No *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={waiverCertId}
+                    onChange={(e) => setWaiverCertId(e.target.value.toUpperCase())}
+                    placeholder="যেমন: SSP-CERT-2026-001"
+                    className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 text-sm font-mono-num uppercase"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[#0B1220]">
+                    Note (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={waiverNote}
+                    onChange={(e) => setWaiverNote(e.target.value)}
+                    placeholder="অতিরিক্ত কোনো তথ্য থাকলে লিখুন"
+                    className="w-full rounded-md border border-[#CBD5E1] px-3 py-2 text-sm"
+                  />
+                </div>
+                {waiverError && (
+                  <p className="rounded-md border border-red-200 bg-red-50 px-3 py-2 font-bn text-xs text-red-800">
+                    {waiverError}
+                  </p>
+                )}
+                <button
+                  type="submit"
+                  disabled={waiverBusy}
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-md bg-[#C59B27] px-4 py-2.5 text-sm font-bold text-[#0B192C] hover:bg-[#b58d21] disabled:opacity-60"
+                >
+                  {waiverBusy && <Loader2 className="h-4 w-4 animate-spin" />}
+                  Submit Waiver Application
+                </button>
+              </form>
+            )}
+          </div>
+        </div>
       )}
     </div>
   );
