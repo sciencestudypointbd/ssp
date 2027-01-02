@@ -13,6 +13,7 @@ import {
   Loader2,
   Lock,
   LogOut,
+  MessageCircle,
   Pencil,
   Pin,
   Printer,
@@ -66,6 +67,7 @@ import {
   submitIndividualScholarshipApplication,
   submitInstitutionalStudent,
   submitScholarshipPayment,
+  sendSchoolPasswordResetLink,
   updateInstitutionalStudent,
 } from '../lib/scholarshipService';
 import { DobPicker } from './DobPicker';
@@ -97,11 +99,17 @@ export function ScholarshipPage() {
 
   // Logged-out view mode
   const [viewMode, setViewMode] = useState<
-    'login' | 'signup' | 'result' | 'individual' | 'lookup'
+    'login' | 'signup' | 'result' | 'individual' | 'lookup' | 'forgot'
   >('login');
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [createdSchoolCode, setCreatedSchoolCode] = useState<string | null>(null);
+
+  // Forgot Password direct email reset link state
+  const [forgotIdentifier, setForgotIdentifier] = useState('');
+  const [forgotBusy, setForgotBusy] = useState(false);
+  const [forgotError, setForgotError] = useState<string | null>(null);
+  const [forgotSentTo, setForgotSentTo] = useState<string | null>(null);
 
   // Check Scholarship Result state
   const [resultRoll, setResultRoll] = useState('');
@@ -1745,7 +1753,7 @@ export function ScholarshipPage() {
         </div>
 
         {/* INSTITUTION SIGN IN / CREATE ACCOUNT / CHECK SCHOLARSHIP RESULT */}
-        {(viewMode === 'login' || viewMode === 'signup' || viewMode === 'result') && (
+        {(viewMode === 'login' || viewMode === 'signup' || viewMode === 'result' || viewMode === 'forgot') && (
           <div className="mx-auto max-w-xl rounded-2xl border border-[#E2E6EC] bg-white p-6 sm:p-8 shadow-sm space-y-5">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-1 rounded-lg bg-[#F1F5F9] p-1 text-xs sm:text-sm">
               <button
@@ -1874,9 +1882,24 @@ export function ScholarshipPage() {
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-[#0B192C]">
-                    Password *
-                  </label>
+                  <div className="mb-1 flex items-center justify-between gap-2">
+                    <label className="block text-xs font-medium text-[#0B192C]">
+                      Password *
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setForgotError(null);
+                        setForgotSentTo(null);
+                        setForgotIdentifier(loginId || '');
+                        setAuthError(null);
+                        setViewMode('forgot');
+                      }}
+                      className="text-[11px] font-semibold text-[#A66E12] hover:underline"
+                    >
+                      Forgot Password?
+                    </button>
+                  </div>
                   <input
                     type="password"
                     required
@@ -1928,6 +1951,105 @@ export function ScholarshipPage() {
                   </button>
                 </div>
               </form>
+            ) : viewMode === 'forgot' ? (
+              <div className="space-y-4">
+                <div className="flex items-center justify-between gap-2 border-b border-[#E2E6EC] pb-2">
+                  <div>
+                    <h3 className="font-display text-lg font-semibold text-[#0B192C]">
+                      Reset Password via Email
+                    </h3>
+                    <p className="font-bn text-[11px] text-[#64748B]">
+                      আপনার নিবন্ধিত ইমেইল, স্কুল কোড অথবা মোবাইল নম্বর দিন। সরাসরি আপনার ইমেইলে পাসওয়ার্ড রিসেট লিংক পাঠানো হবে।
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('login')}
+                    className="text-xs font-semibold text-[#475569] hover:text-[#0B192C] shrink-0"
+                  >
+                    ← Login
+                  </button>
+                </div>
+
+                {forgotSentTo ? (
+                  <div className="space-y-3">
+                    <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-4 font-bn text-xs text-emerald-900 space-y-1.5">
+                      <p className="font-bold text-emerald-800">
+                        পাসওয়ার্ড রিসেট লিংক পাঠানো হয়েছে!
+                      </p>
+                      <p>
+                        <strong className="font-mono-num">{forgotSentTo}</strong> ঠিকানায় একটি পাসওয়ার্ড রিসেট লিংক পাঠানো হয়েছে। ইমেইলের ইনবক্স (বা Spam/Junk ফোল্ডার) চেক করে লিংকে ক্লিক করুন এবং নতুন পাসওয়ার্ড সেট করুন।
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setViewMode('login')}
+                      className="w-full rounded-md bg-[#0B192C] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#132947]"
+                    >
+                      Back to Institution Sign In
+                    </button>
+                  </div>
+                ) : (
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      setForgotError(null);
+                      setForgotBusy(true);
+                      try {
+                        const res = await sendSchoolPasswordResetLink(forgotIdentifier);
+                        setForgotSentTo(res.sentTo);
+                      } catch (err) {
+                        setForgotError(
+                          err instanceof Error ? err.message : 'রিসেট লিংক পাঠানো যায়নি।'
+                        );
+                      } finally {
+                        setForgotBusy(false);
+                      }
+                    }}
+                    className="space-y-3.5"
+                  >
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-[#0B192C]">
+                        Email / School Code (SSP-XXXX) / Mobile Number *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={forgotIdentifier}
+                        onChange={(e) => setForgotIdentifier(e.target.value)}
+                        placeholder="school@example.com অথবা SSP-5432 অথবা 01XXXXXXXXX"
+                        className="w-full rounded-md border border-[#CBD5E1] px-3.5 py-2.5 text-sm"
+                      />
+                    </div>
+                    {forgotError && (
+                      <div className="space-y-2">
+                        <p className="rounded-md border border-red-200 bg-red-50 px-3 py-2 font-bn text-xs text-red-800">
+                          {forgotError}
+                        </p>
+                        <a
+                          href={`https://wa.me/${SITE_INFO.whatsappIntl}?text=${encodeURIComponent(
+                            `Hello SSP Admin! We need help resetting our Scholarship Institution password. Identifier: ${forgotIdentifier.trim()}`
+                          )}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="w-full inline-flex items-center justify-center gap-2 rounded-md bg-[#16A34A] px-4 py-2 text-xs font-semibold text-white hover:bg-[#15803D]"
+                        >
+                          <MessageCircle className="h-4 w-4" />
+                          Contact Admin on WhatsApp
+                        </a>
+                      </div>
+                    )}
+                    <button
+                      type="submit"
+                      disabled={forgotBusy}
+                      className="w-full inline-flex items-center justify-center gap-2 rounded-md bg-[#0B192C] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#132947] disabled:opacity-60"
+                    >
+                      {forgotBusy && <Loader2 className="h-4 w-4 animate-spin" />}
+                      Send Reset Link to Email
+                    </button>
+                  </form>
+                )}
+              </div>
             ) : (
               <form onSubmit={handleSignup} className="space-y-3.5">
                 <div>
