@@ -1,11 +1,15 @@
 import {
   createUserWithEmailAndPassword,
+  EmailAuthProvider,
+  reauthenticateWithCredential,
   reload,
   sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signOut,
+  updatePassword,
   User,
+  verifyBeforeUpdateEmail,
 } from 'firebase/auth';
 import {
   addDoc,
@@ -38,7 +42,10 @@ import {
   PaymentTargetType,
   ProtectedCourseAsset,
   ProtectedNoteAsset,
+  ProgramId,
   RecordedClassItem,
+  TuitionWaiverDiscount,
+  TuitionWaiverRequest,
   UserEntitlement,
   UserProfile,
 } from '../data/siteData';
@@ -69,6 +76,7 @@ export const PLATFORM_COLLECTIONS = {
   examAttemptIndex: 'examAttemptIndex',
   protectedCourses: 'protectedCourses',
   courseNotices: 'courseNotices',
+  tuitionWaiverRequests: 'tuitionWaiverRequests',
 } as const;
 
 export function isAdminUser(user: User | null): boolean {
@@ -1841,4 +1849,340 @@ export function exportExamResultsCsv(
       r.submittedAt,
     ])
   );
+}
+
+/* ==================== ACCOUNT SETTINGS (EMAIL & PASSWORD CHANGE) ==================== */
+
+export async function changeStudentPassword(
+  currentPassword: string,
+  newPassword: string
+): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || !user.email) {
+    throw new Error('প্রথমে লগইন করুন।');
+  }
+  if (!currentPassword) {
+    throw new Error('বর্তমান পাসওয়ার্ড দিন।');
+  }
+  if (newPassword.length < 6) {
+    throw new Error('নতুন পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।');
+  }
+  try {
+    const cred = EmailAuthProvider.credential(user.email, currentPassword);
+    await reauthenticateWithCredential(user, cred);
+    await updatePassword(user, newPassword);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg.includes('wrong-password') || msg.includes('invalid-credential')) {
+      throw new Error('বর্তমান পাসওয়ার্ডটি সঠিক নয়।');
+    }
+    if (msg.includes('weak-password')) {
+      throw new Error('পাসওয়ার্ডটি আরও শক্তিশালী করুন (কমপক্ষে ৬ অক্ষর)।');
+    }
+    if (msg.includes('too-many-requests')) {
+      throw new Error('অনেকবার চেষ্টা করা হয়েছে। কিছুক্ষণ পর আবার চেষ্টা করুন।');
+    }
+    if (msg.includes('requires-recent-login')) {
+      throw new Error('নিরাপত্তার জন্য পুনরায় লগইন করে চেষ্টা করুন।');
+    }
+    throw new Error('পাসওয়ার্ড পরিবর্তন করা যায়নি। আবার চেষ্টা করুন।');
+  }
+}
+
+export async function changeStudentEmail(
+  currentPassword: string,
+  newEmail: string
+): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || !user.email) {
+    throw new Error('প্রথমে লগইন করুন।');
+  }
+  const cleanedEmail = newEmail.trim().toLowerCase();
+  if (!cleanedEmail || !cleanedEmail.includes('@')) {
+    throw new Error('সঠিক নতুন ইমেইল ঠিকানা দিন।');
+  }
+  if (cleanedEmail === user.email.toLowerCase()) {
+    throw new Error('এটি আপনার বর্তমান ইমেইল। ভিন্ন একটি নতুন ইমেইল লিখুন।');
+  }
+  if (!currentPassword) {
+    throw new Error('ইমেইল পরিবর্তনের জন্য বর্তমান পাসওয়ার্ড দিন।');
+  }
+  try {
+    const cred = EmailAuthProvider.credential(user.email, currentPassword);
+    await reauthenticateWithCredential(user, cred);
+    await verifyBeforeUpdateEmail(user, cleanedEmail);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg.includes('wrong-password') || msg.includes('invalid-credential')) {
+      throw new Error('বর্তমান পাসওয়ার্ডটি সঠিক নয়।');
+    }
+    if (msg.includes('email-already-in-use')) {
+      throw new Error('এই ইমেইল ঠিকানাটি অন্য একটি অ্যাকাউন্টে ব্যবহৃত হচ্ছে।');
+    }
+    if (msg.includes('invalid-email')) {
+      throw new Error('নতুন ইমেইল ঠিকানাটি সঠিক নয়।');
+    }
+    if (msg.includes('requires-recent-login')) {
+      throw new Error('নিরাপত্তার জন্য পুনরায় লগইন করে চেষ্টা করুন।');
+    }
+    throw new Error('ইমেইল পরিবর্তনের ভেরিফিকেশন লিংক পাঠানো যায়নি। আবার চেষ্টা করুন।');
+  }
+}
+
+/* ==================== TUITION WAIVER / COURSE DISCOUNT ==================== */
+
+function todayDisplay(): string {
+  return new Date().toLocaleDateString('en-GB', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
+export function getPreviousClassLabel(
+  programId?: ProgramId | string,
+  subClass?: string
+): string {
+  const sub = (subClass || '').trim().toLowerCase();
+  if (sub.includes('class 6') || sub === 'six' || sub === '6') return 'Five (পঞ্চম শ্রেণি)';
+  if (sub.includes('class 7') || sub === 'seven' || sub === '7') return 'Six (ষষ্ঠ শ্রেণি)';
+  if (sub.includes('class 8') || sub === 'eight' || sub === '8') return 'Seven (সপ্তম শ্রেণি)';
+  if (programId === 'below_ssc') return 'Five / Previous Class';
+  if (programId === 'ssc') return 'Eight (JSC / অষ্টম শ্রেণি)';
+  if (programId === 'hsc') return 'SSC / Ten (এসএসসি / দশম শ্রেণি)';
+  if (programId === 'undergraduate') return 'HSC (এইচএসসি)';
+  return 'Previous Class';
+}
+
+export function getRegisteredClassLabel(
+  programId?: ProgramId | string,
+  subClass?: string
+): string {
+  if (subClass && subClass.trim()) return subClass.trim();
+  if (programId === 'below_ssc') return 'Below SSC';
+  if (programId === 'ssc') return 'SSC';
+  if (programId === 'hsc') return 'HSC';
+  if (programId === 'undergraduate') return 'Undergraduate';
+  return 'SSC';
+}
+
+export function getDiscountedPrice(
+  basePrice: number,
+  waiver: TuitionWaiverRequest | null | undefined,
+  courseProgramId?: ProgramId
+): { applied: boolean; discountPercent: number; finalPrice: number; originalPrice: number } {
+  const safeBase = Math.max(0, Number(basePrice) || 0);
+  if (
+    !waiver ||
+    waiver.status !== 'approved' ||
+    !waiver.discountPercent ||
+    (courseProgramId && waiver.programId && waiver.programId !== courseProgramId)
+  ) {
+    return {
+      applied: false,
+      discountPercent: 0,
+      finalPrice: safeBase,
+      originalPrice: safeBase,
+    };
+  }
+  const pct = Math.min(100, Math.max(0, Number(waiver.discountPercent)));
+  const finalPrice = Math.max(0, Math.round(safeBase * (1 - pct / 100)));
+  return {
+    applied: pct > 0,
+    discountPercent: pct,
+    finalPrice,
+    originalPrice: safeBase,
+  };
+}
+
+const WAIVER_NOT_FOUND_MSG =
+  'আপনার তথ্য খুজে পাওয়া যায় নি। অনুগ্রহ করে সঠিক তথ্য দিন অথবা অ্যাডমিনের সাথে যোগাযোগ করুন।';
+
+async function verifyScholarshipRecordForWaiver(
+  rollNo: string,
+  certificateId: string
+): Promise<boolean> {
+  const cleanRoll = rollNo.trim().toUpperCase();
+  const cleanCert = certificateId.trim().toUpperCase();
+  if (!cleanRoll || !cleanCert) return false;
+
+  const collectionsToCheck = ['scholarshipWinners', 'courseScholarships'] as const;
+
+  for (const colName of collectionsToCheck) {
+    try {
+      const qByCert = query(
+        collection(db, colName),
+        where('certificateId', '==', cleanCert),
+        limit(10)
+      );
+      const snap = await getDocs(qByCert);
+      const hit = snap.docs.some((d) => {
+        const data = d.data();
+        const docRoll = String(data.rollNo || '').trim().toUpperCase();
+        const docCert = String(data.certificateId || '').trim().toUpperCase();
+        return docRoll === cleanRoll && docCert === cleanCert;
+      });
+      if (hit) return true;
+    } catch {
+      // Fall back to scanning collection if index/query unavailable
+    }
+
+    try {
+      const allSnap = await getDocs(collection(db, colName));
+      const hit = allSnap.docs.some((d) => {
+        const data = d.data();
+        const docRoll = String(data.rollNo || '').trim().toUpperCase();
+        const docCert = String(data.certificateId || '').trim().toUpperCase();
+        return docRoll === cleanRoll && docCert === cleanCert;
+      });
+      if (hit) return true;
+    } catch {
+      // Continue to next collection
+    }
+  }
+
+  return false;
+}
+
+export async function submitTuitionWaiverRequest(params: {
+  user: User;
+  profile: UserProfile;
+  programId: ProgramId;
+  registeredClass: string;
+  previousClass: string;
+  previousRollNo: string;
+  certificateId: string;
+  note?: string;
+}): Promise<TuitionWaiverRequest> {
+  const cleanRoll = params.previousRollNo.trim();
+  const cleanCert = params.certificateId.trim().toUpperCase();
+  if (!cleanRoll) {
+    throw new Error('পূর্বের ক্লাসের রোল নম্বর লিখুন।');
+  }
+  if (!cleanCert) {
+    throw new Error('সার্টিফিকেট আইডি নম্বর লিখুন।');
+  }
+
+  // Auto-verify Roll No + Certificate ID against scholarship database before allowing submit
+  const verified = await verifyScholarshipRecordForWaiver(cleanRoll, cleanCert);
+  if (!verified) {
+    throw new Error(WAIVER_NOT_FOUND_MSG);
+  }
+
+  const ref = doc(collection(db, PLATFORM_COLLECTIONS.tuitionWaiverRequests));
+  const payload: TuitionWaiverRequest = {
+    id: ref.id,
+    userId: params.user.uid,
+    studentName: params.profile.studentName || params.user.email || 'Student',
+    email: params.profile.email || params.user.email || '',
+    phone: params.profile.phone || '',
+    regNo: params.profile.regNo,
+    programId: params.programId,
+    registeredClass: params.registeredClass,
+    previousClass: params.previousClass,
+    previousRollNo: cleanRoll,
+    certificateId: cleanCert,
+    note: (params.note || '').trim(),
+    status: 'pending',
+    submittedAt: todayDisplay(),
+    createdAtMs: Date.now(),
+  };
+
+  try {
+    await setDoc(ref, payload);
+    return payload;
+  } catch (err) {
+    const formatted = formatFirestoreError(
+      err,
+      OperationType.CREATE,
+      `${PLATFORM_COLLECTIONS.tuitionWaiverRequests}/${ref.id}`
+    );
+    if (
+      formatted.includes('Permission Denied') ||
+      formatted.includes('অনুমতি পাওয়া যায়নি') ||
+      formatted.toLowerCase().includes('permission')
+    ) {
+      throw new Error(WAIVER_NOT_FOUND_MSG);
+    }
+    throw new Error(formatted);
+  }
+}
+
+export async function fetchUserTuitionWaivers(uid: string): Promise<TuitionWaiverRequest[]> {
+  try {
+    const q = query(
+      collection(db, PLATFORM_COLLECTIONS.tuitionWaiverRequests),
+      where('userId', '==', uid)
+    );
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => d.data() as TuitionWaiverRequest)
+      .sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchAllTuitionWaiversForAdmin(): Promise<TuitionWaiverRequest[]> {
+  try {
+    const q = query(
+      collection(db, PLATFORM_COLLECTIONS.tuitionWaiverRequests),
+      orderBy('createdAtMs', 'desc'),
+      limit(300)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => d.data() as TuitionWaiverRequest);
+  } catch {
+    try {
+      const snap = await getDocs(collection(db, PLATFORM_COLLECTIONS.tuitionWaiverRequests));
+      return snap.docs
+        .map((d) => d.data() as TuitionWaiverRequest)
+        .sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+    } catch {
+      return [];
+    }
+  }
+}
+
+export async function approveTuitionWaiverByAdmin(
+  id: string,
+  discountPercent: TuitionWaiverDiscount
+): Promise<void> {
+  await updateDoc(doc(db, PLATFORM_COLLECTIONS.tuitionWaiverRequests, id), {
+    status: 'approved',
+    discountPercent,
+    rejectReason: '',
+    reviewedAt: todayDisplay(),
+  });
+}
+
+export async function rejectTuitionWaiverByAdmin(
+  id: string,
+  rejectReason: string
+): Promise<void> {
+  const cleanReason = rejectReason.trim();
+  if (!cleanReason) {
+    throw new Error('রিজেক্টের কারণ লিখুন।');
+  }
+  await updateDoc(doc(db, PLATFORM_COLLECTIONS.tuitionWaiverRequests, id), {
+    status: 'rejected',
+    rejectReason: cleanReason,
+    discountPercent: 0,
+    reviewedAt: todayDisplay(),
+  });
+}
+
+export async function deleteTuitionWaiverByAdmin(id: string): Promise<void> {
+  await deleteDoc(doc(db, PLATFORM_COLLECTIONS.tuitionWaiverRequests, id));
+}
+
+export async function clearAllTuitionWaiversByAdmin(
+  items: Pick<TuitionWaiverRequest, 'id'>[]
+): Promise<number> {
+  let count = 0;
+  for (const item of items) {
+    await deleteDoc(doc(db, PLATFORM_COLLECTIONS.tuitionWaiverRequests, item.id));
+    count += 1;
+  }
+  return count;
 }
