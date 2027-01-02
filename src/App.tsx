@@ -63,6 +63,7 @@ import {
   ScholarshipWinner,
   SITE_INFO,
   StudyResource,
+  TuitionWaiverRequest,
   UserEntitlement,
   UserProfile,
 } from './data/siteData';
@@ -86,6 +87,8 @@ import {
 import {
   fetchUserEntitlements,
   fetchUserPayments,
+  fetchUserTuitionWaivers,
+  getDiscountedPrice,
   getLocalSessionId,
   setLocalSessionId,
   verifySessionMatchesDevice,
@@ -165,6 +168,7 @@ export default function App() {
   const [studentProfile, setStudentProfile] = useState<UserProfile | null>(null);
   const [studentEntitlements, setStudentEntitlements] = useState<UserEntitlement[]>([]);
   const [studentPayments, setStudentPayments] = useState<PaymentRequest[]>([]);
+  const [studentWaiver, setStudentWaiver] = useState<TuitionWaiverRequest | null>(null);
 
   const syncStudentState = useCallback(async (u: User | null) => {
     if (!u) {
@@ -172,6 +176,7 @@ export default function App() {
       setStudentProfile(null);
       setStudentEntitlements([]);
       setStudentPayments([]);
+      setStudentWaiver(null);
       return;
     }
     const check = await verifySessionMatchesDevice(u);
@@ -180,17 +185,22 @@ export default function App() {
       setStudentProfile(null);
       setStudentEntitlements([]);
       setStudentPayments([]);
+      setStudentWaiver(null);
       return;
     }
     setStudentUser(u);
     setStudentProfile(check.profile);
     if (u.emailVerified) {
-      const [ents, pays] = await Promise.all([
+      const [ents, pays, waivers] = await Promise.all([
         fetchUserEntitlements(u.uid),
         fetchUserPayments(u.uid),
+        fetchUserTuitionWaivers(u.uid),
       ]);
       setStudentEntitlements(ents);
       setStudentPayments(pays);
+      setStudentWaiver(waivers.find((w) => w.status === 'approved') || null);
+    } else {
+      setStudentWaiver(null);
     }
   }, []);
 
@@ -215,6 +225,7 @@ export default function App() {
         setStudentProfile(null);
         setStudentEntitlements([]);
         setStudentPayments([]);
+        setStudentWaiver(null);
       }
     });
     return () => unsub();
@@ -786,6 +797,7 @@ export default function App() {
             programs={programs}
             entitlements={studentEntitlements}
             payments={studentPayments}
+            tuitionWaiver={studentWaiver}
             onSelectCourse={(course) => setSelectedCourse(course)}
             onBuyCourse={handleBuyCourse}
             onOpenRegister={(progId, subj) => openRegister(progId, subj)}
@@ -884,6 +896,7 @@ export default function App() {
               p.targetId === selectedCourse.id &&
               p.status === 'pending'
           )}
+          tuitionWaiver={studentWaiver}
           onBuy={handleBuyCourse}
           onOpenPortal={() => handleNavigate('portal')}
           onClose={() => setSelectedCourse(null)}
@@ -891,28 +904,37 @@ export default function App() {
         />
       )}
 
-      {buyingCourse && studentUser && studentProfile && (
-        <PaymentModal
-          user={studentUser}
-          profile={studentProfile}
-          targetType="course"
-          targetId={buyingCourse.id}
-          targetTitle={`${buyingCourse.title}${buyingCourse.batchName ? ` (${buyingCourse.batchName})` : ''}`}
-          studentClass={
-            buyingCourse.programId === 'ssc'
-              ? 'SSC'
-              : buyingCourse.programId === 'hsc'
-              ? 'HSC'
-              : 'All'
-          }
-          subject={buyingCourse.subject || buyingCourse.title}
-          amount={buyingCourse.price || 0}
-          onClose={() => setBuyingCourse(null)}
-          onSubmitted={(payment) => {
-            setStudentPayments((prev) => [payment, ...prev]);
-          }}
-        />
-      )}
+      {buyingCourse && studentUser && studentProfile && (() => {
+        const priceInfo = getDiscountedPrice(
+          buyingCourse.price || 0,
+          studentWaiver,
+          buyingCourse.programId
+        );
+        return (
+          <PaymentModal
+            user={studentUser}
+            profile={studentProfile}
+            targetType="course"
+            targetId={buyingCourse.id}
+            targetTitle={`${buyingCourse.title}${buyingCourse.batchName ? ` (${buyingCourse.batchName})` : ''}`}
+            studentClass={
+              buyingCourse.programId === 'ssc'
+                ? 'SSC'
+                : buyingCourse.programId === 'hsc'
+                ? 'HSC'
+                : 'All'
+            }
+            subject={buyingCourse.subject || buyingCourse.title}
+            amount={priceInfo.finalPrice}
+            originalAmount={priceInfo.applied ? priceInfo.originalPrice : undefined}
+            waiverPercent={priceInfo.applied ? priceInfo.discountPercent : undefined}
+            onClose={() => setBuyingCourse(null)}
+            onSubmitted={(payment) => {
+              setStudentPayments((prev) => [payment, ...prev]);
+            }}
+          />
+        );
+      })()}
 
       {selectedResource && (
         <ResourceModal
