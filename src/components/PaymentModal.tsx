@@ -34,6 +34,8 @@ interface PaymentModalProps {
   studentClass?: AcademicClass;
   subject?: string;
   amount: number;
+  originalAmount?: number;
+  waiverPercent?: number;
   resubmitPayment?: PaymentRequest;
   onClose: () => void;
   onSubmitted: (payment: PaymentRequest) => void;
@@ -50,13 +52,19 @@ export function PaymentModal({
   studentClass,
   subject,
   amount,
+  originalAmount,
+  waiverPercent,
   resubmitPayment,
   onClose,
   onSubmitted,
 }: PaymentModalProps) {
+  const isFreeWaiver = amount === 0 && Boolean(waiverPercent && waiverPercent >= 100);
+  const autoWaiverTxId = `W100-${profile.regNo.replace(/[^A-Z0-9]/gi, '').slice(-10)}-${targetId.replace(/[^A-Z0-9]/gi, '').slice(-6)}`.toUpperCase();
   const [method, setMethod] = useState<PaymentMethod>(resubmitPayment?.method || 'bKash');
-  const [senderPhone, setSenderPhone] = useState(resubmitPayment?.senderPhone || profile.phone || '');
-  const [txId, setTxId] = useState(resubmitPayment?.txId || '');
+  const [senderPhone, setSenderPhone] = useState(
+    resubmitPayment?.senderPhone || profile.phone || (isFreeWaiver ? '01000000000' : '')
+  );
+  const [txId, setTxId] = useState(resubmitPayment?.txId || (isFreeWaiver ? autoWaiverTxId : ''));
   const [copied, setCopied] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -77,11 +85,16 @@ export function PaymentModal({
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
-    if (!senderPhone.trim()) {
+    const finalSenderPhone = isFreeWaiver
+      ? senderPhone.trim() || profile.phone || '01000000000'
+      : senderPhone.trim();
+    const finalTxId = isFreeWaiver ? txId.trim() || autoWaiverTxId : txId.trim();
+
+    if (!finalSenderPhone) {
       setError('যে নম্বর থেকে টাকা পাঠিয়েছেন (Sender Phone) সেটি লিখুন।');
       return;
     }
-    if (!txId.trim()) {
+    if (!finalTxId) {
       setError('পেমেন্টের Transaction ID (TxID) লিখুন।');
       return;
     }
@@ -93,8 +106,8 @@ export function PaymentModal({
             user,
             existingPayment: resubmitPayment,
             method,
-            senderPhone,
-            txId,
+            senderPhone: finalSenderPhone,
+            txId: finalTxId,
           })
         : await submitManualPayment({
             user,
@@ -106,8 +119,8 @@ export function PaymentModal({
             subject,
             amount,
             method,
-            senderPhone,
-            txId,
+            senderPhone: finalSenderPhone,
+            txId: finalTxId,
           });
       setSubmittedPayment(payment);
       onSubmitted(payment);
@@ -149,9 +162,24 @@ export function PaymentModal({
             <h2 className="font-display text-xl sm:text-2xl font-semibold text-[#0B1220]">
               {targetTitle}
             </h2>
-            <p className="mt-0.5 text-xs text-[#64748B] font-mono-num">
-              Payable: <strong className="text-[#0B1220]">৳{amount}</strong> · Reg No:{' '}
-              <strong>{profile.regNo}</strong>
+            <p className="mt-0.5 text-xs text-[#64748B] font-mono-num flex flex-wrap items-center gap-2">
+              <span>
+                Payable:{' '}
+                {waiverPercent && originalAmount && originalAmount > amount ? (
+                  <>
+                    <span className="line-through text-[#94A3B8] mr-1">৳{originalAmount}</span>
+                    <strong className="text-emerald-700">৳{amount}</strong>
+                  </>
+                ) : (
+                  <strong className="text-[#0B1220]">৳{amount}</strong>
+                )}
+              </span>
+              {waiverPercent ? (
+                <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">
+                  {waiverPercent}% Waiver Applied
+                </span>
+              ) : null}
+              <span>· Reg No: <strong>{profile.regNo}</strong></span>
             </p>
           </div>
           <button
@@ -249,82 +277,98 @@ export function PaymentModal({
                 </div>
               </div>
 
-              {/* Step 2: Account Number & Send Money Rules */}
-              <div className={`rounded-xl border p-4 space-y-3 ${channel.colorClass}`}>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <p className="text-xs font-medium opacity-85">
-                      {channel.label} ({channel.accountType}) — Send Money
+              {isFreeWaiver ? (
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 font-bn text-xs text-emerald-900 space-y-1.5">
+                  <p className="font-bold text-emerald-800">
+                    ১০০% Tuition Waiver অ্যাপ্রুভড! কোনো পেমেন্ট পাঠাতে হবে না।
+                  </p>
+                  <p>
+                    নিচের বাটনে ক্লিক করে এনরোলমেন্ট রিকোয়েস্ট জমা দিন। অ্যাডমিন কনফার্ম করলেই ব্যাচটি আনলক হয়ে যাবে।
+                  </p>
+                  <p className="font-mono-num text-[11px] text-emerald-700">
+                    Ref Code: <strong>{autoWaiverTxId}</strong>
+                  </p>
+                </div>
+              ) : (
+                <>
+                  {/* Step 2: Account Number & Send Money Rules */}
+                  <div className={`rounded-xl border p-4 space-y-3 ${channel.colorClass}`}>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-medium opacity-85">
+                          {channel.label} ({channel.accountType}) — Send Money
+                        </p>
+                        <p className="font-mono-num text-xl sm:text-2xl font-bold tracking-wide text-[#0B1220]">
+                          {channel.number}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleCopyNumber}
+                        className="inline-flex items-center gap-1.5 rounded-md border border-black/15 bg-white px-3 py-1.5 text-xs font-semibold text-[#0B1220] hover:bg-[#F8F9FB]"
+                      >
+                        {copied ? (
+                          <>
+                            <Check className="h-3.5 w-3.5 text-emerald-700" />
+                            Copied
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="h-3.5 w-3.5" />
+                            Copy
+                          </>
+                        )}
+                      </button>
+                    </div>
+
+                    <ol className="space-y-1 font-bn text-xs leading-relaxed text-[#0F172A] list-decimal list-inside">
+                      {channel.stepsBn.map((step) => (
+                        <li key={step}>{step}</li>
+                      ))}
+                    </ol>
+                  </div>
+
+                  {/* Step 3: Submission Form */}
+                  <div className="space-y-3">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-[#475569]">
+                      ২. টাকা পাঠানোর পর তথ্য জমা দিন
                     </p>
-                    <p className="font-mono-num text-xl sm:text-2xl font-bold tracking-wide text-[#0B1220]">
-                      {channel.number}
+
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-[#0B1220]">
+                        যে নম্বর থেকে পাঠিয়েছেন (Sender Phone) *
+                      </label>
+                      <input
+                        type="tel"
+                        required
+                        value={senderPhone}
+                        onChange={(e) => setSenderPhone(e.target.value)}
+                        placeholder="01XXXXXXXXX"
+                        className="w-full rounded-md border border-[#CBD5E1] px-3.5 py-2.5 font-mono-num text-sm focus:border-[#0B1220] focus:outline-none focus:ring-2 focus:ring-[#D99A26]/30"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-[#0B1220]">
+                        Transaction ID (TxID) *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={txId}
+                        onChange={(e) => setTxId(e.target.value.toUpperCase())}
+                        placeholder="যেমন: BGH7K29M1P"
+                        className="w-full rounded-md border border-[#CBD5E1] px-3.5 py-2.5 font-mono-num text-sm uppercase focus:border-[#0B1220] focus:outline-none focus:ring-2 focus:ring-[#D99A26]/30"
+                      />
+                    </div>
+
+                    <p className="flex items-center gap-1.5 font-bn text-[11px] text-[#64748B]">
+                      <ShieldCheck className="h-3.5 w-3.5 text-emerald-700 shrink-0" />
+                      নিরাপত্তার জন্য একই Transaction ID (TxID) একাধিকবার সাবমিট করা যাবে না।
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={handleCopyNumber}
-                    className="inline-flex items-center gap-1.5 rounded-md border border-black/15 bg-white px-3 py-1.5 text-xs font-semibold text-[#0B1220] hover:bg-[#F8F9FB]"
-                  >
-                    {copied ? (
-                      <>
-                        <Check className="h-3.5 w-3.5 text-emerald-700" />
-                        Copied
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="h-3.5 w-3.5" />
-                        Copy
-                      </>
-                    )}
-                  </button>
-                </div>
-
-                <ol className="space-y-1 font-bn text-xs leading-relaxed text-[#0F172A] list-decimal list-inside">
-                  {channel.stepsBn.map((step) => (
-                    <li key={step}>{step}</li>
-                  ))}
-                </ol>
-              </div>
-
-              {/* Step 3: Submission Form */}
-              <div className="space-y-3">
-                <p className="text-xs font-semibold uppercase tracking-wide text-[#475569]">
-                  ২. টাকা পাঠানোর পর তথ্য জমা দিন
-                </p>
-
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-[#0B1220]">
-                    যে নম্বর থেকে পাঠিয়েছেন (Sender Phone) *
-                  </label>
-                  <input
-                    type="tel"
-                    required
-                    value={senderPhone}
-                    onChange={(e) => setSenderPhone(e.target.value)}
-                    placeholder="01XXXXXXXXX"
-                    className="w-full rounded-md border border-[#CBD5E1] px-3.5 py-2.5 font-mono-num text-sm focus:border-[#0B1220] focus:outline-none focus:ring-2 focus:ring-[#D99A26]/30"
-                  />
-                </div>
-
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-[#0B1220]">
-                    Transaction ID (TxID) *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={txId}
-                    onChange={(e) => setTxId(e.target.value.toUpperCase())}
-                    placeholder="যেমন: BGH7K29M1P"
-                    className="w-full rounded-md border border-[#CBD5E1] px-3.5 py-2.5 font-mono-num text-sm uppercase focus:border-[#0B1220] focus:outline-none focus:ring-2 focus:ring-[#D99A26]/30"
-                  />
-                </div>
-
-                <p className="flex items-center gap-1.5 font-bn text-[11px] text-[#64748B]">
-                  <ShieldCheck className="h-3.5 w-3.5 text-emerald-700 shrink-0" />
-                  নিরাপত্তার জন্য একই Transaction ID (TxID) একাধিকবার সাবমিট করা যাবে না।
-                </p>
-              </div>
+                </>
+              )}
 
               {error && (
                 <div className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 font-bn text-xs text-red-900 flex items-start gap-2">
@@ -343,6 +387,8 @@ export function PaymentModal({
                     <Loader2 className="h-4 w-4 animate-spin" />
                     {resubmitPayment ? 'Resubmitting Payment...' : 'Submitting Payment...'}
                   </>
+                ) : isFreeWaiver ? (
+                  'Claim 100% Waiver Enrollment (৳0)'
                 ) : resubmitPayment ? (
                   `Resubmit Corrected Payment (৳${amount})`
                 ) : (
